@@ -95,105 +95,16 @@ export default function IATransactionsScreen() {
     }, [isLoading, loadingMsgIndex, loadingMsgOpacity, loadingMsgTranslateY])
 
     // ── Animations ───────────────────────────────────────────────────────────
-    // Outer pulse rings
-    const pulse1 = useRef(new Animated.Value(1)).current
-    const pulse2 = useRef(new Animated.Value(1)).current
-    const pulse1Opacity = useRef(new Animated.Value(0.6)).current
-    const pulse2Opacity = useRef(new Animated.Value(0.4)).current
-
-    // Outer glow
-    const glowScale = useRef(new Animated.Value(1)).current
-    const glowOpacity = useRef(new Animated.Value(0.2)).current
-
     // Main circle scale (reacts to input metering)
     const circleScale = useRef(new Animated.Value(1)).current
 
-    // Inner pink ring driven by voice level
+    // Inner ring — close glow, reacts to voice volume
     const voiceRingScale = useRef(new Animated.Value(1)).current
     const voiceRingOpacity = useRef(new Animated.Value(0)).current
 
-    // ── Wave loop ─────────────────────────────────────────────────────────
-    useEffect(() => {
-        const wave = (anim, opacityAnim, delay) =>
-            Animated.loop(
-                Animated.parallel([
-                    Animated.sequence([
-                        Animated.delay(delay),
-                        Animated.timing(anim, {
-                            toValue: 1.7,
-                            duration: 1600,
-                            easing: Easing.out(Easing.quad),
-                            useNativeDriver: true,
-                        }),
-                        Animated.timing(anim, {
-                            toValue: 1,
-                            duration: 0,
-                            useNativeDriver: true,
-                        }),
-                    ]),
-                    Animated.sequence([
-                        Animated.delay(delay),
-                        Animated.timing(opacityAnim, {
-                            toValue: 0,
-                            duration: 1600,
-                            easing: Easing.out(Easing.quad),
-                            useNativeDriver: true,
-                        }),
-                        Animated.timing(opacityAnim, {
-                            toValue: isRecording ? 0.6 : 0,
-                            duration: 0,
-                            useNativeDriver: true,
-                        }),
-                    ]),
-                ])
-            )
-
-        const a1 = wave(pulse1, pulse1Opacity, 0)
-        const a2 = wave(pulse2, pulse2Opacity, 800)
-        a1.start()
-        a2.start()
-        return () => {
-            a1.stop()
-            a2.stop()
-        }
-    }, [isRecording])
-
-    // ── Pink glow loop while recording only ───────────────────────────────────────
-    useEffect(() => {
-        let glowLoop
-        if (isRecording) {
-            glowLoop = Animated.loop(
-                Animated.sequence([
-                    Animated.timing(glowScale, {
-                        toValue: 1.25,
-                        duration: 1200,
-                        easing: Easing.inOut(Easing.quad),
-                        useNativeDriver: true,
-                    }),
-                    Animated.timing(glowScale, {
-                        toValue: 1,
-                        duration: 1200,
-                        easing: Easing.inOut(Easing.quad),
-                        useNativeDriver: true,
-                    }),
-                ])
-            )
-            Animated.timing(glowOpacity, {
-                toValue: 0.45,
-                duration: 400,
-                useNativeDriver: true,
-            }).start()
-            glowLoop.start()
-        } else {
-            Animated.timing(glowOpacity, {
-                toValue: 0,
-                duration: 400,
-                useNativeDriver: true,
-            }).start()
-            glowScale.setValue(1)
-        }
-        return () => glowLoop?.stop()
-    }, [isRecording])
+    // Outer ring — wider border ring, reacts to voice volume
+    const outerRingScale = useRef(new Animated.Value(1)).current
+    const outerRingOpacity = useRef(new Animated.Value(0)).current
 
     // ── "Thinking" glow while processing ────────────────────────────────────
     // Single Animated.Value oscillating 0→1→0 to avoid the one-frame glitch
@@ -245,50 +156,53 @@ export default function IATransactionsScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [screenState])
 
-    // ── Main circle + voice ring react to the mic ───────────────
+    // ── Rings and circle react to voice metering ─────────────────────────────
     useEffect(() => {
         if (!isRecording) {
+            // Collapse everything when not recording
             Animated.parallel([
-                Animated.spring(circleScale, {
-                    toValue: 1,
-                    useNativeDriver: true,
-                }),
-                Animated.timing(voiceRingOpacity, {
-                    toValue: 0,
-                    duration: 300,
-                    useNativeDriver: true,
-                }),
-                Animated.spring(voiceRingScale, {
-                    toValue: 1,
-                    useNativeDriver: true,
-                }),
+                Animated.spring(circleScale, { toValue: 1, useNativeDriver: true }),
+                Animated.timing(voiceRingOpacity, { toValue: 0, duration: 300, useNativeDriver: true }),
+                Animated.spring(voiceRingScale, { toValue: 1, useNativeDriver: true }),
+                Animated.timing(outerRingOpacity, { toValue: 0, duration: 300, useNativeDriver: true }),
+                Animated.spring(outerRingScale, { toValue: 1, useNativeDriver: true }),
             ]).start()
             return
         }
 
-        // meteringDb ranges from -160 (silence) to 0 (max)
-        // Use a tighter band (-50 to 0) for a stronger visual response
+        // meteringDb ranges -160 (silence) to 0 (max) — tighter band for stronger response
         const normalized = Math.max(0, Math.min(1, (meteringDb + 50) / 50))
 
-        // Main circle: subtle scale bump
+        // Main circle: subtle pulse
         Animated.spring(circleScale, {
-            toValue: 1 + normalized * 0.12,
+            toValue: 1 + normalized * 0.1,
             speed: 60,
             bounciness: 4,
             useNativeDriver: true,
         }).start()
 
-        // Inner pink ring: stronger scale response
+        // Inner ring: close glow, expands with voice
         Animated.spring(voiceRingScale, {
-            toValue: 1 + normalized * 1.1,
+            toValue: 1 + normalized * 0.9,
             speed: 50,
             bounciness: 6,
             useNativeDriver: true,
         }).start()
-
-        // Ring opacity: louder input → more visible
         Animated.timing(voiceRingOpacity, {
-            toValue: 0.15 + normalized * 0.55,
+            toValue: 0.15 + normalized * 0.45,
+            duration: 60,
+            useNativeDriver: true,
+        }).start()
+
+        // Outer ring: border ring, expands further with voice
+        Animated.spring(outerRingScale, {
+            toValue: 1 + normalized * 1.5,
+            speed: 40,
+            bounciness: 4,
+            useNativeDriver: true,
+        }).start()
+        Animated.timing(outerRingOpacity, {
+            toValue: normalized * 0.5,
             duration: 60,
             useNativeDriver: true,
         }).start()
@@ -428,16 +342,7 @@ export default function IATransactionsScreen() {
 
             {/* Center area — animated rings */}
             <View style={styles.center}>
-                {/* Outer soft glow */}
-                <Animated.View
-                    style={[
-                        styles.glow,
-                        {
-                            opacity: glowOpacity,
-                            transform: [{ scale: glowScale }],
-                        },
-                    ]}
-                />
+                {/* Processing breath glow */}
                 <Animated.View
                     style={[
                         styles.processingGlow,
@@ -456,29 +361,19 @@ export default function IATransactionsScreen() {
                     ]}
                 />
 
-                {/* Pink wave ring 1 */}
+                {/* Outer border ring — expands with voice volume */}
                 <Animated.View
                     style={[
-                        styles.pulseRing,
+                        styles.outerRing,
                         {
-                            opacity: pulse1Opacity,
-                            transform: [{ scale: pulse1 }],
+                            opacity: outerRingOpacity,
+                            transform: [{ scale: outerRingScale }],
                         },
                     ]}
+                    pointerEvents="none"
                 />
 
-                {/* Pink wave ring 2 */}
-                <Animated.View
-                    style={[
-                        styles.pulseRing,
-                        {
-                            opacity: pulse2Opacity,
-                            transform: [{ scale: pulse2 }],
-                        },
-                    ]}
-                />
-
-                {/* Inner voice ring — reacts to volume */}
+                {/* Inner glow ring — expands with voice volume */}
                 <Animated.View
                     style={[
                         styles.voiceRing,
@@ -608,8 +503,6 @@ export default function IATransactionsScreen() {
 
 // ─── Styles ──────────────────────────────────────────────────────────────────
 const CIRCLE_SIZE = 140
-const PULSE_SIZE = CIRCLE_SIZE + 40
-const GLOW_SIZE = CIRCLE_SIZE + 120
 
 const styles = StyleSheet.create({
     root: {
@@ -656,13 +549,6 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
     },
-    glow: {
-        position: 'absolute',
-        width: GLOW_SIZE,
-        height: GLOW_SIZE,
-        borderRadius: GLOW_SIZE / 2,
-        backgroundColor: Colors.accent,
-    },
     processingGlow: {
         position: 'absolute',
         width: CIRCLE_SIZE + 96,
@@ -677,11 +563,11 @@ const styles = StyleSheet.create({
         borderRadius: CIRCLE_SIZE / 2,
         backgroundColor: Colors.accent,
     },
-    pulseRing: {
+    outerRing: {
         position: 'absolute',
-        width: PULSE_SIZE,
-        height: PULSE_SIZE,
-        borderRadius: PULSE_SIZE / 2,
+        width: CIRCLE_SIZE + 50,
+        height: CIRCLE_SIZE + 50,
+        borderRadius: (CIRCLE_SIZE + 50) / 2,
         borderWidth: 2,
         borderColor: Colors.accent,
     },
