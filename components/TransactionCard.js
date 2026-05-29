@@ -94,7 +94,9 @@ const TransactionCard = ({
   const accountIconName = accountIcon || 'wallet-outline'
   const sign = isIncome ? '+' : '-'
   const absAmount = Math.abs(Number(amount))
-  const amountText = `${sign}$${formatNumberWithCommas(absAmount)}`
+  const amountText = user?.isPrivacyEnabled
+    ? '•••••'
+    : `${sign}$${formatNumberWithCommas(absAmount)}`
   const dateLong = formatLongDate(date, locale)
 
   const descriptionDisplay =
