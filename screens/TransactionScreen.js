@@ -1,4 +1,4 @@
-import { useState, useContext, useEffect } from 'react'
+import { useState, useContext, useEffect, useRef } from 'react'
 import {
     Keyboard,
     Pressable,
@@ -30,7 +30,10 @@ import { sortCategoriesByDisplayName } from '../utils/sortCategoriesByDisplayNam
 const TransactionScreen = ({ navigation, route }) => {
     const { addTransaction, editTransaction, removeTransaction, user } = useContext(ExpensiaContext)
     const { data: accounts = [] } = useAccounts()
-    const { data: customCats = [] } = useCustomCategories()
+    const { data: customCats = [], isSuccess: customCatsReady } = useCustomCategories()
+
+    // Guard to apply AI prefill exactly once (prevents re-applying when queries refresh)
+    const prefillAppliedRef = useRef(false)
     const idTransactionClicked = route.params?.id ?? null
     const { data: existingTx } = useTransaction(idTransactionClicked)
     const strings = user?.language === 'en' ? en : es
@@ -63,18 +66,42 @@ const TransactionScreen = ({ navigation, route }) => {
     const [txtEmpyLoad, setTxtEmptyLoad] = useState(true)
     const [prefilled, setPrefilled] = useState(false)
 
-    // Default category (new transaction): first global category alphabetically (custom categories excluded from default).
+    // AI prefill — fires exactly once when all required data is ready.
+    // Using a ref guard prevents re-applying if queries refresh in the background
+    // (which used to reset the amount field mid-editing and cause category race conditions).
     useEffect(() => {
-        if (!typeTrans || idTransactionClicked) return
+        if (!hasAIPrefill || idTransactionClicked) return
+        if (prefillAppliedRef.current) return
+        if (!accounts.length) return  // wait for accounts
+        // If the AI suggested a custom category, wait until customCats has finished loading
+        if (prefillCustomCategoryId && !customCatsReady) return
+
+        prefillAppliedRef.current = true
+
+        if (prefillAmount != null) {
+            const formatted = String(prefillAmount).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+            setText(formatted)
+        }
 
         if (prefillGlobalCategoryId) {
             const cat = Category.find((c) => c.id === prefillGlobalCategoryId)
-            if (cat) {
-                setSelectedCategory(cat)
-                return
-            }
+            if (cat) setSelectedCategory(cat)
+        } else if (prefillCustomCategoryId) {
+            const cat = customCats.find((c) => c.backendId === prefillCustomCategoryId)
+            if (cat) setSelectedCategory({ id: cat.id, nameEN: cat.name, nameES: cat.name, type: cat.type, icon: cat.icon, isCustom: true })
         }
-        if (prefillCustomCategoryId) return
+
+        if (prefillAccountId) {
+            const acc = accounts.find((a) => a.backendId === prefillAccountId)
+            if (acc) setSelectedValue(acc)
+        }
+    }, [accounts, customCats, customCatsReady, hasAIPrefill, idTransactionClicked,
+        prefillAmount, prefillGlobalCategoryId, prefillCustomCategoryId, prefillAccountId])
+
+    // Default category for new non-AI transactions (first global alphabetically).
+    useEffect(() => {
+        if (!typeTrans || idTransactionClicked) return
+        if (hasAIPrefill) return  // AI prefill effect handles category in that case
 
         const lang = user?.language === 'en' ? 'en' : 'es'
         const globalsSorted = sortCategoriesByDisplayName(
@@ -102,20 +129,7 @@ const TransactionScreen = ({ navigation, route }) => {
             if (prevStillValid) return prev
             return firstGlobal
         })
-    }, [typeTrans, customCats, user?.language, idTransactionClicked, prefillGlobalCategoryId, prefillCustomCategoryId])
-
-    // AI prefill: amount and custom category (account handled in separate effect)
-    useEffect(() => {
-        if (!hasAIPrefill || accounts.length === 0) return
-        if (prefillAmount) {
-            const formatted = String(prefillAmount).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
-            setText(formatted)
-        }
-        if (prefillCustomCategoryId) {
-            const cat = customCats.find(c => c.backendId === prefillCustomCategoryId)
-            if (cat) setSelectedCategory({ id: cat.id, nameEN: cat.name, nameES: cat.name, type: cat.type, icon: cat.icon })
-        }
-    }, [accounts, customCats, hasAIPrefill])
+    }, [typeTrans, customCats, user?.language, idTransactionClicked, hasAIPrefill])
 
     // Pre-fill for edit mode — runs when existingTx loads from DB
     useEffect(() => {
@@ -145,15 +159,13 @@ const TransactionScreen = ({ navigation, route }) => {
 
     }, [existingTx, accounts])
 
-    // Default account: first alphabetically; if AI prefill includes a valid account, use that.
+    // Default account: first alphabetically for non-AI / non-edit transactions.
+    // AI prefill account is set in the unified AI prefill effect above.
     useEffect(() => {
         if (!accounts.length || idTransactionClicked) return
+        if (hasAIPrefill && prefillAccountId) return  // AI prefill effect handles this
 
         setSelectedValue((prev) => {
-            if (hasAIPrefill && prefillAccountId) {
-                const prefillAcc = accounts.find((a) => a.backendId === prefillAccountId)
-                if (prefillAcc) return prefillAcc
-            }
             const sorted = sortAccountsByName(accounts)
             const first = sorted[0] ?? null
             if (!prev) return first
