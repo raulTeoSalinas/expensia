@@ -50,6 +50,7 @@ const ExpensiaContextProvider = ({ children }) => {
   function invalidateTransactionQueries() {
     qc.invalidateQueries({ queryKey: ['transactions'] })
     qc.invalidateQueries({ queryKey: ['transactionSearch'] })
+    qc.invalidateQueries({ queryKey: ['filteredTransactions'] })
     qc.invalidateQueries({ queryKey: ['monthSummary'] })
     qc.invalidateQueries({ queryKey: ['calendarDots'] })
     qc.invalidateQueries({ queryKey: ['monthCategoryBreakdown'] })
