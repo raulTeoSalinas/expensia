@@ -165,7 +165,7 @@ const CreateCCScreen = ({ navigation, route }) => {
                     <GradientText style={styles.txtWelcome}>{strings.createCCScreen.header2}</GradientText>
                 </View>
                 <Text color="primary" size="l" style={{ textAlign: 'justify', marginTop: 7, paddingHorizontal: 30 }}>{strings.createCCScreen.registerTxt}</Text>
-                <Text color="primary" size="l" style={{ textAlign: 'justify', marginTop: 7, paddingHorizontal: 30 }}>{strings.createCCScreen.onlyAdd}</Text>
+                {/* <Text color="primary" size="l" style={{ textAlign: 'justify', marginTop: 7, paddingHorizontal: 30 }}>{strings.createCCScreen.onlyAdd}</Text> */}
                 <View style={[styles.ccDebtBanner, { marginHorizontal: 30, marginTop: 12 }]}>
                     <MaterialCommunityIcons name="information-outline" size={18} color={Colors.secondary} style={{ marginTop: 1 }} />
                     <Text size="s" color="primary" style={styles.ccDebtBannerText}>
@@ -177,9 +177,9 @@ const CreateCCScreen = ({ navigation, route }) => {
                     <View key={i} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginHorizontal: "6%" }}>
                         <View style={styles.cardTotals}>
                             <View style={styles.row}>
-                                <View style={{ justifyContent: 'center', alignItems: 'center', flexDirection: 'row' }}>
+                                <View style={{ justifyContent: 'flex-start', alignItems: 'center', flexDirection: 'row', flex: 1, marginRight: 8 }}>
                                     <MaterialCommunityIcons name={account.icon} size={24} color={Colors.accent} />
-                                    <Text weight="bold" color="light" style={styles.txtAccount}>{account.name}</Text>
+                                    <Text weight="bold" color="light" style={styles.txtAccount} numberOfLines={1} ellipsizeMode="tail">{account.name}</Text>
                                 </View>
                                 <View>
                                     <View style={{ flexDirection: 'row', backgroundColor: Colors.white, borderRadius: 10, justifyContent: 'center', alignItems: "center", padding: 4 }}>
@@ -328,7 +328,8 @@ const styles = StyleSheet.create({
     },
     txtAccount: {
         includeFontPadding: false,
-        marginLeft: 10
+        marginLeft: 10,
+        flexShrink: 1,
     },
     ccDebtBanner: {
         flexDirection: 'row',
