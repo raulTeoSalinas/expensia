@@ -1,11 +1,10 @@
 // React / React-Native
-import { useContext, useMemo, useState } from 'react'
+import { useContext, useEffect, useMemo, useState } from 'react'
 import {
     View,
     StyleSheet,
     useWindowDimensions,
     Pressable,
-    ScrollView,
     ActivityIndicator,
 } from 'react-native'
 import Text from '@components/Text'
@@ -19,7 +18,7 @@ import * as Haptics from 'expo-haptics'
 import { ExpensiaContext } from '../context/expensiaContext'
 import { useCustomCategories, usePieChartCategoryTransactions } from '../hooks/queries'
 
-const ACCORDION_TXN_MAX = 40
+const PAGE_SIZE = 20
 
 /**
  * Income: distinct blue→cyan stops (`Colors.incomeSpectrumPalette`). First slice = largest category (`secondary`),
@@ -83,6 +82,11 @@ const PieChartCategory = ({ data, type, month }) => {
         type === 'e' ? generateExpenseSpectrumColors(n) : generateIncomeSpectrumColors(n)
 
     const [selectedLegend, setSelectedLegend] = useState(null)
+    const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
+
+    useEffect(() => {
+        setVisibleCount(PAGE_SIZE)
+    }, [selectedLegend])
 
     const pieType = type === 'e' ? 'e' : 'i'
 
@@ -113,8 +117,8 @@ const PieChartCategory = ({ data, type, month }) => {
         typeConfig.textCircle = strings.transactionsScreen.selectTypeIncome
     }
 
-    const displayedTx = drillTransactions.slice(0, ACCORDION_TXN_MAX)
-    const hiddenCount = Math.max(0, drillTransactions.length - ACCORDION_TXN_MAX)
+    const displayedTx = drillTransactions.slice(0, visibleCount)
+    const hiddenCount = Math.max(0, drillTransactions.length - visibleCount)
 
     return (
         <View style={[styles.pieChartMaincontainer, useColumnLayout && styles.pieChartMainColumn]}>
@@ -209,11 +213,7 @@ const PieChartCategory = ({ data, type, month }) => {
                                                 {pieStrings.emptyList}
                                             </Text>
                                         ) : (
-                                            <ScrollView
-                                                style={styles.accordionScroll}
-                                                nestedScrollEnabled
-                                                showsVerticalScrollIndicator={drillTransactions.length > 6}
-                                            >
+                                            <View>
                                                 {displayedTx.map((row) => {
                                                     const sign = row.type === 'i' ? '+' : '-'
                                                     const rowAmountColor =
@@ -250,11 +250,17 @@ const PieChartCategory = ({ data, type, month }) => {
                                                     )
                                                 })}
                                                 {hiddenCount > 0 && (
-                                                    <Text size="xs" color="placeholder" style={styles.moreFooter}>
-                                                        {pieStrings.moreCount(hiddenCount)}
-                                                    </Text>
+                                                    <Pressable
+                                                        onPress={() => setVisibleCount(v => v + PAGE_SIZE)}
+                                                        style={({ pressed }) => [styles.moreBtn, pressed && styles.moreBtnPressed]}
+                                                    >
+                                                        <Text size="s" style={styles.moreBtnText}>
+                                                            {pieStrings.moreCount(hiddenCount)}
+                                                        </Text>
+                                                        <MaterialCommunityIcons name="chevron-down" size={16} color={Colors.primary} />
+                                                    </Pressable>
                                                 )}
-                                            </ScrollView>
+                                            </View>
                                         )}
                                     </View>
                                 )}
@@ -378,9 +384,7 @@ const styles = StyleSheet.create({
         paddingTop: 4,
         backgroundColor: Colors.light,
     },
-    accordionScroll: {
-        maxHeight: 200,
-    },
+    accordionScroll: {},
     accordionLoading: {
         alignItems: 'center',
         paddingVertical: 12,
@@ -406,10 +410,25 @@ const styles = StyleSheet.create({
         marginLeft: 0,
         marginRight: 6,
     },
-    moreFooter: {
-        paddingTop: 8,
-        paddingBottom: 4,
-        textAlign: 'center',
+    moreBtn: {
+        marginTop: 8,
+        marginBottom: 2,
+        paddingVertical: 8,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: Colors.sheetBorder,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 4,
+        backgroundColor: Colors.white,
+    },
+    moreBtnPressed: {
+        backgroundColor: Colors.light,
+    },
+    moreBtnText: {
+        color: Colors.primary,
+        fontFamily: 'Poppins-SemiBold',
     },
 })
 

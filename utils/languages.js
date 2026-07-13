@@ -69,7 +69,7 @@ export const es = {
     pieChartCategory: {
         loadingList: "Cargando…",
         emptyList: "Sin movimientos este mes.",
-        moreCount: (n) => `+${n} más`,
+        moreCount: (n) => `Ver ${Math.min(n, 20)} más de ${n}`,
     },
     transferConfirm: {
         title: "¿Confirmar transferencia?",
@@ -377,7 +377,7 @@ export const en = {
     pieChartCategory: {
         loadingList: "Loading…",
         emptyList: "No movements this month.",
-        moreCount: (n) => `+${n} more`,
+        moreCount: (n) => `Show ${Math.min(n, 20)} more of ${n}`,
     },
     transferConfirm: {
         title: "Confirm transfer?",
