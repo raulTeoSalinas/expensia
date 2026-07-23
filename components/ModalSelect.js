@@ -25,7 +25,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import containerComponent from '@utils/bottomSheetContainer'
 import { sortAccountsByName } from '../utils/sortAccountsByName'
 
-const ModalSelect = ({ modalVisible, setModalVisible, data, selectedValue, handleSelectedModal }) => {
+const ModalSelect = ({ modalVisible, setModalVisible, data, selectedValue, handleSelectedModal, lastUsedAccount }) => {
     const { user } = useContext(ExpensiaContext);
     const strings = user && user.language === "en" ? en : es;
     const modalStrings = strings.modalSelect;
@@ -124,6 +124,39 @@ const ModalSelect = ({ modalVisible, setModalVisible, data, selectedValue, handl
                 contentContainerStyle={styles.scrollContent}
                 keyboardShouldPersistTaps="handled"
             >
+                {/* Last-used section */}
+                {lastUsedAccount && (
+                    <>
+                        <Text color="placeholder" size="s" style={styles.sectionLabel}>
+                            {modalStrings.lastUsed}
+                        </Text>
+                        <TouchableOpacity
+                            style={[styles.rowModule, selectedId === lastUsedAccount.id ? styles.rowSelectedModule : null]}
+                            onPress={() => handleSendSelected(lastUsedAccount)}
+                        >
+                            <View style={styles.rowLeading}>
+                                <MaterialCommunityIcons
+                                    name={lastUsedAccount.icon || 'bank'}
+                                    size={24}
+                                    color={Colors.primary}
+                                    style={styles.rowAccountIcon}
+                                />
+                                <View style={styles.rowTextCol}>
+                                    <Text weight="bold" color="primary" size="l" numberOfLines={1} ellipsizeMode="tail">
+                                        {lastUsedAccount.name}
+                                    </Text>
+                                    <Text color="primary" size="l">${formatNumberWithCommas(lastUsedAccount.amount)}</Text>
+                                </View>
+                            </View>
+                            {selectedId === lastUsedAccount.id && (
+                                <MaterialIcons name="check" size={24} color={Colors.primary} style={styles.checkIcon} />
+                            )}
+                        </TouchableOpacity>
+                        <View style={styles.sectionDivider} />
+                    </>
+                )}
+
+                {/* All accounts */}
                 {filteredAccounts.length === 0 ? (
                     <Text color="placeholder" size="m" style={styles.noResults}>
                         {modalStrings.noResults}
@@ -195,6 +228,18 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         marginTop: 16,
         paddingBottom: 24,
+    },
+    sectionLabel: {
+        alignSelf: 'flex-start',
+        marginLeft: 20,
+        marginBottom: 4,
+        opacity: 0.6,
+    },
+    sectionDivider: {
+        width: '90%',
+        height: StyleSheet.hairlineWidth,
+        backgroundColor: Colors.sheetBorder,
+        marginVertical: 12,
     },
     noResults: {
         textAlign: 'center',

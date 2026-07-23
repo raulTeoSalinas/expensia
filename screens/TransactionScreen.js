@@ -1,4 +1,4 @@
-import { useState, useContext, useEffect, useRef } from 'react'
+import { useState, useContext, useEffect, useRef, useMemo } from 'react'
 import {
     Keyboard,
     Pressable,
@@ -26,6 +26,12 @@ import { useAccounts, useTransaction, useCustomCategories } from '../hooks/queri
 import Category from '../utils/category'
 import { sortAccountsByName } from '../utils/sortAccountsByName'
 import { sortCategoriesByDisplayName } from '../utils/sortCategoriesByDisplayName'
+import * as SecureStore from 'expo-secure-store'
+
+const LAST_ACCOUNT_KEYS = {
+    i: 'expensia_last_account_income',
+    e: 'expensia_last_account_expense',
+}
 
 const TransactionScreen = ({ navigation, route }) => {
     const { addTransaction, editTransaction, removeTransaction, user } = useContext(ExpensiaContext)
@@ -34,6 +40,9 @@ const TransactionScreen = ({ navigation, route }) => {
 
     // Guard to apply AI prefill exactly once (prevents re-applying when queries refresh)
     const prefillAppliedRef = useRef(false)
+    // Last-used account IDs per type, loaded once from SecureStore on mount
+    const lastUsedRef = useRef({ i: null, e: null })
+    const [lastUsedLoaded, setLastUsedLoaded] = useState(false)
     const idTransactionClicked = route.params?.id ?? null
     const { data: existingTx } = useTransaction(idTransactionClicked)
     const strings = user?.language === 'en' ? en : es
@@ -50,6 +59,23 @@ const TransactionScreen = ({ navigation, route }) => {
     // True for both voice (has transcript) and image/PDF (no transcript but has other prefill data)
     const hasAIPrefill           = isFromIA || prefillAmount != null || prefillGlobalCategoryId != null || prefillCustomCategoryId != null
 
+    // Load last-used account IDs from SecureStore once on mount
+    useEffect(() => {
+        Promise.all([
+            SecureStore.getItemAsync(LAST_ACCOUNT_KEYS.i),
+            SecureStore.getItemAsync(LAST_ACCOUNT_KEYS.e),
+        ]).then(([incomeId, expenseId]) => {
+            // Account ids are TEXT (UUIDs) in SQLite — keep them as strings
+            lastUsedRef.current = {
+                i: incomeId || null,
+                e: expenseId || null,
+            }
+            setLastUsedLoaded(true)
+        }).catch(() => {
+            setLastUsedLoaded(true)
+        })
+    }, [])
+
     const [modalDeleteTranVisible, setModalDeleteTranVisible] = useState(false)
     const [modalSelectVisible, setModalSelectVisible] = useState(false)
     const [modalSelectCategoryVisible, setModalSelectCategoryVisible] = useState(false)
@@ -65,6 +91,14 @@ const TransactionScreen = ({ navigation, route }) => {
     const [isSaving, setIsSaving] = useState(false)
     const [txtEmpyLoad, setTxtEmptyLoad] = useState(true)
     const [prefilled, setPrefilled] = useState(false)
+
+    // Resolved last-used account object for the current type (null if deleted or not set)
+    const lastUsedAccount = useMemo(() => {
+        if (!lastUsedLoaded || !typeTrans || !accounts.length) return null
+        const lastId = lastUsedRef.current[typeTrans]
+        if (lastId == null) return null
+        return accounts.find((a) => a.id === lastId) ?? null
+    }, [accounts, typeTrans, lastUsedLoaded])
 
     // AI prefill — fires exactly once when all required data is ready.
     // Using a ref guard prevents re-applying if queries refresh in the background
@@ -159,20 +193,29 @@ const TransactionScreen = ({ navigation, route }) => {
 
     }, [existingTx, accounts])
 
-    // Default account: first alphabetically for non-AI / non-edit transactions.
-    // AI prefill account is set in the unified AI prefill effect above.
+    // Default account: last-used for this type (or first alphabetically) for non-AI / non-edit.
+    // AI prefill account is set in the unified AI prefill effect above and always wins.
     useEffect(() => {
         if (!accounts.length || idTransactionClicked) return
         if (hasAIPrefill && prefillAccountId) return  // AI prefill effect handles this
+        if (!lastUsedLoaded) return  // wait for SecureStore read to avoid flickering
 
         setSelectedValue((prev) => {
             const sorted = sortAccountsByName(accounts)
             const first = sorted[0] ?? null
-            if (!prev) return first
+            if (!prev) {
+                // Try last-used for this transaction type; fall back if deleted
+                const lastId = typeTrans ? lastUsedRef.current[typeTrans] : null
+                if (lastId != null) {
+                    const lastAcc = accounts.find((a) => a.id === lastId)
+                    if (lastAcc) return lastAcc
+                }
+                return first
+            }
             if (!accounts.some((a) => a.id === prev.id)) return first
             return prev
         })
-    }, [accounts, idTransactionClicked, hasAIPrefill, prefillAccountId])
+    }, [accounts, idTransactionClicked, hasAIPrefill, prefillAccountId, typeTrans, lastUsedLoaded])
 
     const handleChangeText = (inputText) => {
         if (inputText === '') { setText(''); return }
@@ -223,6 +266,13 @@ const TransactionScreen = ({ navigation, route }) => {
                     customCategoryId,
                     description: txtDescription
                 })
+            }
+            // Persist last-used account for this type (fire-and-forget, never blocks save)
+            if (typeTrans && selectedValue?.id) {
+                SecureStore.setItemAsync(
+                    LAST_ACCOUNT_KEYS[typeTrans],
+                    String(selectedValue.id)
+                ).catch(() => {})
             }
             navigation.goBack()
         } finally {
@@ -357,6 +407,7 @@ const TransactionScreen = ({ navigation, route }) => {
                         data={accounts}
                         selectedValue={selectedValue ?? {}}
                         handleSelectedModal={setSelectedValue}
+                        lastUsedAccount={lastUsedAccount}
                     />
                     <ModalDate
                         modalVisible={modalDateVisible}

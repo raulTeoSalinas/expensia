@@ -238,6 +238,7 @@ export const es = {
         chooseAccount: 'Seleccione su cuenta',
         searchPlaceholder: 'Buscar por nombre',
         noResults: 'Sin cuentas con ese nombre',
+        lastUsed: 'Última utilizada',
     },
     modalSelectCategory: {
         chooseCategory: 'Selecciona una categoría',
@@ -546,6 +547,7 @@ export const en = {
         chooseAccount: 'Select Your Account',
         searchPlaceholder: 'Search by name',
         noResults: 'No accounts match that name',
+        lastUsed: 'Last used',
     },
     modalSelectCategory: {
         chooseCategory: 'Choose a category',
