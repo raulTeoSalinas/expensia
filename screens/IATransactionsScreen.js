@@ -6,6 +6,7 @@ import {
     Modal,
     StatusBar,
     StyleSheet,
+    Switch,
     TouchableOpacity,
     View,
     Image,
@@ -14,10 +15,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation, CommonActions } from '@react-navigation/native'
 import { MaterialCommunityIcons } from '@expo/vector-icons'
 import Text from '@components/Text'
+import GradientText from '@components/TextGradient'
+import ModalSelect from '@components/ModalSelect'
 import Colors from '@constants/colors'
 import { closeFabContainerStyle, closeFabIconStyle } from '@utils/closeFabLayout'
 import { useVoiceTransaction } from '@hooks/useVoiceTransaction'
 import { useImageTransaction } from '@hooks/useImageTransaction'
+import { useBankScreenshot } from '@hooks/useBankScreenshot'
+import { useAccounts } from '@hooks/queries'
 import { useTranslation } from '@hooks/useTranslation'
 
 // idle | recording | processing
@@ -30,10 +35,17 @@ export default function IATransactionsScreen() {
         useVoiceTransaction()
     const { isLoading: imageIsLoading, parseFromCamera, parseFromGallery, parseFromDocument } =
         useImageTransaction()
+    const { isLoading: bankIsLoading, pickAndParse } = useBankScreenshot()
+    const { data: accounts = [] } = useAccounts()
 
-    const isLoading = voiceIsLoading || imageIsLoading
+    const isLoading = voiceIsLoading || imageIsLoading || bankIsLoading
 
-    const [isHelpModalVisible, setIsHelpModalVisible] = useState(false)
+    // ── Tabs: voice | receipt | bank ──────────────────────────────────────────
+    const [activeTab, setActiveTab] = useState('voice')
+    const [bankAccount, setBankAccount] = useState(null)
+    const [bankNegativeSign, setBankNegativeSign] = useState(false)
+    const [isBankHelpVisible, setIsBankHelpVisible] = useState(false)
+    const [isBankAccountModalVisible, setIsBankAccountModalVisible] = useState(false)
 
     // Derived UI state for this screen
     const screenState = isLoading
@@ -296,6 +308,26 @@ export default function IATransactionsScreen() {
         }
     }
 
+    const handleBank = async (source) => {
+        if (!bankAccount) return
+        try {
+            const result = await pickAndParse(source, bankNegativeSign)
+            console.log('[IATransactionsScreen] Bank parse response:', result)
+            if (!result) return
+            if (!result.transactions?.length) {
+                Alert.alert(strings.errorProcessing, strings.bankNoTransactions)
+                return
+            }
+            navigation.navigate('BatchReview', {
+                transactions: result.transactions,
+                accountId: bankAccount.id,
+                accountName: bankAccount.name,
+            })
+        } catch (e) {
+            Alert.alert(strings.errorProcessing, mapPermissionError(e.message))
+        }
+    }
+
     // ── Central circle label ────────────────────────────────────────────
     const circleLabel =
         screenState === 'idle'
@@ -306,15 +338,6 @@ export default function IATransactionsScreen() {
 
     return (
         <View style={[styles.root, { paddingBottom: insets.bottom }]}>
-            <TouchableOpacity
-                activeOpacity={0.75}
-                style={[styles.helpFab, { top: insets.top + 15 }]}
-                onPress={() => setIsHelpModalVisible(true)}
-                hitSlop={12}
-            >
-                <Text style={styles.helpFabText}>{strings.helpBtn}</Text>
-            </TouchableOpacity>
-
             {/* Close */}
             <TouchableOpacity
                 activeOpacity={0.7}
@@ -328,19 +351,75 @@ export default function IATransactionsScreen() {
                 />
             </TouchableOpacity>
 
-            {/* Title */}
-            <View style={[styles.header, { paddingTop: insets.top + 20 }]}>
-                <Text style={styles.title}>{strings.title}</Text>
+            {/* Title — Expens[IA] brand logo (same as TypeTransactionScreen) */}
+            <View style={[styles.header, { paddingTop: insets.top + 70 }]}>
+                <View style={styles.brandRow}>
+                    <Text weight="bold" color="white" style={styles.title}>Expens </Text>
+                    <View style={styles.iaContainer}>
+                        <GradientText style={styles.title} weight="bold">IA</GradientText>
+                    </View>
+                </View>
                 <Text style={styles.subtitle}>
-                    {screenState === 'idle'
-                        ? strings.subtitleIdle
+                    {screenState === 'processing'
+                        ? strings.subtitleProcessing
                         : screenState === 'recording'
                         ? strings.subtitleRecording
-                        : strings.subtitleProcessing}
+                        : activeTab === 'receipt'
+                        ? strings.subtitleReceipt
+                        : activeTab === 'bank'
+                        ? strings.subtitleBank
+                        : strings.subtitleIdle}
                 </Text>
             </View>
 
-            {/* Center area — animated rings */}
+            {/* Tab selector — native-style underline tabs */}
+            <View style={styles.tabsRow}>
+                {[
+                    { key: 'voice',   label: strings.tabVoice,   icon: 'microphone-outline' },
+                    { key: 'receipt', label: strings.tabReceipt, icon: 'receipt-text-outline' },
+                    { key: 'bank',    label: strings.tabBank,    icon: 'bank-outline' },
+                ].map((tab) => (
+                    <TouchableOpacity
+                        key={tab.key}
+                        style={[styles.tabItem, activeTab === tab.key && styles.tabItemActive]}
+                        onPress={() => setActiveTab(tab.key)}
+                        disabled={screenState !== 'idle'}
+                        activeOpacity={0.75}
+                    >
+                        <MaterialCommunityIcons
+                            name={tab.icon}
+                            size={18}
+                            color={activeTab === tab.key ? Colors.white : Colors.tabBarInactive}
+                        />
+                        <Text style={[styles.tabItemText, activeTab === tab.key && styles.tabItemTextActive]}>
+                            {tab.label}
+                        </Text>
+                    </TouchableOpacity>
+                ))}
+            </View>
+
+            {/* Per-tab description + usage example */}
+            {screenState === 'idle' && (
+                <View style={styles.tabDescCard}>
+                    <Text style={styles.tabDescText}>
+                        {activeTab === 'voice'
+                            ? strings.descVoice
+                            : activeTab === 'receipt'
+                            ? strings.descReceipt
+                            : strings.descBank}
+                    </Text>
+                    <Text style={styles.tabDescExample}>
+                        {activeTab === 'voice'
+                            ? strings.exampleVoice
+                            : activeTab === 'receipt'
+                            ? strings.exampleReceipt
+                            : strings.exampleBank}
+                    </Text>
+                </View>
+            )}
+
+            {/* Center area — animated rings (voice tab, or any tab while processing) */}
+            {(activeTab === 'voice' || screenState === 'processing') && (
             <View style={styles.center}>
                 {/* Processing breath glow */}
                 <Animated.View
@@ -413,9 +492,10 @@ export default function IATransactionsScreen() {
                     </Animated.View>
                 </TouchableOpacity>
             </View>
+            )}
 
-            {/* Hint label — sits just below the circle, close to the tap target */}
-            {screenState !== 'processing' && (
+            {/* Hint label — voice tab only, just below the circle */}
+            {activeTab === 'voice' && screenState !== 'processing' && (
                 <View style={styles.hintRow}>
                     <Text style={styles.hintMsg}>{circleLabel}</Text>
                     {screenState === 'recording' && (
@@ -432,27 +512,90 @@ export default function IATransactionsScreen() {
                 </View>
             )}
 
-            {/* Image/PDF source bar — only visible in idle state */}
-            {screenState === 'idle' && (
-                <>
-                    <Text style={styles.orSeparator}>{strings.orUploadHint}</Text>
+            {/* Receipt tab — camera / gallery / PDF sources */}
+            {activeTab === 'receipt' && screenState === 'idle' && (
+                <View style={styles.tabPanel}>
                     <View style={styles.sourceBar}>
                         <TouchableOpacity style={styles.sourceBtn} onPress={handleCamera} activeOpacity={0.75}>
-                            <MaterialCommunityIcons name="camera-outline" size={22} color={Colors.light} />
+                            <MaterialCommunityIcons name="camera-outline" size={32} color={Colors.light} />
                             <Text style={styles.sourceBtnLabel}>{strings.sourceCamera}</Text>
                         </TouchableOpacity>
                         <View style={styles.sourceDivider} />
                         <TouchableOpacity style={styles.sourceBtn} onPress={handleGallery} activeOpacity={0.75}>
-                            <MaterialCommunityIcons name="image-outline" size={22} color={Colors.light} />
+                            <MaterialCommunityIcons name="image-outline" size={32} color={Colors.light} />
                             <Text style={styles.sourceBtnLabel}>{strings.sourceGallery}</Text>
                         </TouchableOpacity>
                         <View style={styles.sourceDivider} />
                         <TouchableOpacity style={styles.sourceBtn} onPress={handleDocument} activeOpacity={0.75}>
-                            <MaterialCommunityIcons name="file-pdf-box" size={22} color={Colors.light} />
+                            <MaterialCommunityIcons name="file-pdf-box" size={32} color={Colors.light} />
                             <Text style={styles.sourceBtnLabel}>{strings.sourceDocument}</Text>
                         </TouchableOpacity>
                     </View>
-                </>
+                </View>
+            )}
+
+            {/* Bank tab — account + negative-sign toggle + screenshot sources */}
+            {activeTab === 'bank' && screenState === 'idle' && (
+                <View style={styles.tabPanel}>
+                    {/* Account selector */}
+                    <Text style={styles.bankLabel}>{strings.bankSelectAccount}</Text>
+                    <TouchableOpacity
+                        style={styles.bankAccountInput}
+                        activeOpacity={0.75}
+                        onPress={() => setIsBankAccountModalVisible(true)}
+                    >
+                        <MaterialCommunityIcons
+                            name={bankAccount?.icon || 'bank'}
+                            size={20}
+                            color={Colors.light}
+                        />
+                        <Text style={styles.bankAccountText} numberOfLines={1}>
+                            {bankAccount?.name ?? strings.bankSelectAccountPlaceholder}
+                        </Text>
+                        <MaterialCommunityIcons name="chevron-down" size={20} color={Colors.light} />
+                    </TouchableOpacity>
+
+                    {/* Negative sign toggle */}
+                    <View style={styles.bankToggleRow}>
+                        <Text style={styles.bankToggleText}>{strings.bankNegativeToggle}</Text>
+                        <TouchableOpacity
+                            onPress={() => setIsBankHelpVisible(true)}
+                            hitSlop={8}
+                            style={styles.bankHelpBtn}
+                        >
+                            <Text style={styles.bankHelpBtnText}>?</Text>
+                        </TouchableOpacity>
+                        <Switch
+                            value={bankNegativeSign}
+                            onValueChange={setBankNegativeSign}
+                            trackColor={{ false: Colors.knobTrack, true: Colors.secondary }}
+                            thumbColor={Colors.white}
+                        />
+                    </View>
+
+                    {/* Screenshot source buttons */}
+                    <View style={[styles.sourceBar, !bankAccount && styles.sourceBarDisabled]}>
+                        <TouchableOpacity
+                            style={styles.sourceBtn}
+                            onPress={() => handleBank('camera')}
+                            activeOpacity={0.75}
+                            disabled={!bankAccount}
+                        >
+                            <MaterialCommunityIcons name="camera-outline" size={32} color={Colors.light} />
+                            <Text style={styles.sourceBtnLabel}>{strings.bankTakePhoto}</Text>
+                        </TouchableOpacity>
+                        <View style={styles.sourceDivider} />
+                        <TouchableOpacity
+                            style={styles.sourceBtn}
+                            onPress={() => handleBank('gallery')}
+                            activeOpacity={0.75}
+                            disabled={!bankAccount}
+                        >
+                            <MaterialCommunityIcons name="tray-arrow-up" size={32} color={Colors.light} />
+                            <Text style={styles.sourceBtnLabel}>{strings.bankUpload}</Text>
+                        </TouchableOpacity>
+                    </View>
+                </View>
             )}
 
             {/* Footer: loading copy while processing / bottom padding */}
@@ -471,32 +614,42 @@ export default function IATransactionsScreen() {
                 )}
             </View>
 
+            {/* Bank negative-sign help modal */}
             <Modal
-                visible={isHelpModalVisible}
+                visible={isBankHelpVisible}
                 transparent
                 animationType="fade"
-                onRequestClose={() => setIsHelpModalVisible(false)}
+                onRequestClose={() => setIsBankHelpVisible(false)}
             >
                 <View style={styles.helpOverlay}>
                     <View style={styles.helpCard}>
-                        <Text weight="bold" size="l" style={styles.helpTitle}>{strings.helpTitle}</Text>
-                        <Text weight="bold" style={styles.helpSectionTitle}>{strings.helpHowToUseTitle}</Text>
-                        <Text style={styles.helpBody}>{strings.helpHowToUseBody}</Text>
-                        <Text weight="bold" style={styles.helpSectionTitle}>{strings.helpLimitationsTitle}</Text>
-                        <Text style={styles.helpBody}>{strings.helpLimitationsBody}</Text>
-                        <Text weight="bold" style={styles.helpSectionTitle}>{strings.helpImageTitle}</Text>
-                        <Text style={styles.helpBody}>{strings.helpImageBody}</Text>
+                        <Text weight="bold" size="l" style={styles.helpTitle}>{strings.bankHelpTitle}</Text>
+                        <Text style={styles.helpBody}>{strings.bankHelpBody}</Text>
 
                         <TouchableOpacity
                             activeOpacity={0.8}
                             style={styles.helpCloseBtn}
-                            onPress={() => setIsHelpModalVisible(false)}
+                            onPress={() => setIsBankHelpVisible(false)}
                         >
                             <Text style={styles.helpCloseBtnText}>{strings.helpCloseBtn}</Text>
                         </TouchableOpacity>
                     </View>
                 </View>
             </Modal>
+
+            {/* Bank account picker */}
+            <ModalSelect
+                modalVisible={isBankAccountModalVisible}
+                setModalVisible={setIsBankAccountModalVisible}
+                data={accounts}
+                selectedValue={bankAccount ?? {}}
+                handleSelectedModal={(acc) => {
+                    setBankAccount(acc)
+                    // Default: debit accounts usually mark expenses with "-" (toggle ON);
+                    // credit cards usually mark payments with "-" (toggle OFF)
+                    setBankNegativeSign(!acc.isCC)
+                }}
+            />
         </View>
     )
 }
@@ -513,30 +666,26 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         paddingHorizontal: 24,
     },
-    helpFab: {
-        position: 'absolute',
-        left: 12,
-        width: 38,
-        height: 38,
-        borderRadius: 19,
-        borderWidth: 1,
-        borderColor: Colors.light + '66',
-        backgroundColor: Colors.light + '12',
-        alignItems: 'center',
-        justifyContent: 'center',
-        zIndex: 2,
-    },
-    helpFabText: {
-        color: Colors.white,
-        fontSize: 18,
-        fontWeight: '700',
-        lineHeight: 22,
-    },
     title: {
         fontSize: 22,
         fontWeight: '700',
         color: Colors.white,
         letterSpacing: 0.4,
+    },
+    brandRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    iaContainer: {
+        backgroundColor: Colors.primary,
+        justifyContent: 'center',
+        alignItems: 'center',
+        paddingHorizontal: 5,
+        paddingVertical: 2,
+        borderRadius: 4,
+        borderWidth: 1,
+        borderColor: Colors.white,
     },
     subtitle: {
         marginTop: 6,
@@ -545,9 +694,10 @@ const styles = StyleSheet.create({
         opacity: 0.75,
     },
     center: {
-        flex: 1,
         alignItems: 'center',
         justifyContent: 'center',
+        paddingTop: 70,
+        paddingBottom: 55,
     },
     processingGlow: {
         position: 'absolute',
@@ -611,11 +761,12 @@ const styles = StyleSheet.create({
         paddingHorizontal: 32,
     },
     footer: {
+        flex: 1,
         paddingBottom: 40,
         paddingHorizontal: 32,
         alignItems: 'center',
-        minHeight: 60,
-        justifyContent: 'center',
+        justifyContent: 'flex-start',
+        paddingTop: 10,
     },
     loadingMsg: {
         color: Colors.light,
@@ -672,12 +823,6 @@ const styles = StyleSheet.create({
         lineHeight: 21,
         opacity: 0.9,
     },
-    helpSectionTitle: {
-        color: Colors.white,
-        fontSize: 14,
-        marginTop: 12,
-        marginBottom: 6,
-    },
     helpCloseBtn: {
         marginTop: 18,
         alignSelf: 'flex-end',
@@ -715,5 +860,106 @@ const styles = StyleSheet.create({
     sourceDivider: {
         width: StyleSheet.hairlineWidth,
         backgroundColor: Colors.light + '44',
+    },
+    tabsRow: {
+        flexDirection: 'row',
+        marginTop: 16,
+        marginHorizontal: 24,
+        borderBottomWidth: StyleSheet.hairlineWidth,
+        borderBottomColor: Colors.light + '33',
+    },
+    tabItem: {
+        flex: 1,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 6,
+        paddingVertical: 12,
+        borderBottomWidth: 3,
+        borderBottomColor: 'transparent',
+    },
+    tabItemActive: {
+        borderBottomColor: Colors.accent,
+    },
+    tabItemText: {
+        color: Colors.tabBarInactive,
+        fontSize: 14,
+    },
+    tabItemTextActive: {
+        color: Colors.white,
+        fontFamily: 'Poppins-SemiBold',
+    },
+    tabPanel: {
+        marginTop: 28,
+        paddingHorizontal: 32,
+        gap: 14,
+    },
+    tabDescCard: {
+        marginTop: 16,
+        marginHorizontal: 28,
+        gap: 8,
+    },
+    tabDescText: {
+        color: Colors.light,
+        fontSize: 15,
+        lineHeight: 22,
+        opacity: 0.85,
+        textAlign: 'center',
+    },
+    tabDescExample: {
+        color: Colors.turquoise,
+        fontSize: 14,
+        fontStyle: 'italic',
+        textAlign: 'center',
+    },
+    sourceBarDisabled: {
+        opacity: 0.35,
+    },
+    bankLabel: {
+        color: Colors.light,
+        fontSize: 14,
+        opacity: 0.8,
+    },
+    bankAccountInput: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        borderWidth: 1,
+        borderColor: Colors.light + '44',
+        borderRadius: 14,
+        paddingHorizontal: 14,
+        paddingVertical: 13,
+        backgroundColor: Colors.light + '0d',
+    },
+    bankAccountText: {
+        flex: 1,
+        color: Colors.light,
+        fontSize: 15,
+    },
+    bankToggleRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        marginTop: 4,
+    },
+    bankToggleText: {
+        flex: 1,
+        color: Colors.light,
+        fontSize: 13,
+        opacity: 0.9,
+    },
+    bankHelpBtn: {
+        width: 26,
+        height: 26,
+        borderRadius: 13,
+        borderWidth: 1,
+        borderColor: Colors.light + '66',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    bankHelpBtnText: {
+        color: Colors.light,
+        fontSize: 14,
+        fontWeight: '700',
     },
 })

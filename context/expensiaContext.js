@@ -335,6 +335,73 @@ const ExpensiaContextProvider = ({ children }) => {
     }
   }
 
+  // Bulk insert (bank screenshot flow): one balance update, one invalidation, one toast.
+  async function addTransactionsBulk(items, accountId) {
+    const inserted = []
+    let balanceApplied = false
+    try {
+      for (const item of items) {
+        const id = generateId()
+        const parsed = parseFloat(item.amount)
+        await runSQL(
+          `INSERT INTO transactions (id, type, amount, date, description, accountId, globalCategoryId, customCategoryId, syncStatus)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [id, item.type, parsed, item.date, item.description ?? null, accountId,
+           item.globalCategoryId ?? null, item.customCategoryId ?? null, isLoggedIn ? 'pending' : 'local']
+        )
+        inserted.push({ ...item, id, amount: parsed })
+      }
+
+      const netDelta = inserted.reduce(
+        (sum, t) => sum + (t.type === 'i' ? t.amount : -t.amount), 0
+      )
+      await runSQL('UPDATE accounts SET amount = amount + ? WHERE id = ?', [netDelta, accountId])
+      balanceApplied = true
+
+      invalidateTransactionQueries()
+      invalidateAccountQueries()
+
+      if (isLoggedIn) {
+        const accountRow = await queryOneSQL('SELECT backendId FROM accounts WHERE id = ?', [accountId])
+        const online = await getIsOnline()
+        let lastErrorType = null
+        for (const t of inserted) {
+          const catRow = t.customCategoryId
+            ? await queryOneSQL('SELECT backendId FROM custom_categories WHERE id = ?', [t.customCategoryId])
+            : null
+          const errorType = await syncOne('transaction', 'CREATE', t.id, {
+            type: t.type, amount: t.amount, date: t.date, description: t.description ?? null,
+            idAccount: accountRow?.backendId ?? null,
+            idCustomCategory: catRow?.backendId ?? null,
+            idGlobalCategory: t.globalCategoryId ?? null,
+          }, online)
+          if (errorType) lastErrorType = errorType
+        }
+        invalidateTransactionQueries()
+        showToast(lastErrorType, isLoggedIn, logout, toastT)
+      } else {
+        showToast(null, false, logout, toastT)
+      }
+      return inserted.length
+    } catch (e) {
+      // If the insert loop failed midway, the rows that DID insert never got their
+      // balance applied (single net update runs after the loop) — apply it now so
+      // the account stays consistent with what's in the transactions table.
+      if (inserted.length && !balanceApplied) {
+        const partialDelta = inserted.reduce(
+          (sum, t) => sum + (t.type === 'i' ? t.amount : -t.amount), 0
+        )
+        await runSQL('UPDATE accounts SET amount = amount + ? WHERE id = ?', [partialDelta, accountId]).catch(() => {})
+      }
+      if (inserted.length) {
+        invalidateTransactionQueries()
+        invalidateAccountQueries()
+      }
+      showToast('LOCAL_ERROR', isLoggedIn, logout, toastT)
+      throw new Error(`Failed to save bulk transactions (saved ${inserted.length}/${items.length})`)
+    }
+  }
+
   async function editTransaction(id, { type, amount, accountId, date, globalCategoryId, customCategoryId, description }) {
     try {
       const old = await queryOneSQL('SELECT * FROM transactions WHERE id = ?', [id])
@@ -489,6 +556,7 @@ const ExpensiaContextProvider = ({ children }) => {
     addTransfer,
     // Transactions
     addTransaction,
+    addTransactionsBulk,
     editTransaction,
     removeTransaction,
     // Custom Categories
