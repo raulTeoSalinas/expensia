@@ -6,6 +6,7 @@ import { Button, Screen } from '@components/ui'
 import { useColors } from '@context/themeContext'
 import { authErrorMessage, login, signInWithApple, signInWithGoogle } from '../../services/apiService'
 import { getGoogleIdToken, googleSignInAvailable } from '@utils/googleSignIn'
+import { makeNonce } from '@utils/nonce'
 import haptics from '@utils/haptics'
 import { space } from '@theme/tokens'
 import { OnboardingHeading } from '../CreateAccountsScreen'
@@ -44,8 +45,10 @@ const SignInScreen = () => {
     setError(null)
     setBusy('apple')
     try {
+      const nonce = await makeNonce()
       const credential = await AppleAuthentication.signInAsync({
         requestedScopes: [AppleAuthentication.AppleAuthenticationScope.FULL_NAME, AppleAuthentication.AppleAuthenticationScope.EMAIL],
+        nonce: nonce.hashed,
       })
       // Apple shares the name only the first time someone signs in to the app
       const name = [credential.fullName?.givenName, credential.fullName?.familyName].filter(Boolean).join(' ') || undefined
@@ -54,6 +57,7 @@ const SignInScreen = () => {
           identityToken: credential.identityToken,
           authorizationCode: credential.authorizationCode ?? undefined,
           name,
+          nonce: nonce.raw,
           locale: language,
         }),
       )
