@@ -467,7 +467,17 @@ const SettingsScreen = () => {
         title={t.logoutModalTitle}
         description={unsyncedCount > 0 ? `${t.logoutModalUnsynced(unsyncedCount)} ${t.logoutModalDesc}` : t.logoutModalDesc}
         confirmButtonLabel={t.logout}
-        onPressDelete={() => logout()}
+        onPressDelete={async () => {
+          // Logging out leaves nothing behind, the profile included, so the app goes back to
+          // the welcome screen (the root layout's guard) instead of an empty app with a name.
+          await logout()
+          try {
+            await disableDailyReminder()
+            await deleteUser()
+          } catch (error) {
+            console.log('Error clearing the profile on logout:', error)
+          }
+        }}
       />
     </Screen>
   )

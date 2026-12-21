@@ -100,7 +100,7 @@ export function AuthContextProvider({ children }) {
   }
 
   // Logging out leaves nothing of the account on the device: its data is in the cloud
-  // and comes back on the next login. The logout sheet warns first when something has
+  // and comes back on the next login (Settings then removes the local profile too). The logout sheet warns first when something has
   // not been uploaded yet (countUnsynced).
   async function logout() {
     await authService.clearAuth()
