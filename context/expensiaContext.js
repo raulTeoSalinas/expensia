@@ -40,7 +40,7 @@ function showToast(errorType, isLoggedIn, logoutFn, t) {
 }
 
 const ExpensiaContextProvider = ({ children }) => {
-  const { isLoggedIn, backendUser, loading: authLoading, logout } = useAuth()
+  const { isLoggedIn, backendUser, loading: authLoading, logout, needsOnboarding, finishOnboarding } = useAuth()
   const qc = useQueryClient()
   const [user, setUser] = useState(null)
   const [dbReady, setDbReady] = useState(false)
@@ -81,9 +81,11 @@ const ExpensiaContextProvider = ({ children }) => {
     bootstrap()
   }, [])
 
-  // Remote session without a local row (e.g. hidden login on welcome): create SQLite user so navigation shows Tabs.
+  // Signed in to an existing account from the welcome screen: create the local profile from it,
+  // so the guard shows the tabs. A new account goes through the onboarding instead, which makes
+  // the profile with its accounts and cards (createUser).
   useEffect(() => {
-    if (!dbReady || authLoading || !isLoggedIn || user) return
+    if (!dbReady || authLoading || !isLoggedIn || user || needsOnboarding) return
 
     let cancelled = false
 
@@ -135,7 +137,7 @@ const ExpensiaContextProvider = ({ children }) => {
     return () => {
       cancelled = true
     }
-  }, [dbReady, authLoading, isLoggedIn, backendUser, user, qc])
+  }, [dbReady, authLoading, isLoggedIn, backendUser, user, needsOnboarding, qc])
 
   // ─── User ─────────────────────────────────────────────────────────────────
 
@@ -146,6 +148,7 @@ const ExpensiaContextProvider = ({ children }) => {
       [id, name, language]
     )
     const newUser = { id, name, language, isPrivacyEnabled: 0 }
+    await finishOnboarding()
     languageRef.current = language
     setUser(newUser)
     qc.setQueryData(QK.user, newUser)

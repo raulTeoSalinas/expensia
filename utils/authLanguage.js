@@ -8,3 +8,13 @@ export const setAuthLanguage = (language) => {
 }
 
 export const getAuthLanguage = () => welcomeLanguage
+
+// The name typed on the welcome screen, if any: a new account made from there starts the
+// onboarding with it (and the sign-up form shows it).
+let welcomeName = null
+
+export const setAuthName = (name) => {
+  welcomeName = typeof name === 'string' && name.trim() ? name.trim() : null
+}
+
+export const getAuthName = () => welcomeName

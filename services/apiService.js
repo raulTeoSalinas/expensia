@@ -110,7 +110,7 @@ export async function callAPI(endpoint, options = {}) {
 
 // ─── Auth ────────────────────────────────────────────────────────────────────
 // Each call resolves with the API's answer (usually a session: { user, accessToken, refreshToken })
-// or throws an Error carrying `errorType` (CLIENT / SERVER / NETWORK / SESSION_EXPIRED), the HTTP
+// plus `created` (a new account), or throws an Error carrying `errorType` (CLIENT / SERVER / NETWORK / SESSION_EXPIRED), the HTTP
 // `status` and the server's message, so screens can tell bad input from outages (authErrorMessage).
 
 function authError(errorType, status = null, message = null) {
@@ -125,7 +125,7 @@ async function authPost(path, body, { withSession = false } = {}) {
   if (withSession) {
     const { data, errorType, status, errorMessage } = await callAPI(path, { method: 'POST', body: JSON.stringify(body) })
     if (errorType) throw authError(errorType, status, errorMessage)
-    return data
+    return { ...data, created: status === 201 }
   }
   let res
   try {
@@ -141,7 +141,8 @@ async function authPost(path, body, { withSession = false } = {}) {
     const data = await res.json().catch(() => ({}))
     throw authError(res.status >= 500 ? ErrorType.SERVER : ErrorType.CLIENT, res.status, data.error ?? null)
   }
-  return res.json()
+  // The API answers 201 when the call made a new account (sign-up, a first Apple/Google sign-in)
+  return { ...(await res.json()), created: res.status === 201 }
 }
 
 export const login = (email, password) => authPost('/api/auth/login', { email, password })

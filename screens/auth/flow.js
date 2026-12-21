@@ -6,7 +6,9 @@ import { HapticPressable } from '@components/ui'
 import { ExpensiaContext } from '@context/expensiaContext'
 import { useColors } from '@context/themeContext'
 import { es, en } from '@utils/languages'
-import { getAuthLanguage } from '@utils/authLanguage'
+import { router } from 'expo-router'
+import { useAuth } from '@context/authContext'
+import { getAuthLanguage, getAuthName } from '@utils/authLanguage'
 import { font, space } from '@theme/tokens'
 
 // The sign-in screens follow the onboarding's editorial form: an OnboardingHeading, then
@@ -218,6 +220,30 @@ function GoogleG({ size }) {
 export function useAuthLanguage() {
   const { user } = use(ExpensiaContext)
   return user?.language ?? getAuthLanguage() ?? 'es'
+}
+
+/**
+ * How every step ends. `begin(session)` starts it; an account the API just created (201) when
+ * there is no profile on the device yet (the welcome screen) is marked for the onboarding.
+ * `leave(name)` closes the modal once the session is verified: back where it was opened, or on
+ * to the onboarding's first step with the welcome screen's name (else the account's).
+ */
+export function useAuthFinish() {
+  const close = useCloseAuth()
+  const language = useAuthLanguage()
+  const { user } = use(ExpensiaContext)
+  const { startSession, onboardingPending } = useAuth()
+
+  const begin = (session) => startSession(session, { language, onboarding: !!session.created && !user })
+
+  const leave = (name) => {
+    close()
+    if (onboardingPending()) {
+      router.push({ pathname: '/accounts', params: { userName: getAuthName() ?? name ?? '', language } })
+    }
+  }
+
+  return { begin, leave }
 }
 
 /** The app's strings in that language (useTranslation falls back to Spanish without a user). */

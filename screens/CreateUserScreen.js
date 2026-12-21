@@ -11,7 +11,7 @@ import { Button, HapticPressable, Icon, Sheet } from '@components/ui'
 import { useColors } from '@context/themeContext'
 import { es, en } from '@utils/languages'
 import haptics from '@utils/haptics'
-import { setAuthLanguage } from '@utils/authLanguage'
+import { setAuthLanguage, setAuthName } from '@utils/authLanguage'
 import { font, gutter, radius, space } from '@theme/tokens'
 
 const deviceLanguage = () => {
@@ -145,6 +145,7 @@ const CreateUserScreen = () => {
                 pressScale={0.97}
                 onPress={() => {
                   setAuthLanguage(language)
+                  setAuthName(name)
                   router.push('/auth')
                 }}
                 style={{ alignSelf: 'center', paddingVertical: space.xs }}

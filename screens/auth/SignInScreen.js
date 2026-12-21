@@ -3,22 +3,21 @@ import { View } from 'react-native'
 import * as AppleAuthentication from 'expo-apple-authentication'
 import { router, Stack, useLocalSearchParams } from 'expo-router'
 import { Button, Screen } from '@components/ui'
-import { useAuth } from '@context/authContext'
 import { useColors } from '@context/themeContext'
 import { authErrorMessage, login, signInWithApple, signInWithGoogle } from '../../services/apiService'
 import { getGoogleIdToken, googleSignInAvailable } from '@utils/googleSignIn'
 import haptics from '@utils/haptics'
 import { space } from '@theme/tokens'
 import { OnboardingHeading } from '../CreateAccountsScreen'
-import { AuthField, FieldStack, FormLink, GoogleButton, OrDivider, useAuthLanguage, useAuthStrings, useCloseAuth } from './flow'
+import { AuthField, FieldStack, FormLink, GoogleButton, OrDivider, useAuthFinish, useAuthLanguage, useAuthStrings, useCloseAuth } from './flow'
 
 const SignInScreen = () => {
   const colors = useColors()
   const strings = useAuthStrings()
   const t = strings.authScreen
   const language = useAuthLanguage()
-  const { startSession } = useAuth()
   const close = useCloseAuth()
+  const { begin, leave } = useAuthFinish()
   const params = useLocalSearchParams()
   const passwordRef = useRef(null)
 
@@ -34,10 +33,10 @@ const SignInScreen = () => {
 
   // An account that never confirmed its email gets a session too: it goes on to the code step.
   const finish = async (session) => {
-    await startSession(session, { language })
+    await begin(session)
     haptics.success()
     if (session.user?.emailVerified === false) router.replace('/auth/verify')
-    else close()
+    else leave(session.user?.name)
   }
 
   const signInApple = async () => {

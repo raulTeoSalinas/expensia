@@ -1,12 +1,11 @@
 import { useRef, useState } from 'react'
 import { useLocalSearchParams } from 'expo-router'
 import { Button, Screen } from '@components/ui'
-import { useAuth } from '@context/authContext'
 import { authErrorMessage, forgotPassword, resetPassword } from '../../services/apiService'
 import haptics from '@utils/haptics'
 import { space } from '@theme/tokens'
 import { OnboardingHeading } from '../CreateAccountsScreen'
-import { AuthField, FieldStack, useAuthLanguage, useAuthStrings, useCloseAuth } from './flow'
+import { AuthField, FieldStack, useAuthFinish, useAuthLanguage, useAuthStrings } from './flow'
 
 const MIN_PASSWORD = 6
 
@@ -14,8 +13,7 @@ const MIN_PASSWORD = 6
 const ForgotPasswordScreen = () => {
   const t = useAuthStrings().authScreen
   const language = useAuthLanguage()
-  const { startSession } = useAuth()
-  const close = useCloseAuth()
+  const { begin, leave } = useAuthFinish()
   const params = useLocalSearchParams()
   const passwordRef = useRef(null)
   const confirmRef = useRef(null)
@@ -54,9 +52,10 @@ const ForgotPasswordScreen = () => {
   const reset = () =>
     resetReady &&
     run(async () => {
-      await startSession(await resetPassword({ email: email.trim(), code: code.trim(), newPassword: password }), { language })
+      const session = await resetPassword({ email: email.trim(), code: code.trim(), newPassword: password })
+      await begin(session)
       haptics.success()
-      close()
+      leave(session.user?.name)
     })
 
   // A wrong code is shown on the code field; anything else on the last field

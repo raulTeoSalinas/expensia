@@ -6,6 +6,8 @@ const KEYS = {
   BACKEND_USER: 'expensia_backend_user',
   // Whose synced data is on this device. Kept after a session expires, cleared on logout.
   DATA_OWNER: 'expensia_data_owner',
+  // A new account made from the welcome screen: the onboarding still has to create the profile
+  NEEDS_ONBOARDING: 'expensia_needs_onboarding',
 }
 
 export async function saveTokens(accessToken, refreshToken) {
@@ -46,6 +48,15 @@ export async function setDataOwner(userId) {
 
 export async function clearDataOwner() {
   await SecureStore.deleteItemAsync(KEYS.DATA_OWNER)
+}
+
+export async function getNeedsOnboarding() {
+  return (await SecureStore.getItemAsync(KEYS.NEEDS_ONBOARDING)) === '1'
+}
+
+export async function setNeedsOnboarding(value) {
+  if (value) await SecureStore.setItemAsync(KEYS.NEEDS_ONBOARDING, '1')
+  else await SecureStore.deleteItemAsync(KEYS.NEEDS_ONBOARDING)
 }
 
 // ─── Session-ended notifications ─────────────────────────────────────────────

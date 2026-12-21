@@ -17,6 +17,22 @@ export function AuthContextProvider({ children }) {
   // The latest account, for listeners and AppState callbacks that outlive a render
   const userRef = useRef(null)
   const refreshInFlight = useRef(null)
+  // A brand-new account signed up from the welcome screen has no profile on the device yet:
+  // the onboarding makes it (with its accounts and cards), so nothing must create it before.
+  const [needsOnboarding, setNeedsOnboardingState] = useState(false)
+  const needsOnboardingRef = useRef(false)
+
+  function markOnboarding(value) {
+    needsOnboardingRef.current = value
+    setNeedsOnboardingState(value)
+    return authService.setNeedsOnboarding(value).catch(() => {})
+  }
+
+  /** Read right after startSession (the state of this render is older) */
+  const onboardingPending = () => needsOnboardingRef.current
+
+  /** The onboarding created the profile */
+  const finishOnboarding = () => (needsOnboardingRef.current ? markOnboarding(false) : Promise.resolve())
 
   function showUser(user) {
     userRef.current = user
@@ -63,6 +79,11 @@ export function AuthContextProvider({ children }) {
         if (loggedIn) {
           user = await authService.getBackendUser()
           showUser(user)
+          // Before the guard decides between onboarding and tabs (loading ends below)
+          if (await authService.getNeedsOnboarding().catch(() => false)) {
+            needsOnboardingRef.current = true
+            setNeedsOnboardingState(true)
+          }
           setIsLoggedIn(true)
         }
       } catch (e) {
@@ -116,8 +137,10 @@ export function AuthContextProvider({ children }) {
 
   // Every way in (password, Apple, sign-up, a verified email, a password reset) ends here
   // with the API's session: { user, accessToken, refreshToken }. The account has no language
-  // of its own, so the screen that signs in says which one to greet in.
-  async function startSession({ user, accessToken, refreshToken }, { language } = {}) {
+  // of its own, so the screen that signs in says which one to greet in. `onboarding`: a new
+  // account with no profile on the device yet, which the onboarding will create.
+  async function startSession({ user, accessToken, refreshToken }, { language, onboarding = false } = {}) {
+    if (onboarding) await markOnboarding(true)
     // Data left by a different account (its session expired without a logout) must
     // not be uploaded to this one. Rows created without a session stay and go up.
     const owner = await authService.getDataOwner().catch(() => null)
@@ -153,11 +176,14 @@ export function AuthContextProvider({ children }) {
     showUser(null)
     await wipeLocalData()
     await authService.clearDataOwner()
+    await markOnboarding(false)
     qc.invalidateQueries()
   }
 
   return (
-    <AuthContext.Provider value={{ isLoggedIn, backendUser, loading, startSession, refreshUser, logout }}>
+    <AuthContext.Provider
+      value={{ isLoggedIn, backendUser, loading, startSession, refreshUser, logout, needsOnboarding, onboardingPending, finishOnboarding }}
+    >
       {children}
     </AuthContext.Provider>
   )

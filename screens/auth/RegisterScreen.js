@@ -2,12 +2,12 @@ import { use, useRef, useState } from 'react'
 import { router, useLocalSearchParams } from 'expo-router'
 import { Button, Screen } from '@components/ui'
 import { ExpensiaContext } from '@context/expensiaContext'
-import { useAuth } from '@context/authContext'
 import { authErrorMessage, register } from '../../services/apiService'
 import haptics from '@utils/haptics'
 import { space } from '@theme/tokens'
 import { OnboardingHeading } from '../CreateAccountsScreen'
-import { AuthField, FieldStack, useAuthLanguage, useAuthStrings } from './flow'
+import { AuthField, FieldStack, useAuthFinish, useAuthLanguage, useAuthStrings } from './flow'
+import { getAuthName } from '@utils/authLanguage'
 
 const MIN_PASSWORD = 6
 
@@ -18,13 +18,13 @@ const RegisterScreen = () => {
   const t = useAuthStrings().authScreen
   const { user } = use(ExpensiaContext)
   const language = useAuthLanguage()
-  const { startSession } = useAuth()
+  const { begin } = useAuthFinish()
   const params = useLocalSearchParams()
   const emailRef = useRef(null)
   const passwordRef = useRef(null)
   const confirmRef = useRef(null)
 
-  const [name, setName] = useState(user?.name ?? '')
+  const [name, setName] = useState(user?.name ?? getAuthName() ?? '')
   const [email, setEmail] = useState(typeof params.email === 'string' ? params.email : '')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -43,7 +43,7 @@ const RegisterScreen = () => {
     setBusy(true)
     try {
       const session = await register({ name: name.trim(), email: email.trim(), password, locale: language })
-      await startSession(session, { language })
+      await begin(session)
       haptics.success()
       // The API just emailed a code, so the resend button starts on its cooldown
       router.replace({ pathname: '/auth/verify', params: { sent: '1' } })

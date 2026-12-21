@@ -8,7 +8,7 @@ import { authErrorMessage, resendVerification, verifyEmail } from '../../service
 import haptics from '@utils/haptics'
 import { space } from '@theme/tokens'
 import { OnboardingHeading } from '../CreateAccountsScreen'
-import { CodeField, FormLink, useAuthLanguage, useAuthStrings, useCloseAuth } from './flow'
+import { CodeField, FormLink, useAuthFinish, useAuthLanguage, useAuthStrings, useCloseAuth } from './flow'
 
 const CODE_LENGTH = 6
 const RESEND_COOLDOWN_S = 30
@@ -17,8 +17,9 @@ const VerifyEmailScreen = () => {
   const strings = useAuthStrings()
   const t = strings.authScreen
   const language = useAuthLanguage()
-  const { backendUser, startSession, refreshUser } = useAuth()
+  const { backendUser, refreshUser } = useAuth()
   const close = useCloseAuth()
+  const { begin, leave } = useAuthFinish()
   const params = useLocalSearchParams()
 
   const [code, setCode] = useState('')
@@ -40,9 +41,10 @@ const VerifyEmailScreen = () => {
     setBusy(true)
     try {
       // The verified session replaces the unverified one, and its sync uploads this device's data
-      await startSession(await verifyEmail(value), { language })
+      const session = await verifyEmail(value)
+      await begin(session)
       haptics.success()
-      close()
+      leave(session.user?.name)
     } catch (e) {
       haptics.error()
       setError(authErrorMessage(e, t))
@@ -75,7 +77,7 @@ const VerifyEmailScreen = () => {
         const fresh = await refreshUser()
         if (fresh?.emailVerified) {
           haptics.success()
-          close()
+          leave(fresh.name)
           return
         }
       }
