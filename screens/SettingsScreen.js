@@ -1,5 +1,5 @@
 import { use, useEffect, useState } from 'react'
-import { Alert, Linking, View } from 'react-native'
+import { ActivityIndicator, Alert, Linking, View } from 'react-native'
 import DateTimePicker from '@expo/ui/community/datetime-picker'
 import { router, Stack } from 'expo-router'
 import Constants from 'expo-constants'
@@ -26,6 +26,9 @@ function Badge({ icon, md, color }) {
     </ColorTile>
   )
 }
+
+// How long to try uploading before logging out or deleting all data asks for confirmation
+const SYNC_BEFORE_WIPE_MS = 10000
 
 const atTime = ({ hour, minute }) => {
   const d = new Date()
@@ -92,6 +95,7 @@ const SettingsScreen = () => {
   const [deleteAllVisible, setDeleteAllVisible] = useState(false)
   const [logoutVisible, setLogoutVisible] = useState(false)
   const [unsyncedCount, setUnsyncedCount] = useState(0)
+  const [checkingWipe, setCheckingWipe] = useState(null) // 'logout' | 'deleteAll' while counting
 
   // Daily reminder: null when off
   const [reminderTime, setReminderTime] = useState(null)
@@ -168,18 +172,35 @@ const SettingsScreen = () => {
     setNameVisible(false)
   }
 
-  // Logging out removes the account's data from the device, so first try to upload
-  // what is still waiting and warn about whatever could not go up.
-  const openLogout = () => {
-    setUnsyncedCount(0)
-    setLogoutVisible(true)
-    countUnsynced()
-      .then(setUnsyncedCount)
-      .then(() => syncAll())
-      .then(() => countUnsynced())
-      .then(setUnsyncedCount)
-      .catch(() => {})
+  // Logging out (or deleting all data with a session) removes the account's data from the
+  // device. So before asking, try to upload what is still waiting and count what could not
+  // go up: the confirmation is a native alert, and its text can't change once it shows.
+  // Without a verified email nothing was ever uploaded, so there is nothing to try.
+  const confirmWipe = async (which) => {
+    if (checkingWipe) return
+    const open = which === 'logout' ? setLogoutVisible : setDeleteAllVisible
+    if (!isLoggedIn) return open(true)
+    setCheckingWipe(which)
+    let pending = 0
+    if (!needsVerification) {
+      // A stalled network must not keep the alert from showing: count what is left after a while
+      await Promise.race([syncAll().catch(() => false), new Promise((r) => setTimeout(r, SYNC_BEFORE_WIPE_MS))])
+      pending = await countUnsynced().catch(() => 0)
+    }
+    setUnsyncedCount(pending)
+    setCheckingWipe(null)
+    open(true)
   }
+
+  // What the alert says will happen to the data: kept in the cloud only when it all got there
+  const wipeDescription = (which) => {
+    if (!isLoggedIn) return t.deleteAllModal
+    const lead = which === 'logout' ? t.logoutModalDesc : t.deleteAllModalSignedIn
+    if (needsVerification) return `${lead} ${t.wipeUnverified}`
+    if (unsyncedCount > 0) return `${lead} ${t.wipeUnsynced(unsyncedCount)}`
+    return `${lead} ${which === 'logout' ? t.logoutModalCloudKept : t.deleteAllModalCloudKept}`
+  }
+  const checkingSpinner = <ActivityIndicator color={colors.secondaryLabel} />
 
   // Signed out: the profile card opens sign-in. Signed in but unverified: the code step.
   const openAuth = () => router.push(needsVerification ? '/auth/verify' : '/auth')
@@ -326,8 +347,9 @@ const SettingsScreen = () => {
           leading={<Badge icon="arrow.counterclockwise" md="restart_alt" color={colors.danger} />}
           title={t.deleteAll}
           subtitle={t.descriptionAll}
+          trailing={checkingWipe === 'deleteAll' ? checkingSpinner : null}
           haptic="none"
-          onPress={() => setDeleteAllVisible(true)}
+          onPress={() => confirmWipe('deleteAll')}
         />
       </Group>
 
@@ -358,8 +380,9 @@ const SettingsScreen = () => {
             leading={<Badge icon="rectangle.portrait.and.arrow.right" md="logout" color={colors.danger} />}
             title={t.logout}
             subtitle={needsVerification ? undefined : backendUser?.email}
+            trailing={checkingWipe === 'logout' ? checkingSpinner : null}
             haptic="none"
-            onPress={openLogout}
+            onPress={() => confirmWipe('logout')}
           />
         ) : null}
       </Group>
@@ -469,14 +492,14 @@ const SettingsScreen = () => {
         modalVisible={deleteAllVisible}
         setModalVisible={setDeleteAllVisible}
         title={t.deleteAll}
-        description={isLoggedIn ? t.deleteAllModalSignedIn : t.deleteAllModal}
+        description={wipeDescription('deleteAll')}
         onPressDelete={resetDevice}
       />
       <ModalDelete
         modalVisible={logoutVisible}
         setModalVisible={setLogoutVisible}
         title={t.logoutModalTitle}
-        description={unsyncedCount > 0 ? `${t.logoutModalUnsynced(unsyncedCount)} ${t.logoutModalDesc}` : t.logoutModalDesc}
+        description={wipeDescription('logout')}
         confirmButtonLabel={t.logout}
         onPressDelete={resetDevice}
       />
