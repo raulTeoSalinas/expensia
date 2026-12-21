@@ -7,6 +7,7 @@ import { useColors } from '@context/themeContext'
 import Category from '@utils/category'
 import haptics from '@utils/haptics'
 import { formatDayHeader } from '@utils/dates'
+import getCurrentDate from '@utils/getCurrentDay'
 import { radius, space } from '@theme/tokens'
 import ModalDate from './ModalDate'
 
@@ -89,7 +90,8 @@ export default function FilterSheet({ visible, onClose, filters, onApply, custom
     ...customCats.map((c) => ({ id: c.id, label: c.name, icon: c.icon, type: c.type, isCustom: true })),
   ].filter((c) => draft.type === 'all' || c.type === draft.type)
 
-  const today = new Date().toISOString().split('T')[0]
+  // Local date, like the rest of the app (toISOString is UTC: already tomorrow on a Mexican evening)
+  const today = getCurrentDate()
   const dirty = countActiveFilters(draft) > 0
 
   return (

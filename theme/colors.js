@@ -102,8 +102,8 @@ const dark = {
   bevelEdge: 'rgba(255, 107, 87, 0.28)',
   bevelEdgeTop: 'rgba(255, 138, 122, 0.55)',
   aiTagFill: 'rgba(255, 107, 87, 0.14)',
-  // Outline around the logo's e. None on dark, where lime already pops.
-  markStroke: null,
+  // Whether the logo's e gets its outlined artwork (components/Wordmark). Not on dark, where lime pops.
+  outlineMark: false,
 
   // Liquid "thinking" orb (components/ui/LiquidOrb): soft brand-colored blobs that swirl under a glassy shell
   orbBase: `linear-gradient(155deg, ${palette.tealSoft} 0%, ${palette.teal} 45%, ${palette.petrol700} 100%)`,
@@ -197,8 +197,8 @@ const light = {
 
   bevelGlow: 'rgba(255, 107, 87, 0.28)',
   aiTagFill: 'rgba(255, 107, 87, 0.12)',
-  // Lime washes out on the pale canvas, so the e gets a thin petrol outline.
-  markStroke: palette.petrol900,
+  // Lime washes out on the pale canvas, so the e uses assets/logo-mark-outlined.png (petrol outline)
+  outlineMark: true,
 
   orbGlow: 'rgba(150, 200, 20, 0.45)',
 

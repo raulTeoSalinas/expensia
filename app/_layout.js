@@ -52,6 +52,15 @@ function useAppReady() {
   return dbReady && !authLoading
 }
 
+// Native modals are drawn above the root sheet host (Shell), so a sheet opened from one would slide
+// up behind it. Every screen presented natively gets a host of its own instead, so any sheet in it,
+// now or later, opens on top.
+function sheetHostLayout({ children, options }) {
+  const presentation = options?.presentation
+  if (!presentation || presentation === 'card') return children
+  return <BottomSheetModalProvider>{children}</BottomSheetModalProvider>
+}
+
 function RootStack() {
   const colors = useColors()
   const { user } = use(ExpensiaContext)
@@ -67,7 +76,7 @@ function RootStack() {
   if (!ready) return null
 
   return (
-    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}>
+    <Stack screenLayout={sheetHostLayout} screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}>
       <Stack.Protected guard={!!user}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen

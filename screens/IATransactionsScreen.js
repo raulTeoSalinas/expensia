@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { Alert, Text as RNText, StyleSheet, View } from 'react-native'
-import { BottomSheetModalProvider } from '@gorhom/bottom-sheet'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Animated, {
   Easing,
@@ -545,9 +544,6 @@ export default function IATransactionsScreen() {
   const example = activeTab === 'voice' ? strings.exampleVoice : activeTab === 'receipt' ? strings.exampleReceipt : strings.exampleBank
 
   return (
-    // This screen is a native full-screen modal: its sheets need their own host, or they open
-    // underneath it (the app-level provider renders below native modals).
-    <BottomSheetModalProvider>
     <View style={[{ flex: 1, paddingTop: insets.top + space.s, paddingBottom: insets.bottom + space.l }, screenBackground()]}>
       <StatusBar style={colors.scheme === 'light' ? 'dark' : 'light'} />
 
@@ -691,6 +687,5 @@ export default function IATransactionsScreen() {
       />
       <BankSignHelp visible={isBankHelpVisible} onClose={() => setIsBankHelpVisible(false)} strings={strings} />
     </View>
-    </BottomSheetModalProvider>
   )
 }

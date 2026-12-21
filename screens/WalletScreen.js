@@ -22,7 +22,6 @@ import {
   Separator,
   Sheet,
   TextField,
-  Toggle,
   parseAmountInput,
 } from '@components/ui'
 import { ExpensiaContext } from '@context/expensiaContext'
@@ -58,7 +57,7 @@ function AccountPickerField({ label, account, color, onPress }) {
 
 function AccountGroup({ title, accounts, colorOf, onEdit, onAdd, addLabel }) {
   const colors = useColors()
-  if (!accounts.length) return null
+  if (!accounts.length && !onAdd) return null
   return (
     <Panel label={title} gap={space.xs} padding={0} style={{ paddingHorizontal: space.xl, paddingTop: space.l }}>
       <View>
@@ -74,10 +73,10 @@ function AccountGroup({ title, accounts, colorOf, onEdit, onAdd, addLabel }) {
             </HapticPressable>
           </View>
         ))}
-        {/* Adding an account lives with the accounts, so the lime + stays the one way to add a transaction */}
+        {/* Adding lives with the accounts it adds to, so the lime + stays the one way to add a transaction */}
         {onAdd ? (
           <>
-            <Separator inset={52} />
+            {accounts.length ? <Separator inset={52} /> : null}
             <HapticPressable
               onPress={onAdd}
               haptic="light"
@@ -183,11 +182,12 @@ const WalletScreen = () => {
   const [balance, setBalance] = useState('')
   const [deleteVisible, setDeleteVisible] = useState(false)
 
-  const openAdd = () => {
+  // Each section adds its own kind: a liquid account or a credit card
+  const openAdd = (asCard = false) => {
     setEditing(null)
     setName('')
-    setIcon('bank')
-    setIsCC(false)
+    setIcon(asCard ? 'credit-card-outline' : 'bank')
+    setIsCC(asCard)
     setBalance('')
     setNameError(false)
     setSheetVisible(true)
@@ -237,13 +237,12 @@ const WalletScreen = () => {
         <View style={{ alignItems: 'center', gap: space.m, paddingVertical: space.xxxl }}>
           <Icon name="wallet.bifold" md="account_balance_wallet" size={44} color={colors.tertiaryLabel} weight="light" />
           <Text variant="headline">{t.emptyAccounts}</Text>
-          <Button title={t.addAccountBtn} icon="plus" onPress={openAdd} fullWidth={false} />
         </View>
       ) : null}
 
-      {/* The add row goes under the regular accounts, or under the cards when there are only cards */}
-      <AccountGroup title={t.liquidSection} accounts={liquid} colorOf={colorOf} onEdit={openEdit} onAdd={liquid.length ? openAdd : undefined} addLabel={t.addAccountBtn} />
-      <AccountGroup title={t.ccSection} accounts={cards} colorOf={colorOf} onEdit={openEdit} onAdd={liquid.length ? undefined : openAdd} addLabel={t.addAccountBtn} />
+      {/* Both sections always show, each ending in its own add row, so a card can be the first account */}
+      <AccountGroup title={t.liquidSection} accounts={liquid} colorOf={colorOf} onEdit={openEdit} onAdd={() => openAdd(false)} addLabel={t.addAccountBtn} />
+      <AccountGroup title={t.ccSection} accounts={cards} colorOf={colorOf} onEdit={openEdit} onAdd={() => openAdd(true)} addLabel={t.addCardBtn} />
 
       {accounts.length > 1 ? (
         <Panel label={t.transferTitle}>
@@ -276,7 +275,7 @@ const WalletScreen = () => {
       <Sheet
         visible={sheetVisible}
         onClose={() => setSheetVisible(false)}
-        title={editing ? t.modalEditAccountTitle : t.modalAddAccountTitle}
+        title={editing ? t.modalEditAccountTitle : isCC ? t.modalAddCardTitle : t.modalAddAccountTitle}
         leading={
           editing ? (
             <GlassIconButton icon="trash" md="delete" size={36} color={colors.danger} haptic="none" accessibilityLabel={t.deleteAccountTitle} onPress={() => setDeleteVisible(true)} />
@@ -300,18 +299,13 @@ const WalletScreen = () => {
 
         {!editing ? (
           <>
-            <Card padding={space.l} style={{ gap: space.m }}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-                <Text variant="body">{t.isCC}</Text>
-                <Toggle value={isCC} onValueChange={setIsCC} accessibilityLabel={t.isCC} />
-              </View>
-              {isCC ? (
-                <View style={{ flexDirection: 'row', gap: space.s }}>
-                  <Icon name="info.circle" md="info" size={16} color={colors.highlight} />
-                  <Text variant="footnote" color="secondaryLabel" style={{ flex: 1 }}>{t.ccDebtBanner}</Text>
-                </View>
-              ) : null}
-            </Card>
+            {/* The section it was opened from decides account or card, so no toggle here */}
+            {isCC ? (
+              <Card padding={space.l} style={{ flexDirection: 'row', gap: space.s }}>
+                <Icon name="info.circle" md="info" size={16} color={colors.highlight} />
+                <Text variant="footnote" color="secondaryLabel" style={{ flex: 1 }}>{t.ccDebtBanner}</Text>
+              </Card>
+            ) : null}
             <View style={{ gap: space.s }}>
               <FieldLabel>{isCC ? t.currentDebt : t.initialBalance}</FieldLabel>
               <AmountInput inSheet value={balance} onChangeText={setBalance} size={36} align="left" prefix={isCC ? '-$' : '$'} color={isCC ? colors.expense : colors.label} />

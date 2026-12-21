@@ -75,31 +75,31 @@ function AiTag({ tag, size, weight }) {
   )
 }
 
-// Eight directions around the shape; a solid copy of the silhouette pushed out in each draws an outline
-const RING = Array.from({ length: 8 }, (_, i) => [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)])
+// The same e with a thin petrol outline (about 3% of its size) baked in, on a canvas padded so the
+// outline fits: 544px around the 512px mark. Drawn a little larger with a matching negative margin,
+// so the mark itself lands exactly where the plain one would.
+const logoMarkOutlined = require('../assets/logo-mark-outlined.png')
+const OUTLINED_SCALE = 544 / 512
 
 /**
- * The logo's e. When the theme sets `markStroke` (light mode), a silhouette tinted that color is drawn
- * offset all around behind it, so the lime strokes keep an edge on a pale background.
+ * The logo's e. Where the theme asks for an outline (`outlineMark`, light mode), the outlined artwork
+ * is used, so the lime strokes keep an edge on a pale background.
  */
 function MarkImage({ size, style }) {
   const colors = useColors()
-  const stroke = colors.markStroke
-  const box = { width: size, height: size }
-  if (!stroke) return <Image source={logoMark} style={[box, style]} contentFit="contain" accessibilityIgnoresInvertColors />
-  const w = Math.max(0.5, size * 0.03)
+  if (!colors.outlineMark) {
+    return <Image source={logoMark} style={[{ width: size, height: size }, style]} contentFit="contain" accessibilityIgnoresInvertColors />
+  }
+  const outer = size * OUTLINED_SCALE
+  const inset = (size - outer) / 2
   return (
-    <View style={[box, style]}>
-      {RING.map(([x, y], i) => (
-        <Image
-          key={i}
-          source={logoMark}
-          tintColor={stroke}
-          contentFit="contain"
-          style={[box, { position: 'absolute', transform: [{ translateX: x * w }, { translateY: y * w }] }]}
-        />
-      ))}
-      <Image source={logoMark} style={box} contentFit="contain" accessibilityIgnoresInvertColors />
+    <View style={[{ width: size, height: size }, style]}>
+      <Image
+        source={logoMarkOutlined}
+        style={{ position: 'absolute', left: inset, top: inset, width: outer, height: outer }}
+        contentFit="contain"
+        accessibilityIgnoresInvertColors
+      />
     </View>
   )
 }

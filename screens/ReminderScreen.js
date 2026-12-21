@@ -1,4 +1,4 @@
-import { use, useState } from 'react'
+import { use, useEffect, useState } from 'react'
 import { View } from 'react-native'
 import { Image } from 'expo-image'
 import DateTimePicker from '@expo/ui/community/datetime-picker'
@@ -7,7 +7,7 @@ import Text from '@components/Text'
 import { Button, Screen } from '@components/ui'
 import { ExpensiaContext } from '@context/expensiaContext'
 import { useColors } from '@context/themeContext'
-import { peek } from '@utils/routeHandoff'
+import { peek, release } from '@utils/routeHandoff'
 import { DEFAULT_REMINDER, enableDailyReminder } from '@utils/reminders'
 import { es, en } from '@utils/languages'
 import haptics from '@utils/haptics'
@@ -65,8 +65,10 @@ function NotificationPreview({ title, body, time }) {
 const ReminderScreen = () => {
   const colors = useColors()
   const { userName = '', language = 'en', accountsKey, cardsKey } = useLocalSearchParams()
-  const accounts = peek(accountsKey) ?? []
-  const cards = peek(cardsKey) ?? []
+  // Read once into state, so re-renders and fast refresh keep them after the handoff is released
+  const [accounts] = useState(() => peek(accountsKey) ?? [])
+  const [cards] = useState(() => peek(cardsKey) ?? [])
+  useEffect(() => () => release(cardsKey), [cardsKey])
   const strings = language === 'en' ? en : es
   const t = strings.reminderScreen
   const locale = language === 'en' ? 'en-US' : 'es-MX'

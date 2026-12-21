@@ -15,6 +15,10 @@ async function readAsBase64(uri) {
   return FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 })
 }
 
+// The API takes request bodies up to 25 MB on its AI routes (expensia-api README) and base64 adds a
+// third, so a file over ~18 MB can only come back as 413. Refuse it before reading it into memory.
+const MAX_PDF_BYTES = 18 * 1024 * 1024
+
 // The API explains why it rejected a statement (see expensia-api README, bank-parse).
 function pdfError(status, message) {
   if (status === 413) return 'pdf_too_big'
@@ -54,6 +58,7 @@ export function useBankScreenshot() {
       const doc = await DocumentPicker.getDocumentAsync({ type: 'application/pdf', copyToCacheDirectory: true })
       if (doc.canceled) return null
       const file = doc.assets[0]
+      if (file.size != null && file.size > MAX_PDF_BYTES) throw new Error('pdf_too_big')
       return parse(await readAsBase64(file.uri), 'application/pdf', negativeSign, file.name ?? 'statement.pdf')
     }
 

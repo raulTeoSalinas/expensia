@@ -79,6 +79,20 @@ export function normalizeText(str) {
     .trim()
 }
 
+// For LIKE ... ESCAPE '\\': makes %, _ and \\ in user text literal
+function escapeLike(str) {
+  return str.replace(/[\\%_]/g, (ch) => `\\${ch}`)
+}
+
+// Typed amount → the digits SQLite prints for it. Amounts are REAL, so 1250.50 prints as "1250.5" and
+// 100.00 as "100.0": drop thousands separators, the currency sign and trailing zeros after the point.
+// Returns null when the text isn't a number (needs at least one digit, at most one point).
+function searchableAmount(text) {
+  const raw = text.replace(/[$\s,]/g, '')
+  if (!/^\d*\.?\d*$/.test(raw) || !/\d/.test(raw)) return null
+  return raw.includes('.') ? raw.replace(/0+$/, '').replace(/\.$/, '') || null : raw
+}
+
 function accentStripSQL(col) {
   const pairs = [
     ['á','a'],['Á','a'],['é','e'],['É','e'],['í','i'],['Í','i'],
@@ -102,19 +116,20 @@ export function useTransactionSearch(text, filters = {}) {
   const params = []
 
   // One box searches everything a row shows: its description, category (built-in names in
-  // either language, or the custom one's name), account, and amount ("1,250" or "$1250.5" both work).
-  const like = `%${normalized}%`
-  const amountText = text.replace(/[$\s,]/g, '')
+  // either language, or the custom one's name), account, and amount ("1,250", "$1250.5" and
+  // "1250.50" all work). % and _ are escaped so they match themselves, not anything.
+  const like = `%${escapeLike(normalized)}%`
+  const amountText = searchableAmount(text)
   const builtInIds = normalized
     ? Category.filter((c) => normalizeText(c.nameES).includes(normalized) || normalizeText(c.nameEN).includes(normalized)).map((c) => c.id)
     : []
   const anyOf = [
-    `${accentStripSQL('t.description')} LIKE ?`,
-    `${accentStripSQL('c.name')} LIKE ?`,
-    `${accentStripSQL('a.name')} LIKE ?`,
+    `${accentStripSQL('t.description')} LIKE ? ESCAPE '\\'`,
+    `${accentStripSQL('c.name')} LIKE ? ESCAPE '\\'`,
+    `${accentStripSQL('a.name')} LIKE ? ESCAPE '\\'`,
   ]
   params.push(like, like, like)
-  if (amountText && /^[\d.]+$/.test(amountText)) {
+  if (amountText) {
     anyOf.push('CAST(ABS(t.amount) AS TEXT) LIKE ?')
     params.push(`%${amountText}%`)
   }
@@ -147,7 +162,8 @@ export function useTransactionSearch(text, filters = {}) {
        LIMIT 200`,
       params
     ),
-    enabled: text.length > 0,
+    // A blank query would match every row
+    enabled: normalized.length > 0,
     staleTime: 0,
   })
 }

@@ -1,4 +1,4 @@
-import { use, useMemo, useState } from 'react'
+import { use, useEffect, useMemo, useState } from 'react'
 import { ScrollView, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Animated, { Easing, FadeInDown, FadeOut, LinearTransition } from 'react-native-reanimated'
@@ -9,7 +9,7 @@ import ModalSelectCategory from '@components/ModalSelectCategory'
 import ModalConfirm from '@components/ModalConfirm'
 import { Button, ColorTile, Glass, HapticPressable, Icon, Money, screenBackground } from '@components/ui'
 import Category from '@utils/category'
-import { peek } from '@utils/routeHandoff'
+import { peek, release } from '@utils/routeHandoff'
 import haptics from '@utils/haptics'
 import { ExpensiaContext } from '@context/expensiaContext'
 import { useCustomCategories } from '@hooks/queries'
@@ -54,6 +54,8 @@ const BatchReviewScreen = () => {
   const lang = useLanguage()
 
   const { transactionsKey, accountId: accountIdParam, accountName = '' } = useLocalSearchParams()
+  // The parsed statement is read once into state below; drop the handed-off copy when this closes
+  useEffect(() => () => release(transactionsKey), [transactionsKey])
   const accountId = accountIdParam != null && /^\d+$/.test(String(accountIdParam)) ? Number(accountIdParam) : accountIdParam
 
   // Resolve backend category ids to local objects once on mount

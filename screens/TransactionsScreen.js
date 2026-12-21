@@ -37,7 +37,8 @@ const TransactionsScreen = () => {
   const { data: customCats = [] } = useCustomCategories()
   const { data: accounts = [] } = useAccounts()
 
-  const isSearching = search.length > 0
+  // Blank text doesn't search (see useTransactionSearch), so it keeps the normal list
+  const isSearching = search.trim().length > 0
   const activeCount = countActiveFilters({ ...filters, type: 'all' })
   const hasFilters = countActiveFilters(filters) > 0
 

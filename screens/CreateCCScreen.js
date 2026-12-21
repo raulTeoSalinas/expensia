@@ -1,9 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import Text from '@components/Text'
 import { Button, Screen } from '@components/ui'
-import { peek, stash } from '@utils/routeHandoff'
+import { peek, release, stash } from '@utils/routeHandoff'
 import { es, en } from '@utils/languages'
 import haptics from '@utils/haptics'
 import { space } from '@theme/tokens'
@@ -11,7 +11,12 @@ import { AccountSheet, appendAccount, OnboardingAccountRow, OnboardingHeading, O
 
 const CreateCCScreen = () => {
   const { userName = '', language = 'en', accountsKey } = useLocalSearchParams()
-  const liquidAccounts = peek(accountsKey) ?? []
+  // Read once into state, so re-renders and fast refresh keep it after the handoff is released.
+  // The accounts step stashes a fresh copy each time it moves on; this screen (and the reminder step
+  // pushed on top of it, which reads it on mount) is the last to need it, so drop it once this
+  // screen leaves the stack.
+  const [liquidAccounts] = useState(() => peek(accountsKey) ?? [])
+  useEffect(() => () => release(accountsKey), [accountsKey])
   const strings = language === 'en' ? en : es
   const t = strings.createCCScreen
 

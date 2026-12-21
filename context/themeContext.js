@@ -10,6 +10,9 @@ const PREFERENCES = ['system', 'light', 'dark']
 
 const ThemeContext = createContext({ scheme: 'dark', preference: 'system', setPreference: () => {} })
 
+// 'auto' clears the override, so the app follows the phone again
+const applyPreference = (preference) => Appearance.setColorScheme(preference === 'system' ? 'auto' : preference)
+
 /**
  * Owns the app's appearance. The preference is pushed down to UIKit/Android (Appearance.setColorScheme),
  * so native pieces (tab bar, glass, alerts, keyboards, pickers) switch with it, and the effective
@@ -17,22 +20,24 @@ const ThemeContext = createContext({ scheme: 'dark', preference: 'system', setPr
  * children render, so everything in this pass draws with the new theme.
  */
 export function ThemeProvider({ children }) {
-  const [preference, setPreferenceState] = useState('system')
+  // null until the saved choice is read: nothing renders before then (the native splash is still up),
+  // so a pinned Light/Dark never flashes the system theme first
+  const [preference, setPreferenceState] = useState(null)
 
   useEffect(() => {
     AsyncStorage.getItem(STORAGE_KEY)
+      .catch(() => null)
       .then((stored) => {
-        if (PREFERENCES.includes(stored)) setPreferenceState(stored)
+        const next = PREFERENCES.includes(stored) ? stored : 'system'
+        // Push it to native before the first render, so useColorScheme() already reports it
+        applyPreference(next)
+        setPreferenceState(next)
       })
-      .catch(() => {})
   }, [])
-
-  useEffect(() => {
-    Appearance.setColorScheme(preference === 'system' ? 'auto' : preference)
-  }, [preference])
 
   const setPreference = useCallback((next) => {
     if (!PREFERENCES.includes(next)) return
+    applyPreference(next)
     setPreferenceState(next)
     AsyncStorage.setItem(STORAGE_KEY, next).catch(() => {})
   }, [])
@@ -42,6 +47,7 @@ export function ThemeProvider({ children }) {
   applyScheme(scheme)
 
   const value = useMemo(() => ({ scheme, preference, setPreference }), [scheme, preference, setPreference])
+  if (!preference) return null
   return <ThemeContext value={value}>{children}</ThemeContext>
 }
 

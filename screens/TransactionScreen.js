@@ -2,7 +2,6 @@ import { use, useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, TextInput, View } from 'react-native'
 import { router, Stack, useLocalSearchParams } from 'expo-router'
 import * as SecureStore from 'expo-secure-store'
-import { BottomSheetModalProvider } from '@gorhom/bottom-sheet'
 import Text from '@components/Text'
 import { LogoMark } from '@components/Wordmark'
 import ModalSelect from '@components/ModalSelect'
@@ -345,9 +344,6 @@ const TransactionScreen = () => {
     const categoryName = selectedCategory ? (lang === 'en' ? selectedCategory.nameEN : selectedCategory.nameES) : '—'
 
     return (
-        // This screen is a native modal: its pickers need their own sheet host, or they open
-        // underneath it (the app-level provider renders below native modals).
-        <BottomSheetModalProvider>
         <Screen contentStyle={{ gap: space.xxl, paddingTop: space.l }}>
             <Stack.Screen options={{ title: '' }} />
             <Stack.Toolbar placement="left">
@@ -482,7 +478,6 @@ const TransactionScreen = () => {
                 onPressDelete={onPressDelete}
             />
         </Screen>
-        </BottomSheetModalProvider>
     )
 }
 

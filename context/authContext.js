@@ -18,19 +18,29 @@ export function AuthContextProvider({ children }) {
 
   useEffect(() => {
     async function restoreSession() {
-      const loggedIn = await authService.isLoggedIn()
-      if (loggedIn) {
-        const user = await authService.getBackendUser()
-        setBackendUser(user)
-        setIsLoggedIn(true)
+      let loggedIn = false
+      try {
+        loggedIn = await authService.isLoggedIn()
+        if (loggedIn) {
+          const user = await authService.getBackendUser()
+          setBackendUser(user)
+          setIsLoggedIn(true)
+        }
+      } catch (e) {
+        // The app waits on this before showing anything, so a keychain error or a corrupted stored
+        // user must not leave it stuck on the splash: carry on as logged out, and drop whatever was
+        // stored so the API layer doesn't keep using tokens the UI no longer shows as a session.
+        console.error('restoreSession', e)
+        if (loggedIn) await authService.clearAuth().catch(() => {})
+        loggedIn = false
+      } finally {
         setLoading(false)
-        // Pull backend → SQLite on every cold start so Device B sees changes from Device A.
-        // Runs after the UI is up so a slow network never holds the splash screen.
-        const ok = await pullFromBackend()
-        if (ok) qc.invalidateQueries()
-        return
       }
-      setLoading(false)
+      if (!loggedIn) return
+      // Pull backend → SQLite on every cold start so Device B sees changes from Device A.
+      // Runs after the UI is up so a slow network never holds the splash screen.
+      const ok = await pullFromBackend().catch(() => false)
+      if (ok) qc.invalidateQueries()
     }
     restoreSession()
   }, [])
