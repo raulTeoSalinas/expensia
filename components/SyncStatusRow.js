@@ -1,0 +1,72 @@
+import React, { useState } from 'react'
+import { ActivityIndicator, View } from 'react-native'
+import { useQueryClient } from '@tanstack/react-query'
+import Toast from 'react-native-toast-message'
+import Text from './Text'
+import HapticPressable from './ui/HapticPressable'
+import Icon from './ui/Icon'
+import { syncIconProps } from './SyncStatusIcon'
+import { useAuth } from '../context/authContext'
+import { useColors } from '@context/themeContext'
+import { useTranslation } from '@hooks/useTranslation'
+import { retryItem } from '../services/syncService'
+
+/**
+ * Where an existing row stands with the cloud, on its own screen: "in the cloud", or
+ * "waiting" / "could not upload" with a Retry button. Shown only while logged in.
+ * @param {{ entity: 'transaction'|'account'|'customCategory', localId: string, syncStatus: string }} props
+ */
+export default function SyncStatusRow({ entity, localId, syncStatus }) {
+  const colors = useColors()
+  const { isLoggedIn } = useAuth()
+  const qc = useQueryClient()
+  const strings = useTranslation()
+  const t = strings.transactionScreen
+  const [retrying, setRetrying] = useState(false)
+
+  if (!isLoggedIn || !syncStatus) return null
+
+  const synced = syncStatus === 'synced'
+  const failed = syncStatus === 'failed'
+  const { name, md, color } = syncIconProps(syncStatus, colors)
+  const label = synced ? t.syncSynced : failed ? t.syncFailed : t.syncPending
+
+  const retry = async () => {
+    setRetrying(true)
+    try {
+      const ok = await retryItem(entity, localId)
+      Toast.show(ok
+        ? { type: 'success', text1: strings.toast.retrySyncedTitle }
+        : { type: 'error', text1: strings.toast.retryFailedTitle, text2: strings.toast.retryFailedSub })
+    } catch {
+      Toast.show({ type: 'error', text1: strings.toast.retryFailedTitle, text2: strings.toast.retryFailedSub })
+    } finally {
+      setRetrying(false)
+      qc.invalidateQueries()
+    }
+  }
+
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 32 }}>
+      {retrying
+        ? <ActivityIndicator size="small" color={colors.secondaryLabel} />
+        : <Icon name={name} md={md} size={18} color={synced ? colors.secondaryLabel : color} />}
+      <Text variant="footnote" color={failed && !retrying ? 'danger' : 'secondaryLabel'} style={{ flex: 1 }}>
+        {retrying ? t.syncRetrying : label}
+      </Text>
+      {!synced && !retrying ? (
+        <HapticPressable
+          haptic="light"
+          pressScale={0.95}
+          onPress={retry}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel={t.syncRetry}
+          style={{ paddingVertical: 6, paddingHorizontal: 12, borderRadius: 999, borderCurve: 'continuous', backgroundColor: colors.surfaceStrong }}
+        >
+          <Text variant="footnote" weight="semibold" color="tint">{t.syncRetry}</Text>
+        </HapticPressable>
+      ) : null}
+    </View>
+  )
+}

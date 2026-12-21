@@ -76,7 +76,7 @@ const TransactionCard = ({
         </View>
         <View style={{ alignItems: 'flex-end', gap: 4 }}>
           <Money amount={signedAmount} variant="amount" tone={isIncome ? 'income' : 'expense'} signed />
-          <SyncStatusIcon syncStatus={syncStatus} size={10} entity="transaction" localId={id} showSynced />
+          <SyncStatusIcon syncStatus={syncStatus} size={10} showSynced />
         </View>
       </View>
       {!isLast ? <View style={{ height: 0.5, backgroundColor: colors.separator, marginLeft: space.l + 40 + space.m }} /> : null}
