@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { use, useMemo, useState } from 'react'
 import { ActivityIndicator, SectionList, View } from 'react-native'
 import { Stack } from 'expo-router'
 import SegmentedControl from '@expo/ui/community/segmented-control'
@@ -12,6 +12,7 @@ import { useAccounts, useCustomCategories, useFilteredTransactions, useTransacti
 import { formatDayHeader, groupByDay } from '@utils/dates'
 import haptics from '@utils/haptics'
 import { useColors } from '@context/themeContext'
+import { ExpensiaContext } from '@context/expensiaContext'
 import { gutter, space } from '@theme/tokens'
 
 const TYPES = ['all', 'i', 'e']
@@ -27,6 +28,7 @@ const TransactionsScreen = () => {
   const colors = useColors()
   const strings = useTranslation()
   const lang = useLanguage()
+  const { user, togglePrivacy } = use(ExpensiaContext)
 
   const [search, setSearch] = useState('')
   const [filters, setFilters] = useState(DEFAULT_FILTERS)
@@ -73,6 +75,17 @@ const TransactionsScreen = () => {
           onPress={() => {
             haptics.light()
             setFilterVisible(true)
+          }}
+        />
+        {/* Hide-amounts eye, same as Summary and Wallet, at the far right, on its own glass rather than
+            sharing the filter button's capsule */}
+        <Stack.Toolbar.Button
+          separateBackground
+          icon={user?.isPrivacyEnabled ? 'eye.slash' : 'eye'}
+          accessibilityLabel={strings.mainScreen.privacy}
+          onPress={() => {
+            haptics.selection()
+            togglePrivacy()
           }}
         />
       </Stack.Toolbar>

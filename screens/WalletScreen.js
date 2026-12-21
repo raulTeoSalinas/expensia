@@ -56,7 +56,7 @@ function AccountPickerField({ label, account, color, onPress }) {
   )
 }
 
-function AccountGroup({ title, accounts, colorOf, onEdit }) {
+function AccountGroup({ title, accounts, colorOf, onEdit, onAdd, addLabel }) {
   const colors = useColors()
   if (!accounts.length) return null
   return (
@@ -74,6 +74,36 @@ function AccountGroup({ title, accounts, colorOf, onEdit }) {
             </HapticPressable>
           </View>
         ))}
+        {/* Adding an account lives with the accounts, so the lime + stays the one way to add a transaction */}
+        {onAdd ? (
+          <>
+            <Separator inset={52} />
+            <HapticPressable
+              onPress={onAdd}
+              haptic="light"
+              pressScale={0.98}
+              accessibilityRole="button"
+              style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, paddingVertical: space.m }}
+            >
+              <View
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 12, // same corner as the account tiles (ColorTile: size * 0.3)
+                  borderCurve: 'continuous',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  backgroundColor: colors.surfaceStrong,
+                }}
+              >
+                <Icon name="plus" md="add" size={17} color={colors.tint} weight="semibold" />
+              </View>
+              <Text variant="body" weight="medium" color="tint" style={{ flex: 1 }}>
+                {addLabel}
+              </Text>
+            </HapticPressable>
+          </>
+        ) : null}
       </View>
     </Panel>
   )
@@ -81,7 +111,7 @@ function AccountGroup({ title, accounts, colorOf, onEdit }) {
 
 const WalletScreen = () => {
   const colors = useColors()
-  const { addTransfer, editAccount, addAccount, deleteAccount } = use(ExpensiaContext)
+  const { user, togglePrivacy, addTransfer, editAccount, addAccount, deleteAccount } = use(ExpensiaContext)
   const strings = useTranslation()
   const t = strings.walletScreen
   const { data: accounts = [] } = useAccounts()
@@ -191,15 +221,14 @@ const WalletScreen = () => {
     <Screen>
       <Stack.Screen.Title large>{t.title}</Stack.Screen.Title>
       <SettingsButton />
+      {/* Same hide-amounts eye as Summary, since balances are what this page shows */}
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button
-          icon="plus"
-          variant="prominent"
-          tintColor={colors.tintFill}
-          accessibilityLabel={t.addAccountBtn}
+          icon={user?.isPrivacyEnabled ? 'eye.slash' : 'eye'}
+          accessibilityLabel={strings.mainScreen.privacy}
           onPress={() => {
-            haptics.medium()
-            openAdd()
+            haptics.selection()
+            togglePrivacy()
           }}
         />
       </Stack.Toolbar>
@@ -212,8 +241,9 @@ const WalletScreen = () => {
         </View>
       ) : null}
 
-      <AccountGroup title={t.liquidSection} accounts={liquid} colorOf={colorOf} onEdit={openEdit} />
-      <AccountGroup title={t.ccSection} accounts={cards} colorOf={colorOf} onEdit={openEdit} />
+      {/* The add row goes under the regular accounts, or under the cards when there are only cards */}
+      <AccountGroup title={t.liquidSection} accounts={liquid} colorOf={colorOf} onEdit={openEdit} onAdd={liquid.length ? openAdd : undefined} addLabel={t.addAccountBtn} />
+      <AccountGroup title={t.ccSection} accounts={cards} colorOf={colorOf} onEdit={openEdit} onAdd={liquid.length ? undefined : openAdd} addLabel={t.addAccountBtn} />
 
       {accounts.length > 1 ? (
         <Panel label={t.transferTitle}>
