@@ -13,8 +13,10 @@ export default function TabsLayout() {
 
   return (
     <NativeTabs
-      tintColor={colors.label}
-      iconColor={{ default: colors.tertiaryLabel, selected: colors.label }}
+      // The selected tab takes the brand color (lime in dark, deep olive in light for contrast).
+      // iOS 26 draws the bar's glass itself and ignores any background tint.
+      tintColor={colors.tint}
+      iconColor={{ default: colors.tertiaryLabel, selected: colors.tint }}
       minimizeBehavior="onScrollDown"
       labelStyle={{ ...font('500') }}
       screenListeners={{ tabPress: () => haptics.selection() }}
