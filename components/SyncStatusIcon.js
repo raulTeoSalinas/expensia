@@ -9,7 +9,7 @@ import { useTranslation } from '@hooks/useTranslation'
 export function syncIconProps(syncStatus, colors) {
   if (syncStatus === 'synced') return { name: 'checkmark.icloud', md: 'cloud_done', color: colors.tertiaryLabel }
   if (syncStatus === 'failed') return { name: 'exclamationmark.icloud', md: 'sync_problem', color: colors.danger }
-  return { name: 'icloud.and.arrow.up', md: 'cloud_upload', color: colors.syncPending }
+  return { name: 'icloud.and.arrow.up', md: 'cloud_upload', color: colors.danger }
 }
 
 /**
