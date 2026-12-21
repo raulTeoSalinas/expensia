@@ -96,7 +96,7 @@ export async function callAPI(endpoint, options = {}) {
     if (!res.ok) {
       // Keep the server's reason so a screen can tell apart 4xx causes it explains differently.
       const body = await res.json().catch(() => null)
-      return { data: null, errorType: ErrorType.CLIENT, status: res.status, errorMessage: body?.error ?? null }
+      return { data: null, errorType: ErrorType.CLIENT, status: res.status, errorMessage: body?.error ?? null, errorCode: body?.code ?? null }
     }
 
     const data = await res.json()
@@ -113,18 +113,20 @@ export async function callAPI(endpoint, options = {}) {
 // plus `created` (a new account), or throws an Error carrying `errorType` (CLIENT / SERVER / NETWORK / SESSION_EXPIRED), the HTTP
 // `status` and the server's message, so screens can tell bad input from outages (authErrorMessage).
 
-function authError(errorType, status = null, message = null) {
+function authError(errorType, status = null, message = null, code = null) {
   const err = new Error(message ?? errorType)
   err.errorType = errorType
   err.status = status
+  // A stable error code, from API versions that send one next to the message
+  err.code = code
   return err
 }
 
 async function authPost(path, body, { withSession = false } = {}) {
   // Verifying an email or asking for a new code needs the (unverified) session's token
   if (withSession) {
-    const { data, errorType, status, errorMessage } = await callAPI(path, { method: 'POST', body: JSON.stringify(body) })
-    if (errorType) throw authError(errorType, status, errorMessage)
+    const { data, errorType, status, errorMessage, errorCode } = await callAPI(path, { method: 'POST', body: JSON.stringify(body) })
+    if (errorType) throw authError(errorType, status, errorMessage, errorCode)
     return { ...data, created: status === 201 }
   }
   let res
@@ -139,7 +141,7 @@ async function authPost(path, body, { withSession = false } = {}) {
   }
   if (!res.ok) {
     const data = await res.json().catch(() => ({}))
-    throw authError(res.status >= 500 ? ErrorType.SERVER : ErrorType.CLIENT, res.status, data.error ?? null)
+    throw authError(res.status >= 500 ? ErrorType.SERVER : ErrorType.CLIENT, res.status, data.error ?? null, data.code ?? null)
   }
   // The API answers 201 when the call made a new account (sign-up, a first Apple/Google sign-in)
   return { ...(await res.json()), created: res.status === 201 }
@@ -158,8 +160,14 @@ export const resetPassword = ({ email, code, newPassword }) => authPost('/api/au
 /** The signed-in account as the API has it now: { data: { user } } or an errorType. */
 export const fetchUser = (id) => callAPI(`/api/users/${encodeURIComponent(id)}`)
 
-/** What to tell the user about a failed auth call, from strings.authScreen. */
-export function authErrorMessage(error, t) {
+/**
+ * What to tell the user about a failed auth call, from strings.authScreen. `provider` ('apple' |
+ * 'google') names the account a rejected Apple/Google token came from.
+ */
+export function authErrorMessage(error, t, { provider } = {}) {
+  // Apple/Google sign-in turned off on the server ("not configured") or its keys out of reach:
+  // not the user's connection, so don't send them to check it. (Elsewhere a 503 is an outage.)
+  if (provider && error?.status === 503) return t.errorUnavailable
   if (!error?.errorType || error.errorType === ErrorType.NETWORK || error.errorType === ErrorType.SERVER) return t.errorNetwork
   if (error.errorType === ErrorType.SESSION_EXPIRED) return t.errorSessionExpired
   if (error.status === 429) return t.errorTooMany
@@ -173,7 +181,9 @@ export function authErrorMessage(error, t) {
     case 'Registration is disabled':
       return t.errorRegisterClosed
     case 'Invalid token':
-      return t.errorProvider
+      return provider === 'google' ? t.errorGoogle : provider === 'apple' ? t.errorApple : t.errorGeneric
+    case 'Token has no email':
+      return t.errorProviderNoEmail
     default:
       return error.message?.startsWith('Password must be') ? t.errorPasswordShort : t.errorGeneric
   }

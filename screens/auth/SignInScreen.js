@@ -60,7 +60,7 @@ const SignInScreen = () => {
     } catch (e) {
       if (e?.code === 'ERR_REQUEST_CANCELED') return
       haptics.error()
-      setError(e?.errorType ? authErrorMessage(e, t) : t.errorProvider)
+      setError(e?.errorType ? authErrorMessage(e, t, { provider: 'apple' }) : t.errorApple)
     } finally {
       setBusy(null)
     }
@@ -77,7 +77,7 @@ const SignInScreen = () => {
     } catch (e) {
       haptics.error()
       // An API error has its own message; anything else came from Google's sheet
-      setError(e?.errorType ? authErrorMessage(e, t) : t.errorGoogle)
+      setError(e?.errorType ? authErrorMessage(e, t, { provider: 'google' }) : t.errorGoogle)
     } finally {
       setBusy(null)
     }
