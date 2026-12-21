@@ -89,7 +89,11 @@ export async function callAPI(endpoint, options = {}) {
     }
 
     if (res.status >= 500) return { data: null, errorType: ErrorType.SERVER }
-    if (!res.ok) return { data: null, errorType: ErrorType.CLIENT }
+    if (!res.ok) {
+      // Keep the server's reason so a screen can tell apart 4xx causes it explains differently.
+      const body = await res.json().catch(() => null)
+      return { data: null, errorType: ErrorType.CLIENT, status: res.status, errorMessage: body?.error ?? null }
+    }
 
     const data = await res.json()
     return { data, errorType: null }

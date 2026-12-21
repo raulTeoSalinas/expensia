@@ -27,13 +27,16 @@ import { useAccounts, useTransaction, useCustomCategories } from '@hooks/queries
 import Category from '@utils/category'
 import { sortAccountsByName } from '@utils/sortAccountsByName'
 import { sortCategoriesByDisplayName } from '@utils/sortCategoriesByDisplayName'
-import { inlineHeaderOptions } from '@theme/navigation'
-import { accountColorMap, categoryColor, colors, inkOn } from '@theme/colors'
+import { accountColorMap, categoryColor, inkOn, palette } from '@theme/colors'
+import { useColors } from '@context/themeContext'
 import { font, space } from '@theme/tokens'
 
 // Editorial spec sheet: each field is a numbered small-caps label over a large value, set
 // between hairlines instead of boxed into cards.
-const Rule = ({ color = colors.separator, height = StyleSheet.hairlineWidth }) => <View style={{ height, backgroundColor: color }} />
+const Rule = ({ color, height = StyleSheet.hairlineWidth }) => {
+    const colors = useColors()
+    return <View style={{ height, backgroundColor: color ?? colors.separator }} />
+}
 
 function FieldLabel({ index, label }) {
     return (
@@ -48,7 +51,8 @@ function FieldLabel({ index, label }) {
     )
 }
 
-function Field({ index, label, value, icon, iconColor, onPress }) {
+function Field({ index, label, value, icon, iconColor, iconInk, onPress }) {
+    const colors = useColors()
     return (
         <HapticPressable
             onPress={onPress}
@@ -62,7 +66,7 @@ function Field({ index, label, value, icon, iconColor, onPress }) {
                 {/* Same filled tile the pickers use, so the account/category keeps its color here too. */}
                 {icon && iconColor ? (
                     <View style={{ width: 30, height: 30, borderRadius: 9, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center', backgroundColor: iconColor }}>
-                        <MappedIcon name={icon} size={16} color={inkOn(iconColor)} />
+                        <MappedIcon name={icon} size={16} color={iconInk ?? inkOn(iconColor)} />
                     </View>
                 ) : icon ? <MappedIcon name={icon} size={20} color={colors.label} /> : null}
                 <Text variant="title2" weight="medium" numberOfLines={1} style={{ flex: 1, letterSpacing: -0.4 }}>{value}</Text>
@@ -84,6 +88,7 @@ const LAST_ACCOUNT_KEYS = {
 }
 
 const TransactionScreen = () => {
+    const colors = useColors()
     const params = useLocalSearchParams()
     const route = { params }
     const { addTransaction, editTransaction, removeTransaction, user } = use(ExpensiaContext)
@@ -399,6 +404,7 @@ const TransactionScreen = () => {
                     value={selectedValue?.name ?? '—'}
                     icon={selectedValue?.icon || 'bank'}
                     iconColor={selectedValue ? accountColorMap(accounts).get(selectedValue.id) : undefined}
+                    iconInk={selectedValue ? colors.onTint : undefined}
                     onPress={() => setModalSelectVisible(true)}
                 />
                 <Rule />
@@ -407,7 +413,8 @@ const TransactionScreen = () => {
                     label={t.categoryLabel}
                     value={categoryName}
                     icon={selectedCategory?.icon || 'shape-outline'}
-                    iconColor={selectedCategory ? categoryColor(selectedCategory) : tone}
+                    iconColor={selectedCategory ? categoryColor(selectedCategory) : (isIncome ? colors.incomeFill : colors.expenseFill)}
+                    iconInk={isIncome ? colors.onTint : palette.white}
                     onPress={() => setModalSelectCategoryVisible(true)}
                 />
                 <Rule />

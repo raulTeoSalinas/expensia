@@ -13,7 +13,8 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated'
 import Text from '@components/Text'
-import { colors, incomeSpectrum } from '@theme/colors'
+import { useColors } from '@context/themeContext'
+import { incomeSpectrum } from '@theme/colors'
 import { font, radius, space } from '@theme/tokens'
 
 const bob = Easing.inOut(Easing.sin)
@@ -51,6 +52,7 @@ function wedge(cx, cy, r, a0, a1) {
 }
 
 function Pie({ size, slices, pulled = 0, pull = 8 }) {
+  const colors = useColors()
   const c = size / 2
   const r = c - pull
   const total = slices.reduce((s, x) => s + x.value, 0)
@@ -81,6 +83,7 @@ const AnimatedCircle = Animated.createAnimatedComponent(Circle)
 const LINE = [[0, 0.86], [0.17, 0.7], [0.33, 0.77], [0.5, 0.5], [0.67, 0.57], [0.84, 0.27], [1, 0.08]]
 
 function RisingLine({ width, height, delay }) {
+  const colors = useColors()
   const reduce = useReducedMotion()
   const pad = 8
   const pts = LINE.map(([x, y]) => [pad + x * (width - pad * 2), pad + y * (height - pad * 2)])
@@ -109,8 +112,8 @@ function RisingLine({ width, height, delay }) {
     <Svg width={width} height={height}>
       <Defs>
         <LinearGradient id="rise" x1="0" y1="0" x2="0" y2="1">
-          <Stop offset="0" stopColor={colors.tint} stopOpacity={0.22} />
-          <Stop offset="1" stopColor={colors.tint} stopOpacity={0} />
+          <Stop offset="0" stopColor={colors.tintFill} stopOpacity={0.22} />
+          <Stop offset="1" stopColor={colors.tintFill} stopOpacity={0} />
         </LinearGradient>
       </Defs>
       <Path d={area} fill="url(#rise)" />
@@ -124,7 +127,7 @@ function RisingLine({ width, height, delay }) {
         strokeDasharray={`${length} ${length}`}
         animatedProps={lineProps}
       />
-      <AnimatedCircle cx={ex} cy={ey} fill={colors.tint} stroke={colors.background} strokeWidth={3} animatedProps={dotProps} />
+      <AnimatedCircle cx={ex} cy={ey} fill={colors.tintFill} stroke={colors.background} strokeWidth={3} animatedProps={dotProps} />
     </Svg>
   )
 }
@@ -143,10 +146,11 @@ function Bar({ height, color, delay }) {
 }
 
 function Bars({ maxHeight, values, delay }) {
+  const colors = useColors()
   return (
     <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, height: maxHeight }}>
       {values.map((v, i) => (
-        <Bar key={i} height={maxHeight * v} color={i === values.length - 1 ? colors.tint : colors.accent} delay={delay + i * 70} />
+        <Bar key={i} height={maxHeight * v} color={i === values.length - 1 ? colors.tintFill : colors.accent} delay={delay + i * 70} />
       ))}
     </View>
   )
@@ -155,7 +159,9 @@ function Bars({ maxHeight, values, delay }) {
 // --- Chip -------------------------------------------------------------------
 
 function Chip({ label, amount, kind, style, float, enterDelay }) {
+  const colors = useColors()
   const tone = kind === 'income' ? colors.income : colors.expenseStrong
+  const dotFill = kind === 'income' ? colors.incomeFill : colors.expenseStrong
   return (
     <Floating style={style} float={float} enterDelay={enterDelay}>
       <View
@@ -174,7 +180,7 @@ function Chip({ label, amount, kind, style, float, enterDelay }) {
           boxShadow: colors.floatShadow,
         }}
       >
-        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: tone }} />
+        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: dotFill }} />
         <Text variant="subhead" color="secondaryLabel">{label}</Text>
         <Text style={{ ...font('600'), fontSize: 15, letterSpacing: -0.2, color: tone, fontVariant: ['tabular-nums'] }}>{amount}</Text>
       </View>
@@ -188,6 +194,7 @@ function Chip({ label, amount, kind, style, float, enterDelay }) {
  * @param {{ chips: { label: string, amount: string, kind: 'income'|'expense' }[], style?: any }} props
  */
 export default function WelcomeArt({ chips = [], style }) {
+  const colors = useColors()
   const [box, setBox] = useState(null)
   const W = box?.width ?? 0
   const H = box?.height ?? 0
@@ -208,7 +215,7 @@ export default function WelcomeArt({ chips = [], style }) {
               size={pieSize}
               pulled={1}
               slices={[
-                { value: 46, color: colors.tint },
+                { value: 46, color: colors.tintFill },
                 { value: 24, color: colors.expenseStrong },
                 { value: 17, color: colors.accent },
                 { value: 13, color: incomeSpectrum[2] },

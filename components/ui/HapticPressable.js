@@ -1,12 +1,12 @@
 import { Pressable } from 'react-native'
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated'
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
 import haptics from '@utils/haptics'
 import { motion } from '@theme/tokens'
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable)
 
 /**
- * Pressable with spring scale feedback and a haptic tap.
+ * Pressable with an ease-out scale (no spring overshoot) and a haptic tap.
  * @param {{ haptic?: 'light'|'medium'|'selection'|'rigid'|'none', pressScale?: number }} props
  */
 export default function HapticPressable({
@@ -28,11 +28,11 @@ export default function HapticPressable({
       accessibilityRole="button"
       disabled={disabled}
       onPressIn={(e) => {
-        scale.value = withSpring(pressScale, motion.press)
+        scale.value = withTiming(pressScale, motion.pressIn)
         onPressIn?.(e)
       }}
       onPressOut={(e) => {
-        scale.value = withSpring(1, motion.press)
+        scale.value = withTiming(1, motion.pressOut)
         onPressOut?.(e)
       }}
       onPress={(e) => {

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { AccessibilityInfo, View } from 'react-native'
 import { BlurView } from 'expo-blur'
 import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect'
-import { colors } from '@theme/colors'
+import { useColors } from '@context/themeContext'
 import { radius as radii } from '@theme/tokens'
 
 export const canUseGlass = (() => {
@@ -40,6 +40,7 @@ export default function Glass({
   ...rest
 }) {
   const reduceTransparency = useReduceTransparency()
+  const colors = useColors()
   const shape = { borderRadius: radius, borderCurve: 'continuous' }
 
   if (reduceTransparency) {
@@ -56,7 +57,7 @@ export default function Glass({
         glassEffectStyle={variant}
         isInteractive={interactive}
         tintColor={tint}
-        colorScheme="dark"
+        colorScheme={colors.scheme}
         style={[shape, style]}
         {...rest}
       >
@@ -67,7 +68,7 @@ export default function Glass({
 
   return (
     <BlurView
-      tint="systemThinMaterialDark"
+      tint={colors.scheme === 'light' ? 'systemThinMaterialLight' : 'systemThinMaterialDark'}
       intensity={60}
       style={[shape, { overflow: 'hidden', backgroundColor: tint ?? colors.surface, borderWidth: 1, borderColor: colors.border }, style]}
       {...rest}

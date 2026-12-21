@@ -34,7 +34,16 @@ export const palette = {
   black: '#000000',
 }
 
-export const colors = {
+// ─── Themes ──────────────────────────────────────────────────────────────────
+// Both themes share every key. Brand tokens are split by job:
+//   tint / income / expense            → foreground (text, icons, strokes): readable on the canvas
+//   tintFill / incomeFill / expenseFill → solid fills (buttons, pills, today's dot); always carry `onTint`
+// In dark they're the same lime and coral; in light the foreground ones deepen (olive, brick) because
+// lime and soft coral don't read as text on a pale canvas.
+
+const dark = {
+  scheme: 'dark',
+
   // Canvas
   background: palette.petrol900,
   backgroundElevated: palette.petrol800,
@@ -57,21 +66,28 @@ export const colors = {
   separator: 'rgba(255, 255, 255, 0.08)',
   border: 'rgba(255, 255, 255, 0.10)',
   sheetTint: 'rgba(6, 27, 32, 0.6)',
+  // Dimming layer behind full-screen choosers (drawn over a blur)
+  scrim: 'rgba(4, 18, 22, 0.72)',
 
   // Brand / semantic
   tint: palette.lime,
+  tintFill: palette.lime,
   tintGlow: 'rgba(198, 244, 50, 0.28)',
   tintWash: 'rgba(198, 244, 50, 0.08)',
   accent: palette.teal,
   income: palette.lime,
+  incomeFill: palette.lime,
   incomeStrong: palette.limeDeep,
   expense: palette.coralSoft,
+  expenseFill: palette.coralSoft,
   expenseStrong: palette.coral,
   expenseGlow: 'rgba(255, 107, 87, 0.32)',
   highlight: palette.tealSoft,
   positive: palette.green,
   warning: palette.amber,
   danger: palette.red,
+  dangerWash: 'rgba(255, 69, 58, 0.18)',
+  dangerGlass: 'rgba(255, 69, 58, 0.35)',
 
   // Hero (net worth) card
   heroText: '#ffffff',
@@ -79,25 +95,152 @@ export const colors = {
   heroChip: 'rgba(255, 255, 255, 0.06)',
   heroNegative: palette.coralSoft,
 
+  // Bevelled "key" tiles (ExpensIA sources): coral lower lip, light upper edge, warm glow
+  bevelLip: palette.coral,
+  bevelHighlight: 'rgba(255, 255, 255, 0.5)',
+  bevelGlow: 'rgba(255, 107, 87, 0.38)',
+  bevelEdge: 'rgba(255, 107, 87, 0.28)',
+  bevelEdgeTop: 'rgba(255, 138, 122, 0.55)',
+  aiTagFill: 'rgba(255, 107, 87, 0.14)',
+  // Outline around the logo's e. None on dark, where lime already pops.
+  markStroke: null,
+
+  // Liquid "thinking" orb (components/ui/LiquidOrb): soft brand-colored blobs that swirl under a glassy shell
+  orbBase: `linear-gradient(155deg, ${palette.tealSoft} 0%, ${palette.teal} 45%, ${palette.petrol700} 100%)`,
+  // [center, edge] per blob: each fades to its own color at zero alpha, so overlaps stay vivid instead of muddy
+  orbBlobs: [
+    ['rgba(198, 244, 50, 1)', 'rgba(198, 244, 50, 0)'],
+    ['rgba(92, 196, 190, 1)', 'rgba(92, 196, 190, 0)'],
+    ['rgba(255, 107, 87, 0.95)', 'rgba(255, 107, 87, 0)'],
+    ['rgba(240, 255, 200, 0.95)', 'rgba(240, 255, 200, 0)'],
+  ],
+  orbHighlight: 'rgba(255, 255, 255, 0.75)',
+  orbShadeInner: 'rgba(4, 20, 26, 0.3)',
+  orbRimLight: 'rgba(255, 255, 255, 0.45)',
+  orbGlow: 'rgba(198, 244, 50, 0.45)',
+  orbGlowActive: 'rgba(255, 107, 87, 0.5)',
+  // Shadow under the mic/stop glyph so the white icon reads over lime and pale blobs
+  orbGlyphShadow: 'rgba(4, 20, 26, 0.85)',
+  orbGlyphHalo: ['rgba(4, 20, 26, 0.38)', 'rgba(4, 20, 26, 0)'],
+
+  // Animated launch screen (components/AnimatedSplash): soft lights drifting behind the logo, [center, edge]
+  splashLights: [
+    ['rgba(47, 166, 160, 0.32)', 'rgba(47, 166, 160, 0)'],
+    ['rgba(198, 244, 50, 0.2)', 'rgba(198, 244, 50, 0)'],
+    ['rgba(255, 107, 87, 0.2)', 'rgba(255, 107, 87, 0)'],
+  ],
+
   overlay: 'rgba(0, 0, 0, 0.6)',
   floatShadow: '0 12px 28px rgba(0, 0, 0, 0.38)',
+  toastShadow: '0 10px 30px rgba(0, 0, 0, 0.35)',
+  syncPending: 'rgba(235, 235, 245, 0.6)',
+
+  // Deep petrol with a faint teal light from the top so glass has something to refract, plus the
+  // splash's three lights held still and dimmer (teal top left, lime right, coral bottom), so the app
+  // reads as the same space the launch screen opens into. Each light fades to its own color at zero
+  // alpha, never to transparent black, so where they overlap they blend instead of going grey.
+  canvas: `
+    radial-gradient(circle 340px at 10% 18%, rgba(47, 166, 160, 0.14) 0%, rgba(47, 166, 160, 0) 70%),
+    radial-gradient(circle 310px at 95% 50%, rgba(198, 244, 50, 0.09) 0%, rgba(198, 244, 50, 0) 70%),
+    radial-gradient(circle 320px at 25% 95%, rgba(255, 107, 87, 0.12) 0%, rgba(255, 107, 87, 0) 70%),
+    radial-gradient(ellipse at 50% -10%, rgba(47, 166, 160, 0.16) 0%, rgba(47, 166, 160, 0) 55%),
+    linear-gradient(to bottom, #08232a 0%, #061b20 55%)
+  `,
+  // Pinned footers: content scrolling underneath fades into the canvas before it reaches the buttons.
+  footerFade: 'linear-gradient(to bottom, rgba(6, 27, 32, 0) 0%, rgba(6, 27, 32, 0.85) 16%, #061b20 30%, #061b20 100%)',
+  // Quiet surface tile for secondary feature blocks (e.g. the ExpensIA entry point)
+  tileGradient: 'linear-gradient(170deg, #123139 0%, #0b252b 100%)',
 }
 
-// Deep petrol with a faint teal light from the top so glass has something to refract.
-export const backgroundGradient = `
-  radial-gradient(ellipse at 50% -10%, rgba(47, 166, 160, 0.16) 0%, rgba(47, 166, 160, 0) 55%),
-  linear-gradient(to bottom, #08232a 0%, #061b20 55%)
-`
+// Light: a cool, faintly mint paper with petrol ink. Lime and coral stay as fills; as text they deepen.
+const light = {
+  ...dark,
+  scheme: 'light',
 
-// Pinned footers: content scrolling underneath fades into the canvas before it reaches the buttons.
-export const footerFade = 'linear-gradient(to bottom, rgba(6, 27, 32, 0) 0%, rgba(6, 27, 32, 0.85) 16%, #061b20 30%, #061b20 100%)'
+  background: '#eef4f2',
+  backgroundElevated: '#ffffff',
 
-// Same-hue sheens (light → slightly deeper), never hue-shifting.
+  label: palette.petrol900,
+  secondaryLabel: 'rgba(6, 27, 32, 0.62)',
+  tertiaryLabel: 'rgba(6, 27, 32, 0.4)',
+  quaternaryLabel: 'rgba(6, 27, 32, 0.18)',
+
+  surface: 'rgba(255, 255, 255, 0.72)',
+  surfaceStrong: 'rgba(6, 27, 32, 0.06)',
+  surfacePressed: 'rgba(6, 27, 32, 0.1)',
+  surfaceSolid: '#ffffff',
+  separator: 'rgba(6, 27, 32, 0.09)',
+  border: 'rgba(6, 27, 32, 0.08)',
+  sheetTint: 'rgba(255, 255, 255, 0.6)',
+  scrim: 'rgba(238, 244, 242, 0.7)',
+
+  tint: '#5a7d00',
+  tintGlow: 'rgba(140, 190, 0, 0.3)',
+  tintWash: 'rgba(130, 180, 0, 0.12)',
+  accent: '#1d8a84',
+  income: '#4d7a00',
+  incomeStrong: '#3d6300',
+  expense: '#d6402c',
+  expenseStrong: '#c23d2c',
+  expenseGlow: 'rgba(214, 64, 44, 0.22)',
+  highlight: '#1d8a84',
+  positive: '#1f9e5c',
+  warning: '#e0a127',
+  danger: '#e0362c',
+  dangerWash: 'rgba(224, 54, 44, 0.12)',
+  dangerGlass: 'rgba(224, 54, 44, 0.2)',
+
+  heroText: palette.petrol900,
+  heroTextSecondary: 'rgba(6, 27, 32, 0.62)',
+  heroChip: 'rgba(6, 27, 32, 0.05)',
+  heroNegative: '#d6402c',
+
+  bevelGlow: 'rgba(255, 107, 87, 0.28)',
+  aiTagFill: 'rgba(255, 107, 87, 0.12)',
+  // Lime washes out on the pale canvas, so the e gets a thin petrol outline.
+  markStroke: palette.petrol900,
+
+  orbGlow: 'rgba(150, 200, 20, 0.45)',
+
+  splashLights: [
+    ['rgba(47, 166, 160, 0.26)', 'rgba(47, 166, 160, 0)'],
+    ['rgba(198, 244, 50, 0.32)', 'rgba(198, 244, 50, 0)'],
+    ['rgba(255, 107, 87, 0.2)', 'rgba(255, 107, 87, 0)'],
+  ],
+
+  overlay: 'rgba(6, 27, 32, 0.35)',
+  floatShadow: '0 12px 28px rgba(6, 27, 32, 0.12)',
+  toastShadow: '0 10px 30px rgba(6, 27, 32, 0.14)',
+  syncPending: 'rgba(6, 27, 32, 0.45)',
+
+  canvas: `
+    radial-gradient(circle 340px at 10% 18%, rgba(47, 166, 160, 0.16) 0%, rgba(47, 166, 160, 0) 70%),
+    radial-gradient(circle 310px at 95% 50%, rgba(198, 244, 50, 0.22) 0%, rgba(198, 244, 50, 0) 70%),
+    radial-gradient(circle 320px at 25% 95%, rgba(255, 107, 87, 0.12) 0%, rgba(255, 107, 87, 0) 70%),
+    linear-gradient(to bottom, #f5f9f7 0%, #eef4f2 55%)
+  `,
+  footerFade: 'linear-gradient(to bottom, rgba(238, 244, 242, 0) 0%, rgba(238, 244, 242, 0.85) 16%, #eef4f2 30%, #eef4f2 100%)',
+  tileGradient: 'linear-gradient(170deg, #ffffff 0%, #f3f8f6 100%)',
+}
+
+export const themes = { dark, light }
+
+/**
+ * The live palette. Its values are swapped in place when the theme changes (context/themeContext),
+ * so `colors.x` always reads the current theme at render time. Components that draw with it call
+ * `useColors()` so they re-render when that happens.
+ */
+export const colors = { ...dark }
+
+/** Point `colors` at a theme. Called by the theme provider before its children render. */
+export function applyScheme(scheme) {
+  if (colors.scheme !== scheme) Object.assign(colors, themes[scheme] ?? dark)
+}
+
+// Same-hue sheens (light → slightly deeper), never hue-shifting. Fills, so the same in both themes.
 export const brandGradient = 'linear-gradient(170deg, #d4f75e 0%, #c6f432 100%)'
 export const incomeGradient = brandGradient
 export const expenseGradient = 'linear-gradient(170deg, #ff8070 0%, #ff6b57 100%)'
-// Quiet surface tile for secondary feature blocks (e.g. the ExpensIA entry point)
-export const tileGradient = 'linear-gradient(170deg, #123139 0%, #0b252b 100%)'
 
 // Category charts: one hue family per type, stepping in lightness so neighbours stay distinct
 export const expenseSpectrum = ['#ff6b57', '#ff8a7a', '#ffab9f', '#ffcdc6', '#e8503c', '#c23d2c', '#9a2e20', '#f0806f']
@@ -129,7 +272,12 @@ export const accountColorMap = (accounts) => {
   return map
 }
 
-/** Dark ink on light fills, white on dark ones: whichever contrasts more with the fill. */
+/**
+ * Glyph color for a solid tile. Mid-tone and darker fills get white. Light fills (lime, pastels,
+ * light teal, lavender) get a deep shade of their own hue (maroon on pink, olive on lime, indigo on
+ * lavender) instead of one shared near-black, which read muddy on the corals and pinks.
+ */
+const LIGHT_FILL = 0.36
 export function inkOn(hex) {
   const lin = (c) => {
     const v = parseInt(c, 16) / 255
@@ -137,7 +285,9 @@ export function inkOn(hex) {
   }
   const h = String(hex).replace('#', '')
   const l = 0.2126 * lin(h.slice(0, 2)) + 0.7152 * lin(h.slice(2, 4)) + 0.0722 * lin(h.slice(4, 6))
-  return (l + 0.05) / 0.058 >= 1.05 / (l + 0.05) ? colors.onTint : colors.label
+  if (l <= LIGHT_FILL) return palette.white
+  const shade = (i) => Math.round(parseInt(h.slice(i, i + 2), 16) * 0.22).toString(16).padStart(2, '0')
+  return `#${shade(0)}${shade(2)}${shade(4)}`
 }
 
 /**
@@ -157,6 +307,12 @@ export const categoryColor = (category) => {
   for (const ch of String(id ?? '')) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0
   return ramp[hash % ramp.length]
 }
+
+/** Category glyphs: always white on expense tiles, always the dark ink on income tiles. */
+export const categoryInk = (category) => (category?.type === 'i' ? colors.onTint : palette.white)
+
+/** Account glyphs: always the dark ink, for liquid accounts and credit cards alike. */
+export const accountInk = () => colors.onTint
 
 // National flag colors (language picker)
 export const flagColors = {

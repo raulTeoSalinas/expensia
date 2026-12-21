@@ -1,7 +1,8 @@
 import { use, useEffect, useMemo, useState } from 'react'
-import { Alert, Switch, View } from 'react-native'
+import { Alert, View } from 'react-native'
 import { Stack } from 'expo-router'
 import Text from '@components/Text'
+import SettingsButton from '@components/SettingsButton'
 import ModalSelect from '@components/ModalSelect'
 import ModalDelete from '@components/ModalDelete'
 import SyncStatusIcon from '@components/SyncStatusIcon'
@@ -16,11 +17,12 @@ import {
   ColorTile,
   MappedIcon,
   Money,
+  Panel,
   Screen,
-  SectionHeader,
   Separator,
   Sheet,
   TextField,
+  Toggle,
   parseAmountInput,
 } from '@components/ui'
 import { ExpensiaContext } from '@context/expensiaContext'
@@ -29,10 +31,12 @@ import { useAccounts } from '@hooks/queries'
 import { ACCOUNT_ICON_OPTIONS } from '@constants/accountIcons'
 import { sortAccountsByName } from '@utils/sortAccountsByName'
 import haptics from '@utils/haptics'
-import { accountColorMap, accountSpectrum, colors, creditSpectrum, inkOn } from '@theme/colors'
+import { accountColorMap, accountInk, accountSpectrum, creditSpectrum } from '@theme/colors'
+import { useColors } from '@context/themeContext'
 import { radius, space } from '@theme/tokens'
 
 function AccountPickerField({ label, account, color, onPress }) {
+  const colors = useColors()
   const fill = color ?? colors.surfaceStrong
   return (
     <HapticPressable
@@ -41,7 +45,7 @@ function AccountPickerField({ label, account, color, onPress }) {
       style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, padding: space.m, borderRadius: radius.l, borderCurve: 'continuous', backgroundColor: colors.surface }}
     >
       <View style={{ width: 38, height: 38, borderRadius: 12, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center', backgroundColor: fill }}>
-        <MappedIcon name={account?.icon || 'bank'} size={18} color={color ? inkOn(color) : colors.secondaryLabel} />
+        <MappedIcon name={account?.icon || 'bank'} size={18} color={color ? accountInk(account, color) : colors.secondaryLabel} />
       </View>
       <View style={{ flex: 1, gap: 1 }}>
         <Text variant="caption" color="tertiaryLabel">{label}</Text>
@@ -53,16 +57,16 @@ function AccountPickerField({ label, account, color, onPress }) {
 }
 
 function AccountGroup({ title, accounts, colorOf, onEdit }) {
+  const colors = useColors()
   if (!accounts.length) return null
   return (
-    <View style={{ gap: space.m }}>
-      <SectionHeader title={title} />
-      <Card padding={0} style={{ paddingHorizontal: space.l }}>
+    <Panel label={title} gap={space.xs} padding={0} style={{ paddingHorizontal: space.xl, paddingTop: space.l }}>
+      <View>
         {accounts.map((account, i) => (
           <View key={account.id}>
             {i > 0 ? <Separator inset={52} /> : null}
             <HapticPressable onPress={() => onEdit(account)} pressScale={0.98} style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, paddingVertical: space.m }}>
-              <ColorTile color={colorOf.get(account.id) ?? colors.surfaceStrong} size={40} icon={account.icon || 'bank'} iconSize={19} />
+              <ColorTile color={colorOf.get(account.id) ?? colors.surfaceStrong} size={40} icon={account.icon || 'bank'} iconSize={19} ink={colors.onTint} />
               <Text variant="body" weight="medium" numberOfLines={1} style={{ flex: 1 }}>{account.name}</Text>
               <SyncStatusIcon syncStatus={account.syncStatus} />
               <Money amount={account.amount} variant="amount" tone={account.amount < 0 ? 'expense' : 'label'} />
@@ -70,12 +74,13 @@ function AccountGroup({ title, accounts, colorOf, onEdit }) {
             </HapticPressable>
           </View>
         ))}
-      </Card>
-    </View>
+      </View>
+    </Panel>
   )
 }
 
 const WalletScreen = () => {
+  const colors = useColors()
   const { addTransfer, editAccount, addAccount, deleteAccount } = use(ExpensiaContext)
   const strings = useTranslation()
   const t = strings.walletScreen
@@ -185,11 +190,12 @@ const WalletScreen = () => {
   return (
     <Screen>
       <Stack.Screen.Title large>{t.title}</Stack.Screen.Title>
+      <SettingsButton />
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button
           icon="plus"
           variant="prominent"
-          tintColor={colors.tint}
+          tintColor={colors.tintFill}
           accessibilityLabel={t.addAccountBtn}
           onPress={() => {
             haptics.medium()
@@ -210,9 +216,7 @@ const WalletScreen = () => {
       <AccountGroup title={t.ccSection} accounts={cards} colorOf={colorOf} onEdit={openEdit} />
 
       {accounts.length > 1 ? (
-        <View style={{ gap: space.m }}>
-          <SectionHeader title={t.transferTitle} />
-          <Card style={{ gap: space.l }}>
+        <Panel label={t.transferTitle}>
             <AmountInput value={amount} onChangeText={(v) => { setAmount(v); setAmountError(false) }} error={amountError} size={48} />
             <View>
               <AccountPickerField label={t.fromTxt.replace(':', '')} account={from} color={from ? colorOf.get(from.id) : undefined} onPress={() => setFromVisible(true)} />
@@ -233,8 +237,7 @@ const WalletScreen = () => {
               <AccountPickerField label={t.toTxt.replace(':', '')} account={to} color={to ? colorOf.get(to.id) : undefined} onPress={() => setToVisible(true)} />
             </View>
             <Button title={transferring ? t.btnTransfering : t.btnTransfer} icon="arrow.left.arrow.right" loading={transferring} onPress={handleTransfer} />
-          </Card>
-        </View>
+        </Panel>
       ) : null}
 
       <ModalSelect modalVisible={fromVisible} setModalVisible={setFromVisible} data={liquid} selectedValue={from} handleSelectedModal={setFrom} />
@@ -262,7 +265,7 @@ const WalletScreen = () => {
           error={nameError}
           maxLength={50}
           returnKeyType="done"
-          leading={<ColorTile color={(editing && colorOf.get(editing.id)) || (isCC ? creditSpectrum[0] : accountSpectrum[0])} size={28} icon={icon} iconSize={16} />}
+          leading={<ColorTile color={(editing && colorOf.get(editing.id)) || (isCC ? creditSpectrum[0] : accountSpectrum[0])} size={28} icon={icon} iconSize={16} ink={colors.onTint} />}
         />
 
         {!editing ? (
@@ -270,14 +273,7 @@ const WalletScreen = () => {
             <Card padding={space.l} style={{ gap: space.m }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                 <Text variant="body">{t.isCC}</Text>
-                <Switch
-                  value={isCC}
-                  onValueChange={(v) => {
-                    haptics.selection()
-                    setIsCC(v)
-                  }}
-                  trackColor={{ true: colors.tint }}
-                />
+                <Toggle value={isCC} onValueChange={setIsCC} accessibilityLabel={t.isCC} />
               </View>
               {isCC ? (
                 <View style={{ flexDirection: 'row', gap: space.s }}>

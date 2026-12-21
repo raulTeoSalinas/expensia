@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ActivityIndicator, View } from 'react-native'
+import { ActivityIndicator, StyleSheet, View } from 'react-native'
 import { router } from 'expo-router'
 import Animated, { Easing, FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated'
 import Text from '@components/Text'
-import { Card, HapticPressable, Icon, MappedIcon, Money } from '@components/ui'
+import { HapticPressable, Icon, MappedIcon, Money } from '@components/ui'
 import Donut from './Donut'
 import Category from '@utils/category'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import { useCustomCategories, usePieChartCategoryTransactions } from '@hooks/queries'
-import { colors, expenseSpectrum, incomeSpectrum, inkOn } from '@theme/colors'
+import { useColors } from '@context/themeContext'
+import { expenseSpectrum, incomeSpectrum, palette } from '@theme/colors'
 import { radius, space } from '@theme/tokens'
 
 /** Text tab with an underline in its own color; replaces the gray segmented control. */
@@ -41,6 +42,7 @@ function spectrum(type, n) {
  * legend whose rows expand into that category's transactions for the month.
  */
 export default function CategoryBreakdown({ breakdown, month }) {
+  const colors = useColors()
   const strings = useTranslation()
   const lang = useLanguage()
   const { data: customCats = [] } = useCustomCategories()
@@ -84,7 +86,7 @@ export default function CategoryBreakdown({ breakdown, month }) {
   }
 
   return (
-    <Card padding={space.xl} radius={radius.xxl} style={{ gap: space.l }}>
+    <View style={{ gap: space.l }}>
       <View style={{ flexDirection: 'row', gap: space.xl }} accessibilityRole="tablist">
         <TypeTab label={strings.transactionsScreen.selectTypeExpenses} active={type === 'e'} color={colors.expense} onPress={() => setTypeTo('e')} />
         <TypeTab label={strings.transactionsScreen.selectTypeIncome} active={type === 'i'} color={colors.income} onPress={() => setTypeTo('i')} />
@@ -123,20 +125,20 @@ export default function CategoryBreakdown({ breakdown, month }) {
                     pressScale={0.98}
                     onPress={() => setSelected((prev) => (prev?.key === key ? null : { key, index: i }))}
                     accessibilityState={{ expanded }}
-                    style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, minHeight: 48 }}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, minHeight: 54, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.separator }}
                   >
                     <View
                       style={{
-                        width: 32,
-                        height: 32,
-                        borderRadius: radius.s,
+                        width: 30,
+                        height: 30,
+                        borderRadius: 9,
                         borderCurve: 'continuous',
                         alignItems: 'center',
                         justifyContent: 'center',
                         backgroundColor: segmentColors[i],
                       }}
                     >
-                      <MappedIcon name={icon} size={16} color={inkOn(segmentColors[i])} />
+                      <MappedIcon name={icon} size={16} color={type === 'e' ? palette.white : colors.onTint} />
                     </View>
                     <Text variant="subhead" weight={expanded ? 'medium' : undefined} numberOfLines={1} style={{ flex: 1 }}>
                       {name}
@@ -208,6 +210,6 @@ export default function CategoryBreakdown({ breakdown, month }) {
           </View>
         </>
       )}
-    </Card>
+    </View>
   )
 }

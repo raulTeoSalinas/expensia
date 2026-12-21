@@ -2,11 +2,11 @@ import { ScrollView, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import Text from '@components/Text'
 import TransactionCard from '@components/TransactionCard'
-import { GlassIconButton, Icon, Money } from '@components/ui'
+import { Figure, GlassIconButton, Icon, Money, Panel } from '@components/ui'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import { useDayTransactions } from '@hooks/queries'
 import { formatDayHeader } from '@utils/dates'
-import { colors } from '@theme/colors'
+import { useColors } from '@context/themeContext'
 import { gutter, space } from '@theme/tokens'
 
 function positionOf(index, length) {
@@ -17,6 +17,7 @@ function positionOf(index, length) {
 }
 
 const DayTransactionScreen = () => {
+  const colors = useColors()
   const { date } = useLocalSearchParams()
   const strings = useTranslation()
   const lang = useLanguage()
@@ -32,8 +33,8 @@ const DayTransactionScreen = () => {
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.m }}>
         <View style={{ flex: 1, gap: 2 }}>
-          <Text variant="title2" numberOfLines={1}>{formatDayHeader(date, lang)}</Text>
-          <Text variant="footnote" color="secondaryLabel">{date}</Text>
+          <Text variant="caption2" color="secondaryLabel" style={{ textTransform: 'uppercase', letterSpacing: 1.6 }}>{date}</Text>
+          <Text variant="title1" numberOfLines={1} style={{ letterSpacing: -0.6 }}>{formatDayHeader(date, lang)}</Text>
         </View>
         <GlassIconButton
           icon="plus"
@@ -46,16 +47,14 @@ const DayTransactionScreen = () => {
       </View>
 
       {transactions.length > 0 ? (
-        <View style={{ flexDirection: 'row', gap: space.l }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <Icon name="arrow.down.left.circle.fill" md="south_west" size={15} color={colors.income} />
-            <Money amount={income} variant="amountS" tone="income" />
-          </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <Icon name="arrow.up.right.circle.fill" md="north_east" size={15} color={colors.expense} />
-            <Money amount={expenses} variant="amountS" tone="expense" />
-          </View>
-        </View>
+        <Panel style={{ flexDirection: 'row', gap: space.xl }}>
+          <Figure label={strings.mainScreen.incomeShort} dot={colors.incomeFill}>
+            <Money amount={income} variant="amountL" style={{ fontSize: 24 }} />
+          </Figure>
+          <Figure label={strings.mainScreen.expensesShort} dot={colors.expenseFill}>
+            <Money amount={expenses} variant="amountL" style={{ fontSize: 24 }} />
+          </Figure>
+        </Panel>
       ) : null}
 
       <View>

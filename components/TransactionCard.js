@@ -4,15 +4,16 @@ import { router } from 'expo-router'
 import Text from '@components/Text'
 import SyncStatusIcon from './SyncStatusIcon'
 import { ColorTile, HapticPressable, Money } from '@components/ui'
+import { useColors } from '@context/themeContext'
 import Category from '@utils/category'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
-import { categoryColor, colors } from '@theme/colors'
+import { categoryColor, palette } from '@theme/colors'
 import { radius, space } from '@theme/tokens'
 
 const CORNERS = {
-  single: { borderRadius: radius.xl },
-  first: { borderTopLeftRadius: radius.xl, borderTopRightRadius: radius.xl },
-  last: { borderBottomLeftRadius: radius.xl, borderBottomRightRadius: radius.xl },
+  single: { borderRadius: radius.xxl },
+  first: { borderTopLeftRadius: radius.xxl, borderTopRightRadius: radius.xxl },
+  last: { borderBottomLeftRadius: radius.xxl, borderBottomRightRadius: radius.xxl },
   middle: {},
 }
 
@@ -32,6 +33,7 @@ const TransactionCard = ({
   customCategoryIcon,
   position = 'single',
 }) => {
+  const colors = useColors()
   const strings = useTranslation()
   const lang = useLanguage()
 
@@ -52,7 +54,7 @@ const TransactionCard = ({
       }
     }
     return { categoryName: '', categoryIcon: 'help-circle-outline', categoryFill: colors.surfaceStrong }
-  }, [globalCategoryId, customCategoryId, customCategoryName, customCategoryIcon, lang, type])
+  }, [globalCategoryId, customCategoryId, customCategoryName, customCategoryIcon, lang, type, colors.scheme])
 
   const isIncome = type === 'i'
   const title = description && String(description).trim() ? description : categoryName || strings.transactionCard.noDescription
@@ -67,13 +69,13 @@ const TransactionCard = ({
       style={[{ backgroundColor: colors.surface, borderCurve: 'continuous' }, CORNERS[position]]}
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, paddingHorizontal: space.l, paddingVertical: space.m }}>
-        <ColorTile color={categoryFill} size={40} icon={categoryIcon} iconSize={19} />
+        <ColorTile color={categoryFill} size={40} icon={categoryIcon} iconSize={19} ink={isIncome ? colors.onTint : palette.white} />
         <View style={{ flex: 1, gap: 2 }}>
           <Text variant="body" weight="medium" numberOfLines={1}>{title}</Text>
           {subtitle ? <Text variant="footnote" color="secondaryLabel" numberOfLines={1}>{subtitle}</Text> : null}
         </View>
         <View style={{ alignItems: 'flex-end', gap: 4 }}>
-          <Money amount={signedAmount} variant="amount" tone={isIncome ? 'income' : 'label'} signed />
+          <Money amount={signedAmount} variant="amount" tone={isIncome ? 'income' : 'expense'} signed />
           <SyncStatusIcon syncStatus={syncStatus} size={10} />
         </View>
       </View>

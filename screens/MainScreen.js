@@ -1,11 +1,12 @@
 import { use, useEffect, useState } from 'react'
-import { View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { router, Stack } from 'expo-router'
 import Text from '@components/Text'
+import SettingsButton from '@components/SettingsButton'
 import SyncStatusIcon from '@components/SyncStatusIcon'
-import { Card, HapticPressable, Icon, MappedIcon, Money, MoneyHero, Screen, SectionHeader } from '@components/ui'
+import { Figure, HapticPressable, Icon, Kicker, MappedIcon, Money, MoneyHero, Panel, Screen } from '@components/ui'
 import MonthCalendar from '@components/summary/MonthCalendar'
 import MonthPickerSheet from '@components/summary/MonthPickerSheet'
 import CategoryBreakdown from '@components/summary/CategoryBreakdown'
@@ -15,8 +16,9 @@ import { useAccounts, useCalendarDots, useMonthCategoryBreakdown, useMonthSummar
 import { calendarEN, calendarES } from '@utils/calendarSettings'
 import getCurrentDate from '@utils/getCurrentDay'
 import haptics from '@utils/haptics'
-import { accountColorMap, colors } from '@theme/colors'
-import { radius, space } from '@theme/tokens'
+import { accountColorMap, accountInk, colors } from '@theme/colors'
+import { useColors } from '@context/themeContext'
+import { space } from '@theme/tokens'
 
 // Home shows the accounts that matter most; the rest expand in place (choice is remembered)
 const TOP_ACCOUNTS = 4
@@ -40,12 +42,16 @@ function useRememberedToggle(key) {
   return [on, toggle]
 }
 
+// Built per render so the separator follows the current theme
+const hairline = () => ({ borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.separator })
+
 function AccountRow({ account, color }) {
+  const colors = useColors()
   const negative = account.amount < 0
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, minHeight: 46 }}>
-      <View style={{ width: 32, height: 32, borderRadius: 10, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center', backgroundColor: color }}>
-        <MappedIcon name={account.icon} size={16} color={colors.onTint} />
+    <View style={[{ flexDirection: 'row', alignItems: 'center', gap: space.m, minHeight: 56 }, hairline()]}>
+      <View style={{ width: 30, height: 30, borderRadius: 9, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center', backgroundColor: color }}>
+        <MappedIcon name={account.icon} size={16} color={accountInk(account, color)} />
       </View>
       <Text variant="body" numberOfLines={1} style={{ flex: 1 }}>
         {account.name}
@@ -72,22 +78,24 @@ function CompositionBar({ accounts, colorOf }) {
     </Animated.View>
   )
   return (
-    <Animated.View layout={LinearTransition.duration(260)} style={{ flexDirection: 'row', gap: space.s, height: 8 }}>
+    <Animated.View layout={LinearTransition.duration(260)} style={{ flexDirection: 'row', gap: space.s, height: 6 }}>
       {assets.length ? group(assets) : null}
       {owed.length ? group(owed) : null}
     </Animated.View>
   )
 }
 
-/** Net liquidity, a split bar of where it sits, the main accounts, then liquid vs card debt. */
-function HeroCard({ accounts, strings }) {
+/** Net liquidity set large, a split bar of where it sits, the main accounts, then liquid vs card debt. */
+function HeroSection({ accounts, strings }) {
+  const colors = useColors()
   const liquid = accounts.filter((a) => !a.isCC).reduce((s, a) => s + a.amount, 0)
   const debt = accounts.filter((a) => a.isCC).reduce((s, a) => s + a.amount, 0)
   const net = liquid + debt
   const [expanded, toggleExpanded] = useRememberedToggle(EXPANDED_KEY)
   const colorOf = accountColorMap(accounts)
+  const openWallet = () => router.navigate('/wallet')
 
-  // $0 accounts never show on the home card (they're still in Cartera)
+  // $0 accounts never show on the home list (they're still in Cartera)
   const funded = accounts.filter((a) => Math.abs(a.amount) >= 0.005)
   const top = new Set(
     [...funded]
@@ -99,79 +107,51 @@ function HeroCard({ accounts, strings }) {
   const hiddenCount = funded.length - TOP_ACCOUNTS
 
   return (
-    <HapticPressable haptic="light" pressScale={0.985} onPress={() => router.navigate('/wallet')}>
-      <Card padding={space.xl} radius={radius.xxl} style={{ gap: space.m, paddingBottom: space.l }}>
-        <View style={{ gap: 2 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-            <Text variant="subhead" color="secondaryLabel">
-              {strings.mainScreen.netLabel}
-            </Text>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-              <Text variant="subhead" color="tint" weight="medium">
-                {strings.mainScreen.seeAll}
-              </Text>
-              <Icon name="chevron.right" md="chevron_right" size={11} color={colors.tint} weight="bold" />
-            </View>
-          </View>
-          <MoneyHero amount={net} size={40} />
-        </View>
+    <Panel>
+      <View style={{ gap: space.s }}>
+        <Kicker label={strings.mainScreen.netLabel} action={strings.mainScreen.seeAll} onAction={openWallet} />
+        <HapticPressable haptic="light" pressScale={0.985} onPress={openWallet} accessibilityRole="button">
+          <MoneyHero amount={net} size={52} color={net < 0 ? colors.expense : colors.label} />
+        </HapticPressable>
+      </View>
 
-        <CompositionBar accounts={accounts} colorOf={colorOf} />
+      <CompositionBar accounts={accounts} colorOf={colorOf} />
 
-        <Animated.View layout={LinearTransition.duration(260)}>
-          {visible.map((a) => (
-            <Animated.View key={a.id} entering={FadeIn.duration(220)} exiting={FadeOut.duration(150)} layout={LinearTransition.duration(260)}>
+      <Animated.View layout={LinearTransition.duration(260)}>
+        {visible.map((a) => (
+          <Animated.View key={a.id} entering={FadeIn.duration(220)} exiting={FadeOut.duration(150)} layout={LinearTransition.duration(260)}>
+            <HapticPressable haptic="light" pressScale={0.985} onPress={openWallet}>
               <AccountRow account={a} color={colorOf.get(a.id)} />
-            </Animated.View>
-          ))}
-          {hiddenCount > 0 ? (
-            <Animated.View layout={LinearTransition.duration(260)}>
-              <HapticPressable haptic="selection" pressScale={0.97} onPress={toggleExpanded} hitSlop={6}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, minHeight: 44 }}>
-                  <View style={{ width: 32, alignItems: 'center' }}>
-                    <Icon name={expanded ? 'chevron.up' : 'ellipsis'} md={expanded ? 'expand_less' : 'more_horiz'} size={15} color={colors.tint} weight="bold" />
-                  </View>
-                  <Text variant="subhead" color="tint" weight="medium">
-                    {expanded ? strings.mainScreen.showFewerAccounts : strings.mainScreen.showAllAccounts(funded.length)}
-                  </Text>
+            </HapticPressable>
+          </Animated.View>
+        ))}
+        {hiddenCount > 0 ? (
+          <Animated.View layout={LinearTransition.duration(260)}>
+            <HapticPressable haptic="selection" pressScale={0.97} onPress={toggleExpanded} hitSlop={6}>
+              <View style={[{ flexDirection: 'row', alignItems: 'center', gap: space.m, minHeight: 48 }, hairline()]}>
+                <View style={{ width: 30, alignItems: 'center' }}>
+                  <Icon name={expanded ? 'chevron.up' : 'ellipsis'} md={expanded ? 'expand_less' : 'more_horiz'} size={15} color={colors.tint} weight="bold" />
                 </View>
-              </HapticPressable>
-            </Animated.View>
-          ) : null}
-        </Animated.View>
+                <Text variant="subhead" color="tint" weight="medium">
+                  {expanded ? strings.mainScreen.showFewerAccounts : strings.mainScreen.showAllAccounts(funded.length)}
+                </Text>
+              </View>
+            </HapticPressable>
+          </Animated.View>
+        ) : null}
+      </Animated.View>
 
-        <Animated.View
-          layout={LinearTransition.duration(260)}
-          style={{ flexDirection: 'row', gap: space.xl, paddingTop: space.m, borderTopWidth: 0.5, borderTopColor: colors.separator }}
-        >
-          <View style={{ gap: 2 }}>
-            <Text variant="caption" color="secondaryLabel">
-              {strings.mainScreen.liquidLabel}
-            </Text>
-            <Money amount={liquid} variant="amountS" style={{ fontSize: 16 }} />
-          </View>
-          {debt < 0 ? (
-            <View style={{ gap: 2 }}>
-              <Text variant="caption" color="secondaryLabel">
-                {strings.mainScreen.debtLabel}
-              </Text>
-              <Money amount={-Math.abs(debt)} variant="amountS" style={{ fontSize: 16 }} color={colors.expense} />
-            </View>
-          ) : null}
-        </Animated.View>
-      </Card>
-    </HapticPressable>
-  )
-}
-
-function TotalLabel({ color, label }) {
-  return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-      <View style={{ width: 8, height: 8, borderRadius: 2.5, backgroundColor: color }} />
-      <Text variant="footnote" color="secondaryLabel">
-        {label}
-      </Text>
-    </View>
+      <Animated.View layout={LinearTransition.duration(260)} style={[{ flexDirection: 'row', gap: space.xl, paddingTop: space.l }, hairline()]}>
+        <Figure label={strings.mainScreen.liquidLabel}>
+          <Money amount={liquid} variant="amountL" style={{ fontSize: 22 }} />
+        </Figure>
+        {debt < 0 ? (
+          <Figure label={strings.mainScreen.debtLabel}>
+            <Money amount={-Math.abs(debt)} variant="amountL" style={{ fontSize: 22 }} color={colors.expense} />
+          </Figure>
+        ) : null}
+      </Animated.View>
+    </Panel>
   )
 }
 
@@ -186,6 +166,7 @@ const previousMonth = (month) => {
  * (more income, less spending), coral otherwise. Hidden when last month had nothing to compare.
  */
 function MonthDelta({ current, previous, goodWhenUp, prevName }) {
+  const colors = useColors()
   if (!(previous > 0)) return null
   const pct = Math.round(((current - previous) / previous) * 100)
   const up = pct > 0
@@ -204,6 +185,7 @@ function MonthDelta({ current, previous, goodWhenUp, prevName }) {
 
 /** Income and expenses for the month, one split bar between them, and the balance said in words. */
 function MonthTotals({ summary, previous, prevName, strings }) {
+  const colors = useColors()
   const t = strings.mainScreen
   const { income, expenses } = summary
   const balance = income - expenses
@@ -211,27 +193,25 @@ function MonthTotals({ summary, previous, prevName, strings }) {
   const empty = total <= 0
 
   return (
-    <Card padding={space.xl} radius={radius.xxl} style={{ gap: space.l }}>
-      <View style={{ flexDirection: 'row', gap: space.l }}>
-        <View style={{ flex: 1, gap: space.xs }}>
-          <TotalLabel color={colors.income} label={t.incomeShort} />
-          <Money amount={income} variant="amountL" style={{ fontSize: 24 }} />
+    <View style={{ gap: space.l }}>
+      <View style={{ flexDirection: 'row', gap: space.xl }}>
+        <Figure label={t.incomeShort} dot={colors.incomeFill}>
+          <Money amount={income} variant="amountL" style={{ fontSize: 30 }} />
           {empty ? null : <MonthDelta current={income} previous={previous?.income} goodWhenUp prevName={prevName} />}
-        </View>
-        <View style={{ flex: 1, gap: space.xs }}>
-          <TotalLabel color={colors.expense} label={t.expensesShort} />
-          <Money amount={expenses} variant="amountL" style={{ fontSize: 24 }} />
+        </Figure>
+        <Figure label={t.expensesShort} dot={colors.expenseFill}>
+          <Money amount={expenses} variant="amountL" style={{ fontSize: 30 }} />
           {empty ? null : <MonthDelta current={expenses} previous={previous?.expenses} goodWhenUp={false} prevName={prevName} />}
-        </View>
+        </Figure>
       </View>
 
-      <View style={{ flexDirection: 'row', height: 12, gap: 3 }}>
+      <View style={{ flexDirection: 'row', height: 6, gap: 3 }}>
         {empty ? (
-          <View style={{ flex: 1, borderRadius: 4, backgroundColor: colors.surfaceStrong }} />
+          <View style={{ flex: 1, borderRadius: 3, backgroundColor: colors.surfaceStrong }} />
         ) : (
           <>
-            {income > 0 ? <Animated.View layout={LinearTransition.duration(300)} style={{ flex: income, borderRadius: 4, backgroundColor: colors.income }} /> : null}
-            {expenses > 0 ? <Animated.View layout={LinearTransition.duration(300)} style={{ flex: expenses, borderRadius: 4, backgroundColor: colors.expense }} /> : null}
+            {income > 0 ? <Animated.View layout={LinearTransition.duration(300)} style={{ flex: income, borderRadius: 3, backgroundColor: colors.incomeFill }} /> : null}
+            {expenses > 0 ? <Animated.View layout={LinearTransition.duration(300)} style={{ flex: expenses, borderRadius: 3, backgroundColor: colors.expenseFill }} /> : null}
           </>
         )}
       </View>
@@ -251,7 +231,7 @@ function MonthTotals({ summary, previous, prevName, strings }) {
           </Text>
         </View>
       )}
-    </Card>
+    </View>
   )
 }
 
@@ -288,8 +268,9 @@ const MainScreen = () => {
   const firstName = (user?.name ?? '').split(' ')[0]
 
   return (
-    <Screen contentStyle={{ gap: space.xxl }}>
+    <Screen contentStyle={{ gap: space.l }}>
       <Stack.Screen.Title large>{`${strings.mainScreen.headerDarkTxt.trim()} ${firstName}`}</Stack.Screen.Title>
+      <SettingsButton />
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button
           icon={user?.isPrivacyEnabled ? 'eye.slash' : 'eye'}
@@ -299,22 +280,14 @@ const MainScreen = () => {
             togglePrivacy()
           }}
         />
-        <Stack.Toolbar.Button
-          icon="plus"
-          variant="prominent"
-          tintColor={colors.tint}
-          accessibilityLabel={strings.mainScreen.addTransaction}
-          onPress={() => {
-            haptics.medium()
-            router.push('/new-transaction')
-          }}
-        />
       </Stack.Toolbar>
 
-      {accounts.length > 0 ? <HeroCard accounts={accounts} strings={strings} /> : null}
+      {accounts.length > 0 ? <HeroSection accounts={accounts} strings={strings} /> : null}
 
-      <View style={{ gap: space.m }}>
-        <SectionHeader title={strings.mainScreen.monthTitle} />
+      <Panel gap={space.xl}>
+        <Kicker
+          label={month === today.slice(0, 7) ? strings.mainScreen.monthTitle : `${calendarLocale.monthNames[Number(month.slice(5)) - 1]} ${month.slice(0, 4)}`}
+        />
         <MonthTotals summary={summary} previous={prevSummary} prevName={prevMonthName} strings={strings} />
         <MonthCalendar
           month={month}
@@ -325,13 +298,13 @@ const MainScreen = () => {
           onTitlePress={() => setPickerVisible(true)}
           onDayPress={(date) => router.push(`/day/${date}`)}
         />
-      </View>
+      </Panel>
 
       {Object.keys(breakdown.typeE).length + Object.keys(breakdown.typeI).length > 0 ? (
-        <View style={{ gap: space.m }}>
-          <SectionHeader title={strings.mainScreen.categoriesTitle} />
+        <Panel>
+          <Kicker label={strings.mainScreen.categoriesTitle} />
           <CategoryBreakdown key={month} breakdown={breakdown} month={month} />
-        </View>
+        </Panel>
       ) : null}
 
       <MonthPickerSheet

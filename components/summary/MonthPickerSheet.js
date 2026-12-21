@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react'
 import { Modal, Pressable, View } from 'react-native'
 import Text from '@components/Text'
 import { Button, Glass, GlassIconButton, HapticPressable } from '@components/ui'
+import { useColors } from '@context/themeContext'
 import { useTranslation } from '@hooks/useTranslation'
 import haptics from '@utils/haptics'
-import { colors } from '@theme/colors'
 import { gutter, radius, space } from '@theme/tokens'
 
 /**
@@ -12,6 +12,7 @@ import { gutter, radius, space } from '@theme/tokens'
  * @param {{ visible: boolean, month: string, monthNames: string[], onClose: () => void, onConfirm: (month: string) => void }} props
  */
 export default function MonthPickerSheet({ visible, month, monthNames, onClose, onConfirm }) {
+  const colors = useColors()
   const strings = useTranslation()
   const [year, setYear] = useState(Number(month.slice(0, 4)))
   const [selected, setSelected] = useState(Number(month.slice(5, 7)))
@@ -54,7 +55,7 @@ export default function MonthPickerSheet({ visible, month, monthNames, onClose, 
                         borderRadius: radius.capsule,
                         alignItems: 'center',
                         justifyContent: 'center',
-                        backgroundColor: active ? colors.tint : colors.surface,
+                        backgroundColor: active ? colors.tintFill : colors.surface,
                         borderWidth: isCurrent(m) && !active ? 1 : 0,
                         borderColor: colors.tint,
                       }}

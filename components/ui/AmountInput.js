@@ -4,7 +4,7 @@ import { BottomSheetTextInput } from '@gorhom/bottom-sheet'
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated'
 import Text from '@components/Text'
 import haptics from '@utils/haptics'
-import { colors } from '@theme/colors'
+import { useColors } from '@context/themeContext'
 import { font } from '@theme/tokens'
 
 /** Keeps digits and one dot (max 2 decimals) and adds thousands separators. */
@@ -24,7 +24,9 @@ export const parseAmountInput = (formatted) => parseFloat(String(formatted ?? ''
  * Large money input in SF Rounded. Shakes (with an error haptic) when `error` turns true.
  * @param {{ value: string, onChangeText: (v: string) => void, error?: boolean, size?: number, color?: string, prefix?: string, inSheet?: boolean, autoFocus?: boolean }} props
  */
-export default function AmountInput({ value, onChangeText, error = false, size = 56, color = colors.label, prefix = '$', inSheet = false, autoFocus = false, align = 'center', style }) {
+export default function AmountInput({ value, onChangeText, error = false, size = 56, color: colorProp, prefix = '$', inSheet = false, autoFocus = false, align = 'center', style }) {
+  const colors = useColors()
+  const color = colorProp ?? colors.label
   const shake = useSharedValue(0)
   const shakeStyle = useAnimatedStyle(() => ({ transform: [{ translateX: shake.value }] }))
 
@@ -79,6 +81,7 @@ export default function AmountInput({ value, onChangeText, error = false, size =
 
 /** Hairline-framed text field for names, descriptions, etc. */
 export function TextField({ inSheet = false, error = false, leading, style, inputStyle, ...rest }) {
+  const colors = useColors()
   const Input = inSheet ? BottomSheetTextInput : TextInput
   return (
     <View

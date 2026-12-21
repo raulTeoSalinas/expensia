@@ -1,12 +1,13 @@
 import { View } from 'react-native'
 import Svg, { Circle, G } from 'react-native-svg'
-import { colors } from '@theme/colors'
+import { useColors } from '@context/themeContext'
 
 /**
  * Donut chart with rounded caps and small gaps between segments.
  * @param {{ values: number[], segmentColors: string[], size?: number, stroke?: number, activeIndex?: number|null, children?: any }} props
  */
 export default function Donut({ values, segmentColors, size = 188, stroke = 20, activeIndex = null, children }) {
+  const colors = useColors()
   const total = values.reduce((s, v) => s + Math.abs(v), 0) || 1
   // Leave room for the thicker active segment so it isn't clipped at the edges
   const r = (size - stroke - 4) / 2

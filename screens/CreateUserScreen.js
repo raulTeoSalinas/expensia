@@ -9,10 +9,10 @@ import Wordmark from '@components/Wordmark'
 import Flag from '@components/Flag'
 import { Button, HapticPressable, Icon, Sheet, TextField } from '@components/ui'
 import { useAuth } from '@context/authContext'
+import { useColors } from '@context/themeContext'
 import { loginErrorMessage } from '../services/apiService'
 import { es, en } from '@utils/languages'
 import haptics from '@utils/haptics'
-import { colors } from '@theme/colors'
 import { font, gutter, radius, space } from '@theme/tokens'
 
 const deviceLanguage = () => {
@@ -29,6 +29,7 @@ const LANGUAGES = [
 ]
 
 const CreateUserScreen = () => {
+  const colors = useColors()
   const [name, setName] = useState('')
   const [nameError, setNameError] = useState(false)
   const [focused, setFocused] = useState(false)

@@ -1,4 +1,5 @@
 // Spacing, radii and type scale. SF Pro (system font) for UI, SF Pro Rounded for money.
+import { Easing } from 'react-native-reanimated'
 
 export const space = {
   xxs: 2,
@@ -70,8 +71,7 @@ export const type = {
 }
 
 export const motion = {
-  // Reanimated spring presets
-  press: { damping: 18, stiffness: 420, mass: 0.6 },
-  gentle: { damping: 20, stiffness: 180 },
-  bouncy: { damping: 12, stiffness: 200 },
+  // Timing presets for press feedback. No springs: nothing in the app overshoots or bounces.
+  pressIn: { duration: 90, easing: Easing.out(Easing.quad) },
+  pressOut: { duration: 160, easing: Easing.out(Easing.cubic) },
 }

@@ -1,11 +1,11 @@
 import { useMemo } from 'react'
-import { View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler'
 import Text from '@components/Text'
-import { Card, GlassIconButton, HapticPressable, Icon } from '@components/ui'
+import { GlassIconButton, HapticPressable, Icon } from '@components/ui'
 import getCurrentDate from '@utils/getCurrentDay'
 import haptics from '@utils/haptics'
-import { colors } from '@theme/colors'
+import { useColors } from '@context/themeContext'
 import { radius, space } from '@theme/tokens'
 
 export function shiftMonth(month, delta) {
@@ -32,6 +32,7 @@ function buildWeeks(month) {
  * chevrons to change month; tap the title to jump to any month.
  */
 export default function MonthCalendar({ month, markedDates = {}, monthNames, dayNamesShort, onDayPress, onMonthChange, onTitlePress }) {
+  const colors = useColors()
   const weeks = useMemo(() => buildWeeks(month), [month])
   const today = getCurrentDate()
   const [y, m] = month.split('-').map(Number)
@@ -53,7 +54,7 @@ export default function MonthCalendar({ month, markedDates = {}, monthNames, day
 
   return (
     <GestureDetector gesture={swipe}>
-      <Card padding={space.l} style={{ gap: space.m }}>
+      <View style={{ gap: space.m, paddingTop: space.l, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.separator }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
           <HapticPressable onPress={onTitlePress} haptic="selection" style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }} hitSlop={8}>
             <Text variant="title3">
@@ -102,7 +103,7 @@ export default function MonthCalendar({ month, markedDates = {}, monthNames, day
                         alignItems: 'center',
                         justifyContent: 'center',
                         gap: 3,
-                        backgroundColor: isToday ? colors.tint : 'transparent',
+                        backgroundColor: isToday ? colors.tintFill : 'transparent',
                         boxShadow: isToday ? `0 4px 12px ${colors.tintGlow}` : undefined,
                       }}
                     >
@@ -117,8 +118,8 @@ export default function MonthCalendar({ month, markedDates = {}, monthNames, day
                         {Number(date.slice(8))}
                       </Text>
                       <View style={{ flexDirection: 'row', gap: 3, height: 5 }}>
-                        {hasIncome && <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: isToday ? colors.onTint : colors.income }} />}
-                        {hasExpense && <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: isToday ? colors.label : colors.expense }} />}
+                        {hasIncome && <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: isToday ? colors.onTint : colors.incomeFill }} />}
+                        {hasExpense && <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: isToday ? colors.label : colors.expenseFill }} />}
                       </View>
                     </View>
                   </HapticPressable>
@@ -127,7 +128,7 @@ export default function MonthCalendar({ month, markedDates = {}, monthNames, day
             </View>
           ))}
         </View>
-      </Card>
+      </View>
     </GestureDetector>
   )
 }

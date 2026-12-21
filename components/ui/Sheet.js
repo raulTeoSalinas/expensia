@@ -7,15 +7,16 @@ import {
   BottomSheetScrollView,
   BottomSheetView,
 } from '@gorhom/bottom-sheet'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { initialWindowMetrics, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { BlurView } from 'expo-blur'
 import Text from '@components/Text'
 import Glass from './Glass'
 import GlassIconButton from './GlassIconButton'
-import { colors } from '@theme/colors'
+import { useColors } from '@context/themeContext'
 import { gutter, radius, space } from '@theme/tokens'
 
 function SheetBackground({ style }) {
+  const colors = useColors()
   return (
     <View pointerEvents="none" style={[style, { borderRadius: radius.xxl + 6 }]}>
       <Glass radius={radius.xxl + 6} style={StyleSheet.absoluteFill} tint={colors.sheetTint} />
@@ -24,6 +25,7 @@ function SheetBackground({ style }) {
 }
 
 function Grabber() {
+  const colors = useColors()
   return (
     <View style={{ alignItems: 'center', paddingTop: 8, paddingBottom: 4 }}>
       <View style={{ width: 36, height: 5, borderRadius: 3, backgroundColor: colors.quaternaryLabel }} />
@@ -65,8 +67,12 @@ const Sheet = forwardRef(function Sheet(
   { visible, onClose, title, leading, header, footer, snapPoints, scrollable = true, children, contentStyle },
   ref
 ) {
+  const colors = useColors()
   const sheetRef = useRef(null)
   const insets = useSafeAreaInsets()
+  // Inside a tab, the bottom safe-area inset includes the tab bar (~83pt), but the sheet covers the
+  // tab bar, so only the window's own inset (the home indicator) applies down here.
+  const bottomInset = initialWindowMetrics?.insets.bottom ?? insets.bottom
   useImperativeHandle(ref, () => sheetRef.current)
 
   const store = useRef(null)
@@ -117,7 +123,7 @@ const Sheet = forwardRef(function Sheet(
             style={{
               paddingHorizontal: gutter,
               paddingTop: space.m,
-              paddingBottom: Math.max(insets.bottom, space.l),
+              paddingBottom: Math.max(bottomInset, space.l),
               borderTopWidth: StyleSheet.hairlineWidth,
               borderTopColor: colors.separator,
               borderBottomLeftRadius: radius.xxl + 6,
@@ -126,17 +132,17 @@ const Sheet = forwardRef(function Sheet(
               overflow: 'hidden',
             }}
           >
-            <BlurView intensity={40} tint="dark" style={StyleSheet.absoluteFill} />
+            <BlurView intensity={40} tint={colors.scheme} style={StyleSheet.absoluteFill} />
             <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.sheetTint }]} />
             {footer}
           </View>
         </BottomSheetFooter>
       ) : null,
-    [footer, insets.bottom]
+    [footer, bottomInset, colors.scheme]
   )
 
   const Body = scrollable ? BottomSheetScrollView : BottomSheetView
-  const footerSpace = footer ? 96 + insets.bottom : insets.bottom + space.xl
+  const footerSpace = footer ? 96 + bottomInset : bottomInset + space.xl
 
   return (
     <BottomSheetModal

@@ -3,10 +3,10 @@ import { View } from 'react-native'
 import SegmentedControl from '@expo/ui/community/segmented-control'
 import { Button, FieldLabel, HapticPressable, MappedIcon, Sheet, TextField } from '@components/ui'
 import { ExpensiaContext } from '@context/expensiaContext'
+import { useColors } from '@context/themeContext'
 import { useTranslation } from '@hooks/useTranslation'
 import { CATEGORY_ICON_OPTIONS } from '@constants/categoryIcons'
 import haptics from '@utils/haptics'
-import { colors } from '@theme/colors'
 import { radius, space } from '@theme/tokens'
 
 export default function CreateCategorySheet({
@@ -16,6 +16,7 @@ export default function CreateCategorySheet({
   initialType, // 'e' | 'i' | null — pre-selects type (hides toggle if set)
   editingCategory, // null = create mode | {id, name, type, icon} = edit mode
 }) {
+  const colors = useColors()
   const { addCustomCategory, editCustomCategory } = use(ExpensiaContext)
   const t = useTranslation().createCategorySheet
 

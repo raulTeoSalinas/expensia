@@ -1,58 +1,67 @@
-import { use, useCallback, useEffect } from 'react'
+import { use, useCallback, useState } from 'react'
 import { LogBox } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { Stack } from 'expo-router'
-import { DarkTheme, ThemeProvider } from 'expo-router/react-navigation'
+import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router/react-navigation'
 import { StatusBar } from 'expo-status-bar'
 import { useFonts } from 'expo-font'
 import * as SplashScreen from 'expo-splash-screen'
 import Toast from 'react-native-toast-message'
 import { queryClient } from '@utils/queryClient'
 import { AuthContextProvider, useAuth } from '@context/authContext'
+import { ThemeProvider as AppThemeProvider, useColors } from '@context/themeContext'
 import ExpensiaContextProvider, { ExpensiaContext } from '@context/expensiaContext'
 import { useNetworkStatus } from '@hooks/useNetworkStatus'
 import { processQueue } from '../services/syncService'
 import { configureNotifications } from '@utils/reminders'
 import { toastConfig } from '@components/ui/toastConfig'
-import { colors } from '@theme/colors'
+import AnimatedSplash from '@components/AnimatedSplash'
 import { inlineHeaderOptions } from '@theme/navigation'
 import { fontFaces } from '@theme/tokens'
 
 LogBox.ignoreLogs(['Sending `onAnimatedValueUpdate` with no listeners registered.'])
 
-// Keep the native splash up until fonts and the local database are ready
+// Keep the native splash up until the animated one (components/AnimatedSplash) is drawn over it
 SplashScreen.preventAutoHideAsync().catch(() => {})
 configureNotifications()
 
-const navigationTheme = {
-  ...DarkTheme,
-  colors: {
-    ...DarkTheme.colors,
-    primary: colors.tint,
-    background: colors.background,
-    card: colors.backgroundElevated,
-    text: colors.label,
-    border: colors.separator,
-    notification: colors.expenseStrong,
-  },
+// React Navigation's theme, rebuilt from the live palette (it colors the containers behind native screens)
+function useNavigationTheme() {
+  const colors = useColors()
+  const base = colors.scheme === 'light' ? DefaultTheme : DarkTheme
+  return {
+    ...base,
+    colors: {
+      ...base.colors,
+      primary: colors.tint,
+      background: colors.background,
+      card: colors.backgroundElevated,
+      text: colors.label,
+      border: colors.separator,
+      notification: colors.expenseStrong,
+    },
+  }
+}
+
+function useAppReady() {
+  const { dbReady } = use(ExpensiaContext)
+  const { loading: authLoading } = useAuth()
+  return dbReady && !authLoading
 }
 
 function RootStack() {
-  const { user, dbReady } = use(ExpensiaContext)
-  const { isLoggedIn, loading: authLoading } = useAuth()
-  const ready = dbReady && !authLoading
+  const colors = useColors()
+  const { user } = use(ExpensiaContext)
+  const { isLoggedIn } = useAuth()
+  const ready = useAppReady()
 
   const handleReconnect = useCallback(() => {
     if (isLoggedIn) processQueue()
   }, [isLoggedIn])
   useNetworkStatus(handleReconnect)
-
-  useEffect(() => {
-    if (ready) SplashScreen.hideAsync().catch(() => {})
-  }, [ready])
 
   // Wait for the stored session too, so the tab set (Chat only when logged in) is stable on first render
   if (!ready) return null
@@ -70,7 +79,7 @@ function RootStack() {
             contentStyle: { backgroundColor: 'transparent' },
           }}
         />
-        <Stack.Screen name="transaction" options={{ ...inlineHeaderOptions, presentation: 'modal', title: '' }} />
+        <Stack.Screen name="transaction" options={{ ...inlineHeaderOptions(), presentation: 'modal', title: '' }} />
         <Stack.Screen
           name="day/[date]"
           options={{
@@ -81,8 +90,10 @@ function RootStack() {
             contentStyle: { backgroundColor: 'transparent' },
           }}
         />
+        {/* Opened from the gear at the top left of every tab; its own stack so My Categories pushes inside the sheet */}
+        <Stack.Screen name="settings" options={{ presentation: 'modal' }} />
         <Stack.Screen name="ai-transactions" options={{ presentation: 'fullScreenModal', animation: 'fade' }} />
-        <Stack.Screen name="batch-review" options={{ ...inlineHeaderOptions, presentation: 'modal', gestureEnabled: false, title: '' }} />
+        <Stack.Screen name="batch-review" options={{ ...inlineHeaderOptions(), presentation: 'modal', gestureEnabled: false, title: '' }} />
       </Stack.Protected>
       <Stack.Protected guard={!user}>
         <Stack.Screen name="(onboarding)" />
@@ -93,15 +104,21 @@ function RootStack() {
 
 function Shell() {
   const insets = useSafeAreaInsets()
+  const ready = useAppReady()
+  const [splashDone, setSplashDone] = useState(false)
+  const finishSplash = useCallback(() => setSplashDone(true), [])
+  const colors = useColors()
+  const navigationTheme = useNavigationTheme()
   return (
     <GestureHandlerRootView style={{ flex: 1, backgroundColor: colors.background }}>
       <BottomSheetModalProvider>
         <ThemeProvider value={navigationTheme}>
-          <StatusBar style="light" />
+          <StatusBar style={colors.scheme === 'light' ? 'dark' : 'light'} />
           <RootStack />
         </ThemeProvider>
         <Toast topOffset={insets.top + 4} config={toastConfig} />
       </BottomSheetModalProvider>
+      {splashDone ? null : <AnimatedSplash ready={ready} onDone={finishSplash} />}
     </GestureHandlerRootView>
   )
 }
@@ -113,6 +130,7 @@ export default function RootLayout() {
   if (!fontsLoaded && !fontError) return null
 
   return (
+    <AppThemeProvider>
     <QueryClientProvider client={queryClient}>
       <AuthContextProvider>
         <ExpensiaContextProvider>
@@ -122,5 +140,6 @@ export default function RootLayout() {
         </ExpensiaContextProvider>
       </AuthContextProvider>
     </QueryClientProvider>
+    </AppThemeProvider>
   )
 }

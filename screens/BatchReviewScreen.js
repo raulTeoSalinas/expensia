@@ -1,7 +1,7 @@
 import { use, useMemo, useState } from 'react'
 import { ScrollView, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import Animated, { FadeInDown, FadeOut, LinearTransition } from 'react-native-reanimated'
+import Animated, { Easing, FadeInDown, FadeOut, LinearTransition } from 'react-native-reanimated'
 import { router, Stack, useLocalSearchParams } from 'expo-router'
 import Text from '@components/Text'
 import ModalDate from '@components/ModalDate'
@@ -15,10 +15,13 @@ import { ExpensiaContext } from '@context/expensiaContext'
 import { useCustomCategories } from '@hooks/queries'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import { formatDayHeader } from '@utils/dates'
-import { categoryColor, colors, inkOn } from '@theme/colors'
+import { categoryColor, categoryInk, inkOn } from '@theme/colors'
+import { useColors } from '@context/themeContext'
 import { font, gutter, radius, space } from '@theme/tokens'
 
-function MetaChip({ icon, md, children, onPress, tone = colors.secondaryLabel }) {
+function MetaChip({ icon, md, children, onPress, tone }) {
+  const colors = useColors()
+  const iconColor = tone ?? colors.secondaryLabel
   return (
     <HapticPressable
       haptic="light"
@@ -36,13 +39,14 @@ function MetaChip({ icon, md, children, onPress, tone = colors.secondaryLabel })
       }}
     >
       {icon}
-      {!icon && md ? <Icon name={md.sf} md={md.md} size={13} color={tone} /> : null}
+      {!icon && md ? <Icon name={md.sf} md={md.md} size={13} color={iconColor} /> : null}
       <Text variant="footnote" weight="medium" numberOfLines={1} style={{ flexShrink: 1 }}>{children}</Text>
     </HapticPressable>
   )
 }
 
 const BatchReviewScreen = () => {
+  const colors = useColors()
   const insets = useSafeAreaInsets()
   const { addTransactionsBulk } = use(ExpensiaContext)
   const { data: customCats = [] } = useCustomCategories()
@@ -148,7 +152,7 @@ const BatchReviewScreen = () => {
   }
 
   return (
-    <View style={[{ flex: 1 }, screenBackground]}>
+    <View style={[{ flex: 1 }, screenBackground()]}>
       <Stack.Screen options={{ title: strings.title }} />
       <Stack.Toolbar placement="left">
         <Stack.Toolbar.Button icon="chevron.left" accessibilityLabel="Back" onPress={() => router.back()} />
@@ -164,9 +168,9 @@ const BatchReviewScreen = () => {
       >
         {/* Summary */}
         <View style={{ alignItems: 'center', gap: 4, paddingBottom: space.s }}>
-          <Text variant="footnote" color="secondaryLabel">{strings.subtitle(rows.length, accountName)}</Text>
-          <Money amount={netTotal} variant="amountL" tone="auto" signed />
-          <Text variant="caption" color="tertiaryLabel">{strings.totalLabel.replace(':', '')}</Text>
+          <Text variant="caption2" color="secondaryLabel" style={{ textTransform: 'uppercase', letterSpacing: 1.6, textAlign: 'center' }}>{strings.subtitle(rows.length, accountName)}</Text>
+          <Money amount={netTotal} variant="display" tone="auto" signed style={{ fontSize: 44 }} />
+          <Text variant="caption2" color="tertiaryLabel" style={{ textTransform: 'uppercase', letterSpacing: 1.6 }}>{strings.totalLabel.replace(':', '')}</Text>
         </View>
 
         {rows.length === 0 ? (
@@ -179,9 +183,10 @@ const BatchReviewScreen = () => {
         {rows.map((row, index) => {
           const valid = isValidAmount(row.amountText)
           const tone = row.type === 'i' ? colors.income : colors.expense
+          const fill = row.type === 'i' ? colors.incomeFill : colors.expenseFill
           return (
-            <Animated.View key={row.localKey} entering={FadeInDown.delay(Math.min(index, 8) * 40).springify().damping(18)} exiting={FadeOut.duration(180)} layout={LinearTransition.springify().damping(18)}>
-              <Glass radius={radius.l} style={{ padding: space.l, gap: space.m, borderColor: valid ? colors.border : colors.danger }}>
+            <Animated.View key={row.localKey} entering={FadeInDown.delay(Math.min(index, 8) * 40).duration(260).easing(Easing.out(Easing.cubic))} exiting={FadeOut.duration(180)} layout={LinearTransition.duration(240).easing(Easing.out(Easing.cubic))}>
+              <Glass radius={radius.xxl} style={{ padding: space.xl, gap: space.m, borderColor: valid ? colors.border : colors.danger }}>
                 {/* Type + amount + delete */}
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.m }}>
                   <HapticPressable
@@ -190,8 +195,8 @@ const BatchReviewScreen = () => {
                     onPress={() => toggleType(row.localKey)}
                     accessibilityLabel={row.type === 'i' ? strings.typeIncome : strings.typeExpense}
                   >
-                    <ColorTile color={tone} size={40}>
-                      <Icon name={row.type === 'i' ? 'arrow.down.left' : 'arrow.up.right'} md={row.type === 'i' ? 'south_west' : 'north_east'} size={17} color={inkOn(tone)} weight="bold" />
+                    <ColorTile color={fill} size={40}>
+                      <Icon name={row.type === 'i' ? 'arrow.down.left' : 'arrow.up.right'} md={row.type === 'i' ? 'south_west' : 'north_east'} size={17} color={inkOn(fill)} weight="bold" />
                     </ColorTile>
                   </HapticPressable>
                   <View style={{ flex: 1, flexDirection: 'row', alignItems: 'baseline', gap: 2 }}>
@@ -200,7 +205,7 @@ const BatchReviewScreen = () => {
                       value={row.amountText}
                       onChangeText={(v) => handleAmountChange(row.localKey, v)}
                       keyboardType="decimal-pad"
-                      keyboardAppearance="dark"
+                      keyboardAppearance={colors.scheme}
                       placeholder={strings.amountPlaceholder}
                       placeholderTextColor={colors.quaternaryLabel}
                       selectionColor={tone}
@@ -218,7 +223,7 @@ const BatchReviewScreen = () => {
                   onChangeText={(v) => updateRow(row.localKey, { description: v })}
                   placeholder={strings.descriptionPlaceholder}
                   placeholderTextColor={colors.tertiaryLabel}
-                  keyboardAppearance="dark"
+                  keyboardAppearance={colors.scheme}
                   selectionColor={colors.highlight}
                   autoCapitalize="sentences"
                   style={{ color: colors.label, fontSize: 15, ...font('400'), paddingVertical: 10, paddingHorizontal: space.m, borderRadius: radius.m, borderCurve: 'continuous', backgroundColor: colors.surface }}
@@ -236,7 +241,7 @@ const BatchReviewScreen = () => {
                     {row.date ? formatDayHeader(row.date, lang) : '—'}
                   </MetaChip>
                   <MetaChip
-                    icon={row.category ? <ColorTile color={categoryColor(row.category)} size={18} icon={row.category.icon} iconSize={11} /> : <Icon name="square.grid.2x2" md="category" size={13} color={colors.warning} />}
+                    icon={row.category ? <ColorTile color={categoryColor(row.category)} size={18} icon={row.category.icon} iconSize={11} ink={categoryInk(row.category)} /> : <Icon name="square.grid.2x2" md="category" size={13} color={colors.warning} />}
                     onPress={() => {
                       setEditingRowKey(row.localKey)
                       setCategoryModalVisible(true)

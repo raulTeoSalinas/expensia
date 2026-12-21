@@ -1,7 +1,7 @@
 import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { querySQL, queryOneSQL } from '../services/db'
 import Colors from '../constants/colors'
-import { TRANSFER_CATEGORY_IDS } from '../utils/category'
+import Category, { TRANSFER_CATEGORY_IDS } from '../utils/category'
 
 const TRANSFER_EXCLUSION = `AND (globalCategoryId IS NULL OR globalCategoryId NOT IN (${TRANSFER_CATEGORY_IDS.map(() => '?').join(',')}))`
 
@@ -101,8 +101,28 @@ export function useTransactionSearch(text, filters = {}) {
   const conditions = []
   const params = []
 
-  conditions.push(`(${accentStripSQL('t.description')} LIKE ? OR CAST(t.amount AS TEXT) LIKE ?)`)
-  params.push(`%${normalized}%`, `%${text}%`)
+  // One box searches everything a row shows: its description, category (built-in names in
+  // either language, or the custom one's name), account, and amount ("1,250" or "$1250.5" both work).
+  const like = `%${normalized}%`
+  const amountText = text.replace(/[$\s,]/g, '')
+  const builtInIds = normalized
+    ? Category.filter((c) => normalizeText(c.nameES).includes(normalized) || normalizeText(c.nameEN).includes(normalized)).map((c) => c.id)
+    : []
+  const anyOf = [
+    `${accentStripSQL('t.description')} LIKE ?`,
+    `${accentStripSQL('c.name')} LIKE ?`,
+    `${accentStripSQL('a.name')} LIKE ?`,
+  ]
+  params.push(like, like, like)
+  if (amountText && /^[\d.]+$/.test(amountText)) {
+    anyOf.push('CAST(ABS(t.amount) AS TEXT) LIKE ?')
+    params.push(`%${amountText}%`)
+  }
+  if (builtInIds.length) {
+    anyOf.push(`t.globalCategoryId IN (${builtInIds.map(() => '?').join(', ')})`)
+    params.push(...builtInIds)
+  }
+  conditions.push(`(${anyOf.join(' OR ')})`)
 
   if (type === 'e' || type === 'i') { conditions.push('t.type = ?'); params.push(type) }
   if (categoryId) {

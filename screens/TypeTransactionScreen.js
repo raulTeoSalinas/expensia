@@ -5,10 +5,10 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Text from '@components/Text'
 import Wordmark from '@components/Wordmark'
-import { GlassIconButton, HapticPressable, Icon } from '@components/ui'
+import { GlassIconButton, HapticPressable, Icon, LiquidOrb } from '@components/ui'
 import { useAuth } from '@context/authContext'
-import { useTranslation } from '@hooks/useTranslation'
-import { colors } from '@theme/colors'
+import { useLanguage, useTranslation } from '@hooks/useTranslation'
+import { useColors } from '@context/themeContext'
 import { gutter, radius, space } from '@theme/tokens'
 
 // Panels rise in one after another with an ease-out curve (no spring).
@@ -22,6 +22,7 @@ const enter = (i) =>
  * at the bottom. `fill` colors the whole panel; content is dark on lime/coral, light otherwise.
  */
 function Panel({ index, title, subtitle, icon, md, fill, onTint = true, accent, onPress, children }) {
+  const colors = useColors()
   const fg = onTint ? colors.onTint : colors.label
   const fg2 = onTint ? colors.onTintSecondary : colors.secondaryLabel
   return (
@@ -63,17 +64,19 @@ function Panel({ index, title, subtitle, icon, md, fill, onTint = true, accent, 
 
 /** Full-screen "new transaction" chooser: expense, income and AI capture as stacked panels. */
 const TypeTransactionScreen = () => {
+  const colors = useColors()
   const { date } = useLocalSearchParams()
   const { isLoggedIn } = useAuth()
   const insets = useSafeAreaInsets()
   const t = useTranslation().typeTransactionScreen
+  const lang = useLanguage()
 
   const open = (type) => router.replace({ pathname: '/transaction', params: { typeTrans: type, ...(date ? { date } : {}) } })
 
   return (
     <View style={{ flex: 1 }}>
-      <BlurView intensity={40} tint="dark" style={{ position: 'absolute', inset: 0 }} />
-      <View style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(4, 18, 22, 0.72)' }} />
+      <BlurView intensity={40} tint={colors.scheme === 'light' ? 'light' : 'dark'} style={{ position: 'absolute', inset: 0 }} />
+      <View style={{ position: 'absolute', inset: 0, backgroundColor: colors.scrim }} />
 
       <View style={{ flex: 1, paddingTop: insets.top + space.s, paddingBottom: insets.bottom + space.s, paddingHorizontal: gutter, gap: space.s }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: space.s }}>
@@ -83,12 +86,12 @@ const TypeTransactionScreen = () => {
           <GlassIconButton icon="xmark" md="close" size={40} onPress={() => router.back()} accessibilityLabel="Close" />
         </View>
 
-        <Panel index={0} title={t.expenseTitle} subtitle={t.expenseSub} icon="arrow.up.right" md="north_east" fill={colors.expense} onPress={() => open('e')} />
-        <Panel index={1} title={t.incomeTitle} subtitle={t.incomeSub} icon="arrow.down.left" md="south_west" fill={colors.income} onPress={() => open('i')} />
+        <Panel index={0} title={t.expenseTitle} subtitle={t.expenseSub} icon="arrow.up.right" md="north_east" fill={colors.expenseFill} onPress={() => open('e')} />
+        <Panel index={1} title={t.incomeTitle} subtitle={t.incomeSub} icon="arrow.down.left" md="south_west" fill={colors.incomeFill} onPress={() => open('i')} />
         {isLoggedIn ? (
           <Panel
             index={2}
-            title="ExpensIA"
+            title={lang === 'en' ? 'ExpensAI' : 'ExpensIA'}
             subtitle={t.aiSub}
             icon="sparkles"
             md="auto_awesome"
@@ -97,6 +100,7 @@ const TypeTransactionScreen = () => {
             accent={colors.tint}
             onPress={() => router.replace('/ai-transactions')}
           >
+            <LiquidOrb size={64} style={{ marginBottom: space.l }} />
             <Wordmark ai size={44} weight="700" role="text" style={{ marginBottom: -4 }} />
           </Panel>
         ) : null}

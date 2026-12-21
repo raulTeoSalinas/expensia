@@ -3,7 +3,7 @@ import HapticPressable from './HapticPressable'
 import Glass from './Glass'
 import Icon from './Icon'
 import Text from '@components/Text'
-import { colors } from '@theme/colors'
+import { useColors } from '@context/themeContext'
 import { radius, space } from '@theme/tokens'
 
 const HEIGHTS = { s: 36, m: 48, l: 56 }
@@ -32,6 +32,7 @@ export default function Button({
   style,
   accessibilityLabel,
 }) {
+  const colors = useColors()
   const height = HEIGHTS[size]
   const textColor = variant === 'destructive' ? colors.danger : variant === 'primary' ? colors.onTint : colors.label
   const fontSize = size === 's' ? 15 : 17
@@ -67,7 +68,7 @@ export default function Button({
           style={[
             shape,
             {
-              backgroundColor: colors.tint,
+              backgroundColor: colors.tintFill,
             },
           ]}
         >
@@ -83,7 +84,7 @@ export default function Button({
 
   return (
     <HapticPressable {...common} pressScale={0.97}>
-      <Glass interactive radius={radius.capsule} tint={variant === 'destructive' ? 'rgba(255,69,58,0.18)' : undefined}>
+      <Glass interactive radius={radius.capsule} tint={variant === 'destructive' ? colors.dangerWash : undefined}>
         {content}
       </Glass>
     </HapticPressable>

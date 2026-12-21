@@ -6,11 +6,11 @@ import { useLocalSearchParams } from 'expo-router'
 import Text from '@components/Text'
 import { Button, Screen } from '@components/ui'
 import { ExpensiaContext } from '@context/expensiaContext'
+import { useColors } from '@context/themeContext'
 import { peek } from '@utils/routeHandoff'
 import { DEFAULT_REMINDER, enableDailyReminder } from '@utils/reminders'
 import { es, en } from '@utils/languages'
 import haptics from '@utils/haptics'
-import { colors } from '@theme/colors'
 import { radius, space } from '@theme/tokens'
 import { OnboardingHeading } from './CreateAccountsScreen'
 
@@ -23,6 +23,7 @@ const toAmount = (value) => {
 
 /** What the reminder will look like on the lock screen, at the time picked below. */
 function NotificationPreview({ title, body, time }) {
+  const colors = useColors()
   return (
     <View
       accessibilityElementsHidden
@@ -62,6 +63,7 @@ function NotificationPreview({ title, body, time }) {
  * the user with the accounts and cards from the previous steps.
  */
 const ReminderScreen = () => {
+  const colors = useColors()
   const { userName = '', language = 'en', accountsKey, cardsKey } = useLocalSearchParams()
   const accounts = peek(accountsKey) ?? []
   const cards = peek(cardsKey) ?? []
@@ -124,7 +126,7 @@ const ReminderScreen = () => {
         value={time}
         mode="time"
         display="spinner"
-        themeVariant="dark"
+        themeVariant={colors.scheme}
         accentColor={colors.tint}
         locale={locale}
         onValueChange={(_, date) => {

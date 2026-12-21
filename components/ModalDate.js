@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import DateTimePicker from '@expo/ui/community/datetime-picker'
 import { Button, Sheet } from '@components/ui'
+import { useColors } from '@context/themeContext'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import haptics from '@utils/haptics'
-import { colors } from '@theme/colors'
 
 const toDate = (iso) => {
   const [y, m, d] = (iso ?? '').split('-').map(Number)
@@ -17,6 +17,7 @@ const toIso = (date) =>
  * Same props as before: modalVisible / setModalVisible / selectedDate (YYYY-MM-DD) / setSelectedDate.
  */
 const ModalDate = ({ modalVisible, setModalVisible, selectedDate, setSelectedDate, title }) => {
+  const colors = useColors()
   const strings = useTranslation()
   const lang = useLanguage()
   const [draft, setDraft] = useState(() => toDate(selectedDate))
@@ -51,7 +52,7 @@ const ModalDate = ({ modalVisible, setModalVisible, selectedDate, setSelectedDat
         value={draft}
         mode="date"
         display="inline"
-        themeVariant="dark"
+        themeVariant={colors.scheme}
         accentColor={colors.tint}
         locale={lang === 'en' ? 'en-US' : 'es-MX'}
         onValueChange={(_, date) => {

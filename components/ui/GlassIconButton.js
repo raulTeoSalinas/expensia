@@ -2,7 +2,7 @@ import { View } from 'react-native'
 import HapticPressable from './HapticPressable'
 import Glass from './Glass'
 import Icon from './Icon'
-import { colors } from '@theme/colors'
+import { useColors } from '@context/themeContext'
 
 /**
  * Circular liquid-glass icon button (FAB, toolbar actions).
@@ -14,13 +14,15 @@ export default function GlassIconButton({
   size = 44,
   iconSize,
   tint,
-  color = colors.label,
+  color: colorProp,
   haptic = 'light',
   onPress,
   accessibilityLabel,
   style,
   disabled,
 }) {
+  const colors = useColors()
+  const color = colorProp ?? colors.label
   return (
     <HapticPressable
       onPress={onPress}

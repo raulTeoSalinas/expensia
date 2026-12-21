@@ -8,9 +8,10 @@ import Text from '@components/Text'
 import { AmountInput, parseAmountInput, Button, Chip, FieldLabel, HapticPressable, Icon, MappedIcon, Screen, Sheet } from '@components/ui'
 import { ACCOUNT_ICON_OPTIONS } from '@constants/accountIcons'
 import { stash } from '@utils/routeHandoff'
+import { useColors } from '@context/themeContext'
 import { es, en } from '@utils/languages'
 import haptics from '@utils/haptics'
-import { accountColor, colors } from '@theme/colors'
+import { accountColor, palette } from '@theme/colors'
 import { font, radius, space } from '@theme/tokens'
 
 // Rows cascade in once the push transition is under way: each rises 14pt and grows from 96%
@@ -65,6 +66,7 @@ const headlineStyle = {
  * with one word in lime, like the welcome screen.
  */
 export function OnboardingHeading({ step, title, accent, after, subtitle }) {
+  const colors = useColors()
   return (
     <View style={{ gap: space.m }}>
       <Text variant="subhead" color="tertiaryLabel">
@@ -89,6 +91,7 @@ export function OnboardingHeading({ step, title, accent, after, subtitle }) {
  * another; rows added later animate in right away.
  */
 export function OnboardingRowList({ children }) {
+  const colors = useColors()
   const mounted = useRef(false)
   useEffect(() => {
     mounted.current = true
@@ -109,6 +112,7 @@ export function OnboardingRowList({ children }) {
 
 // Rows are transparent over the screen gradient, so the action stays invisible until the row moves.
 function DeleteAction({ label, onPress, progress }) {
+  const colors = useColors()
   const reveal = useAnimatedStyle(() => ({
     opacity: interpolate(progress.value, [0, 0.2], [0, 1], 'clamp'),
   }))
@@ -127,8 +131,8 @@ function DeleteAction({ label, onPress, progress }) {
           backgroundColor: colors.danger,
         }}
       >
-        <Icon name="trash" md="delete" size={18} color={colors.label} />
-        <Text variant="caption" weight="medium" style={{ color: colors.label }}>
+        <Icon name="trash" md="delete" size={18} color={palette.white} />
+        <Text variant="caption" weight="medium" style={{ color: palette.white }}>
           {label}
         </Text>
       </HapticPressable>
@@ -141,6 +145,7 @@ function DeleteAction({ label, onPress, progress }) {
  * swipe left to delete. Shared with CreateCCScreen.
  */
 export function OnboardingAccountRow({ account, isCC = false, onChangeAmount, onEdit, onDelete, deleteLabel, editHint, enterDelay = 0 }) {
+  const colors = useColors()
   const reduce = useReducedMotion()
   // Entering animations only run on mount, so build them once.
   const [enter] = useState(() => (reduce ? {} : { row: rowEnter(enterDelay), icon: iconEnter(enterDelay + 110) }))
@@ -215,6 +220,7 @@ export function OnboardingAccountRow({ account, isCC = false, onChangeAmount, on
  * the slices show evenly and dimmed, so the colors are there from the start.
  */
 export function SplitBar({ label, accounts, isCC = false }) {
+  const colors = useColors()
   if (accounts.length === 0) return null
   const amounts = accounts.map((a) => parseAmountInput(a.amount))
   const total = amounts.reduce((sum, x) => sum + x, 0)
@@ -257,6 +263,7 @@ export function SplitBar({ label, accounts, isCC = false }) {
  * the last chip opens the sheet to name any other account.
  */
 export function QuickAddChips({ label, suggestions, existing, onAdd, otherLabel, onOther }) {
+  const colors = useColors()
   const taken = new Set(existing.map((a) => a.name.trim().toLowerCase()))
   const open = suggestions.filter((s) => !taken.has(s.name.toLowerCase()))
   const plus = <Icon name="plus" md="add" size={13} color={colors.secondaryLabel} />
@@ -285,6 +292,7 @@ export function QuickAddChips({ label, suggestions, existing, onAdd, otherLabel,
  * Shared with CreateCCScreen.
  */
 export function AccountSheet({ visible, onClose, onSave, onDelete, account, previewId, strings, isCC = false }) {
+  const colors = useColors()
   const t = strings.createAccountsScreen
   const editing = !!account
   const fallbackIcon = isCC ? 'credit-card-outline' : 'bank'

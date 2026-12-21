@@ -2,13 +2,15 @@ import { View } from 'react-native'
 import Text from '@components/Text'
 import HapticPressable from './HapticPressable'
 import MappedIcon from './MappedIcon'
-import { colors } from '@theme/colors'
+import { useColors } from '@context/themeContext'
 import { radius, space } from '@theme/tokens'
 
 /**
  * Selectable capsule. `icon` is a stored MaterialCommunityIcons name (mapped to SF Symbols).
  */
-export default function Chip({ label, selected = false, onPress, icon, leading, color = colors.tint, style }) {
+export default function Chip({ label, selected = false, onPress, icon, leading, color: colorProp, style }) {
+  const colors = useColors()
+  const color = colorProp ?? colors.tintFill
   return (
     <HapticPressable
       haptic="selection"

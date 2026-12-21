@@ -4,7 +4,7 @@
     "slug": "expensia",
     "version": "1.0.2",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "dark",
+    "userInterfaceStyle": "automatic",
     "assetBundlePatterns": [
       "**/*"
     ],
@@ -54,7 +54,11 @@
           "image": "./assets/splash-icon.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#061b20"
+          "backgroundColor": "#eef4f2",
+          "dark": {
+            "image": "./assets/splash-icon.png",
+            "backgroundColor": "#061b20"
+          }
         }
       ],
       [

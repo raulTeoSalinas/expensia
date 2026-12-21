@@ -3,16 +3,18 @@ import { View } from 'react-native'
 import { BottomSheetTextInput } from '@gorhom/bottom-sheet'
 import Text from '@components/Text'
 import { FieldLabel, HapticPressable, Icon, MappedIcon, Money, Sheet } from '@components/ui'
+import { useColors } from '@context/themeContext'
 import { useAccounts } from '@hooks/queries'
 import { useTranslation } from '@hooks/useTranslation'
 import { sortAccountsByName } from '@utils/sortAccountsByName'
 import haptics from '@utils/haptics'
-import { accountColor, accountColorMap, colors, inkOn } from '@theme/colors'
+import { accountColor, accountColorMap, accountInk } from '@theme/colors'
 import { font, radius, space } from '@theme/tokens'
 
 // Same tile as the Resumen card: filled with the account's own color (lime/teal for money you have,
 // lavender for cards), so an account looks the same everywhere it appears.
 function AccountRow({ account, color, selected, onPress }) {
+  const colors = useColors()
   const fill = color ?? accountColor(account)
   return (
     <HapticPressable
@@ -32,7 +34,7 @@ function AccountRow({ account, color, selected, onPress }) {
       }}
     >
       <View style={{ width: 38, height: 38, borderRadius: 12, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center', backgroundColor: fill }}>
-        <MappedIcon name={account.icon || 'bank'} size={18} color={inkOn(fill)} />
+        <MappedIcon name={account.icon || 'bank'} size={18} color={accountInk(account, fill)} />
       </View>
       <Text variant="body" weight="medium" numberOfLines={1} style={{ flex: 1 }}>{account.name}</Text>
       <Money amount={account.amount} variant="amountS" tone={account.amount < 0 ? 'expense' : 'secondary'} />
@@ -43,6 +45,7 @@ function AccountRow({ account, color, selected, onPress }) {
 
 /** Account picker sheet. Props unchanged from the previous implementation. */
 const ModalSelect = ({ modalVisible, setModalVisible, data, selectedValue, handleSelectedModal, lastUsedAccount, title }) => {
+  const colors = useColors()
   const strings = useTranslation().modalSelect
   const [query, setQuery] = useState('')
   const sorted = useMemo(() => sortAccountsByName(data ?? []), [data])

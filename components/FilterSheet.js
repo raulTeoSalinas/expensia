@@ -3,10 +3,10 @@ import { View } from 'react-native'
 import SegmentedControl from '@expo/ui/community/segmented-control'
 import Text from '@components/Text'
 import { Button, Chip, ChipGroup, FieldLabel, GlassIconButton, HapticPressable, Icon, Sheet } from '@components/ui'
+import { useColors } from '@context/themeContext'
 import Category from '@utils/category'
 import haptics from '@utils/haptics'
 import { formatDayHeader } from '@utils/dates'
-import { colors } from '@theme/colors'
 import { radius, space } from '@theme/tokens'
 import ModalDate from './ModalDate'
 
@@ -34,6 +34,7 @@ export function countActiveFilters(filters) {
 const TYPES = ['all', 'i', 'e']
 
 function DateField({ icon, md, label, value, onPress, lang }) {
+  const colors = useColors()
   return (
     <HapticPressable
       onPress={onPress}
@@ -60,6 +61,7 @@ function DateField({ icon, md, label, value, onPress, lang }) {
 }
 
 export default function FilterSheet({ visible, onClose, filters, onApply, customCats = [], accounts = [], strings, language = 'es' }) {
+  const colors = useColors()
   const [draft, setDraft] = useState(DEFAULT_FILTERS)
   const [dateFromVisible, setDateFromVisible] = useState(false)
   const [dateToVisible, setDateToVisible] = useState(false)

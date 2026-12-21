@@ -1,20 +1,22 @@
 import { use, useEffect, useRef, useState } from 'react'
-import { Alert, Linking, Switch, View } from 'react-native'
+import { Alert, Linking, View } from 'react-native'
 import DateTimePicker from '@expo/ui/community/datetime-picker'
 import { router, Stack } from 'expo-router'
 import Constants from 'expo-constants'
 import Text from '@components/Text'
 import Wordmark from '@components/Wordmark'
+import Flag from '@components/Flag'
 import ModalDelete from '@components/ModalDelete'
-import { Button, Card, FieldLabel, HapticPressable, Icon, IconBadge, ListRow, Screen, Separator, Sheet, TextField } from '@components/ui'
+import { Button, Card, ColorTile, HapticPressable, Icon, ListRow, Panel, Screen, Separator, Sheet, TextField, Toggle } from '@components/ui'
 import { ExpensiaContext } from '@context/expensiaContext'
 import { useAuth } from '@context/authContext'
+import { useColors, useTheme } from '@context/themeContext'
 import { useTranslation } from '@hooks/useTranslation'
 import { loginErrorMessage } from '../services/apiService'
 import haptics from '@utils/haptics'
 import { DEFAULT_REMINDER, disableDailyReminder, enableDailyReminder, getReminderTime } from '@utils/reminders'
 import { es, en } from '@utils/languages'
-import { brandGradient, colors } from '@theme/colors'
+import { brandGradient, inkOn } from '@theme/colors'
 import { space } from '@theme/tokens'
 
 const TAPS_REQUIRED = 20
@@ -22,9 +24,9 @@ const TAP_RESET_MS = 3000
 
 function Badge({ icon, md, color }) {
   return (
-    <IconBadge color={color} size={32}>
-      <Icon name={icon} md={md} size={16} color={color} weight="semibold" />
-    </IconBadge>
+    <ColorTile color={color} size={30}>
+      <Icon name={icon} md={md} size={15} color={inkOn(color)} weight="semibold" />
+    </ColorTile>
   )
 }
 
@@ -39,24 +41,53 @@ const reminderContent = (language) => {
   return { title: r.notificationTitle, body: r.notificationBody }
 }
 
+// A sheet of choices: tapping one applies it right away and closes, with a check on the current one
+function ChoiceSheet({ visible, onClose, title, options, value, onSelect }) {
+  const colors = useColors()
+  return (
+    <Sheet visible={visible} onClose={onClose} title={title} scrollable={false}>
+      <Card style={{ paddingHorizontal: space.l, paddingVertical: 0 }}>
+        {options.map((o, i) => (
+          <View key={o.value}>
+            {i > 0 ? <Separator inset={44} /> : null}
+            <ListRow
+              leading={o.leading}
+              title={o.label}
+              haptic="selection"
+              onPress={() => {
+                onSelect(o.value)
+                onClose()
+              }}
+              trailing={
+                o.value === value ? <Icon name="checkmark" md="check" size={16} color={colors.tint} weight="bold" /> : null
+              }
+            />
+          </View>
+        ))}
+      </Card>
+    </Sheet>
+  )
+}
+
 function Group({ title, children }) {
   return (
-    <View style={{ gap: space.s }}>
-      {title ? <FieldLabel>{title}</FieldLabel> : null}
-      <Card padding={0} style={{ paddingHorizontal: space.l }}>
-        {children}
-      </Card>
-    </View>
+    <Panel label={title} gap={space.xs} padding={0} style={{ paddingHorizontal: space.xl, paddingTop: title ? space.l : 0 }}>
+      {children}
+    </Panel>
   )
 }
 
 const SettingsScreen = () => {
+  const colors = useColors()
+  const { preference, setPreference } = useTheme()
   const { user, editUserLanguage, updateUserName, togglePrivacy, clearTransactions, deleteUser } = use(ExpensiaContext)
   const { isLoggedIn, backendUser, login, logout } = useAuth()
   const strings = useTranslation()
   const t = strings.settingsScreen
 
   const [nameVisible, setNameVisible] = useState(false)
+  const [languageVisible, setLanguageVisible] = useState(false)
+  const [appearanceVisible, setAppearanceVisible] = useState(false)
   const [txtName, setTxtName] = useState('')
   const [nameError, setNameError] = useState(false)
   const [deleteTxVisible, setDeleteTxVisible] = useState(false)
@@ -140,14 +171,16 @@ const SettingsScreen = () => {
     }, TAP_RESET_MS)
   }
 
-  const chooseLanguage = () => {
-    haptics.light()
-    Alert.alert(t.changeLanguage, undefined, [
-      { text: 'Español', onPress: () => setLanguage('es') },
-      { text: 'English', onPress: () => setLanguage('en') },
-      { text: t.cancelBtn, style: 'cancel' },
-    ])
-  }
+  const appearanceLabel = { system: t.appearanceSystem, light: t.appearanceLight, dark: t.appearanceDark }
+  const appearanceOptions = [
+    { value: 'system', label: t.appearanceSystem, leading: <Badge icon="circle.lefthalf.filled" md="contrast" color={colors.highlight} /> },
+    { value: 'light', label: t.appearanceLight, leading: <Badge icon="sun.max.fill" md="light_mode" color={colors.warning} /> },
+    { value: 'dark', label: t.appearanceDark, leading: <Badge icon="moon.fill" md="dark_mode" color={colors.accent} /> },
+  ]
+  const languageOptions = [
+    { value: 'es', label: 'Español', leading: <Flag code="mx" /> },
+    { value: 'en', label: 'English', leading: <Flag code="us" /> },
+  ]
 
   const saveName = () => {
     if (!txtName.trim()) {
@@ -182,6 +215,10 @@ const SettingsScreen = () => {
   return (
     <Screen>
       <Stack.Screen.Title large>{t.title}</Stack.Screen.Title>
+      {/* Settings is a sheet over the tabs (opened from the gear at the top left) */}
+      <Stack.Toolbar placement="right">
+        <Stack.Toolbar.Button icon="xmark" accessibilityLabel={t.cancelBtn} onPress={() => router.back()} />
+      </Stack.Toolbar>
 
       <HapticPressable haptic="none" pressScale={0.98} onPress={handleProfileTap}>
         <Card style={{ flexDirection: 'row', alignItems: 'center', gap: space.l }}>
@@ -219,11 +256,23 @@ const SettingsScreen = () => {
             </Text>
           }
           chevron
-          onPress={chooseLanguage}
+          onPress={() => setLanguageVisible(true)}
         />
         <Separator inset={44} />
         <ListRow
-          leading={<Badge icon="person.fill" md="person" color={colors.income} />}
+          leading={<Badge icon="circle.lefthalf.filled" md="contrast" color={colors.label} />}
+          title={t.appearance}
+          trailing={
+            <Text variant="body" color="secondaryLabel">
+              {appearanceLabel[preference]}
+            </Text>
+          }
+          chevron
+          onPress={() => setAppearanceVisible(true)}
+        />
+        <Separator inset={44} />
+        <ListRow
+          leading={<Badge icon="person.fill" md="person" color={colors.incomeFill} />}
           title={t.name}
           trailing={
             <Text variant="body" color="secondaryLabel" numberOfLines={1} style={{ maxWidth: 140 }}>
@@ -239,7 +288,7 @@ const SettingsScreen = () => {
         />
         <Separator inset={44} />
         <ListRow
-          leading={<Badge icon="bell.fill" md="notifications" color={colors.tint} />}
+          leading={<Badge icon="bell.fill" md="notifications" color={colors.tintFill} />}
           title={t.reminder}
           trailing={
             <Text variant="body" color="secondaryLabel">
@@ -254,19 +303,12 @@ const SettingsScreen = () => {
           leading={<Badge icon="eye.slash.fill" md="visibility_off" color={colors.warning} />}
           title={t.privacy}
           trailing={
-            <Switch
-              value={!!user?.isPrivacyEnabled}
-              onValueChange={() => {
-                haptics.selection()
-                togglePrivacy()
-              }}
-              trackColor={{ true: colors.tint }}
-            />
+            <Toggle value={!!user?.isPrivacyEnabled} onValueChange={() => togglePrivacy()} accessibilityLabel={t.privacy} />
           }
         />
         <Separator inset={44} />
         <ListRow
-          leading={<Badge icon="square.grid.2x2.fill" md="category" color={colors.expense} />}
+          leading={<Badge icon="square.grid.2x2.fill" md="category" color={colors.expenseFill} />}
           title={t.customCategories}
           chevron
           onPress={() => router.push('/settings/custom-categories')}
@@ -310,6 +352,26 @@ const SettingsScreen = () => {
         </Text>
       </View>
 
+      <ChoiceSheet
+        visible={languageVisible}
+        onClose={() => setLanguageVisible(false)}
+        title={t.changeLanguage}
+        options={languageOptions}
+        value={user?.language === 'en' ? 'en' : 'es'}
+        onSelect={(language) => {
+          if (language !== user?.language) setLanguage(language)
+        }}
+      />
+
+      <ChoiceSheet
+        visible={appearanceVisible}
+        onClose={() => setAppearanceVisible(false)}
+        title={t.appearance}
+        options={appearanceOptions}
+        value={preference}
+        onSelect={setPreference}
+      />
+
       <Sheet visible={nameVisible} onClose={() => setNameVisible(false)} title={t.editName} footer={<Button title={t.acceptBtn} onPress={saveName} />}>
         <TextField
           inSheet
@@ -350,7 +412,7 @@ const SettingsScreen = () => {
           value={draftTime}
           mode="time"
           display="spinner"
-          themeVariant="dark"
+          themeVariant={colors.scheme}
           accentColor={colors.tint}
           locale={locale}
           onValueChange={(_, date) => {

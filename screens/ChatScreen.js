@@ -1,13 +1,16 @@
 import { use, useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, FlatList, Keyboard, KeyboardAvoidingView, Text as RNText, TextInput, View } from 'react-native'
+import { Alert, FlatList, Keyboard, KeyboardAvoidingView, Text as RNText, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
-import Animated, { FadeIn, FadeInDown, FadeOut, LinearTransition } from 'react-native-reanimated'
+import Animated, { Easing, FadeIn, FadeInDown, FadeOut, LinearTransition } from 'react-native-reanimated'
 import { Stack } from 'expo-router'
+import { useHeaderHeight } from 'expo-router/react-navigation'
 import * as Clipboard from 'expo-clipboard'
 import Text from '@components/Text'
-import Wordmark, { LogoMark } from '@components/Wordmark'
-import { Glass, HapticPressable, Icon, screenBackground } from '@components/ui'
+import SettingsButton from '@components/SettingsButton'
+import Wordmark from '@components/Wordmark'
+import { Glass, HapticPressable, Icon, LiquidOrb, screenBackground } from '@components/ui'
 import { ExpensiaContext } from '@context/expensiaContext'
+import { useColors } from '@context/themeContext'
 import { useTranslation } from '@hooks/useTranslation'
 import { callAPI } from '../services/apiService'
 import haptics from '@utils/haptics'
@@ -15,7 +18,11 @@ import { brandGradient, colors } from '@theme/colors'
 import { font, gutter, radius, space } from '@theme/tokens'
 
 const MONO = process.env.EXPO_OS === 'ios' ? 'Menlo' : 'monospace'
-const BODY = { fontSize: 15.5, lineHeight: 23, color: colors.label, ...font('400') }
+// Ease-out entrances only: no spring overshoot anywhere in the chat.
+const rise = (delay = 0) => FadeInDown.delay(delay).duration(240).easing(Easing.out(Easing.cubic))
+
+// A function so it reads the live theme at render time
+const body = () => ({ fontSize: 15.5, lineHeight: 23, color: colors.label, ...font('400') })
 
 // ─── Markdown renderer ───────────────────────────────────────────────────────
 // Everything renders inside ONE RNText so the OS treats the whole message as a single
@@ -45,6 +52,7 @@ function renderInline(text) {
 }
 
 function MarkdownMessage({ content }) {
+  const colors = useColors()
   const elements = []
   const lines = content.split('\n')
   let inCodeBlock = false
@@ -84,7 +92,7 @@ function MarkdownMessage({ content }) {
     }
   })
 
-  return <RNText selectable style={BODY}>{elements}</RNText>
+  return <RNText selectable style={body()}>{elements}</RNText>
 }
 
 function stripMarkdown(text) {
@@ -100,6 +108,7 @@ function stripMarkdown(text) {
 // ─── Pieces ──────────────────────────────────────────────────────────────────
 
 function AssistantAvatar() {
+  const colors = useColors()
   return (
     <View style={{ width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', experimental_backgroundImage: brandGradient }}>
       <Icon name="sparkles" md="auto_awesome" size={14} color={colors.onTint} weight="semibold" />
@@ -108,6 +117,7 @@ function AssistantAvatar() {
 }
 
 function CopyButton({ text }) {
+  const colors = useColors()
   const [copied, setCopied] = useState(false)
   return (
     <HapticPressable
@@ -127,9 +137,10 @@ function CopyButton({ text }) {
 }
 
 function MessageBubble({ message }) {
+  const colors = useColors()
   if (message.role === 'user') {
     return (
-      <Animated.View entering={FadeInDown.springify().damping(18)} style={{ alignSelf: 'flex-end', maxWidth: '82%' }}>
+      <Animated.View entering={rise()} style={{ alignSelf: 'flex-end', maxWidth: '82%' }}>
         <View
           style={{
             borderRadius: radius.l,
@@ -140,7 +151,7 @@ function MessageBubble({ message }) {
             experimental_backgroundImage: brandGradient,
           }}
         >
-          <Text selectable style={{ ...BODY, color: colors.onTint }}>{message.content}</Text>
+          <Text selectable style={{ ...body(), color: colors.onTint }}>{message.content}</Text>
         </View>
       </Animated.View>
     )
@@ -177,9 +188,9 @@ function LoadingBubble() {
 
   return (
     <Animated.View entering={FadeIn} exiting={FadeOut} style={{ flexDirection: 'row', gap: space.s, alignItems: 'center', maxWidth: '94%' }}>
-      <AssistantAvatar />
+      {/* The assistant's avatar turns into the liquid orb while it thinks */}
+      <LiquidOrb size={28} glow={false} />
       <Glass radius={radius.l} style={{ flexDirection: 'row', alignItems: 'center', gap: space.s, paddingVertical: 10, paddingHorizontal: 14, flexShrink: 1, borderTopLeftRadius: 6 }}>
-        <ActivityIndicator size="small" color={colors.highlight} />
         <Animated.View key={index} entering={FadeInDown.duration(240)} style={{ flexShrink: 1 }}>
           <Text variant="subhead" color="secondaryLabel" style={{ fontStyle: 'italic' }}>{msgs[index]}</Text>
         </Animated.View>
@@ -189,19 +200,20 @@ function LoadingBubble() {
 }
 
 function EmptyState({ t, onPick }) {
+  const colors = useColors()
   return (
     <View style={{ flex: 1, justifyContent: 'center', gap: space.xl, paddingVertical: space.xl }}>
       <View style={{ alignItems: 'center', gap: space.m }}>
-        <LogoMark size={64} />
+        <LiquidOrb size={72} style={{ marginBottom: space.s }} />
         <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'center', gap: 6 }}>
-          <Text variant="title2">{t.emptyTitle.split('ExpensIA')[0].trim()}</Text>
+          <Text variant="title2">{t.emptyTitle.split(/Expens(IA|AI)/)[0].trim()}</Text>
           <Wordmark ai size={21} role="text" />
         </View>
         <Text variant="subhead" color="secondaryLabel" style={{ textAlign: 'center', paddingHorizontal: space.l }}>{t.emptySubtitle}</Text>
       </View>
       <View style={{ gap: space.s }}>
         {t.suggestions.map((s, i) => (
-          <Animated.View key={s} entering={FadeInDown.delay(80 * i).springify().damping(18)}>
+          <Animated.View key={s} entering={rise(60 * i)}>
             <HapticPressable haptic="selection" pressScale={0.97} onPress={() => onPick(s)}>
               <Glass radius={radius.l} interactive style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, paddingVertical: 14, paddingHorizontal: space.l }}>
                 <Icon name="text.bubble" md="chat_bubble_outline" size={17} color={colors.highlight} />
@@ -219,6 +231,7 @@ function EmptyState({ t, onPick }) {
 // ─── ChatScreen ──────────────────────────────────────────────────────────────
 
 const ChatScreen = () => {
+  const colors = useColors()
   const { user } = use(ExpensiaContext)
   const strings = useTranslation()
   const t = strings.chatScreen
@@ -229,6 +242,7 @@ const ChatScreen = () => {
   const [error, setError] = useState(null)
   const [keyboardVisible, setKeyboardVisible] = useState(false)
 
+  const headerHeight = useHeaderHeight()
   const listRef = useRef(null)
   const inputRef = useRef(null)
 
@@ -252,11 +266,21 @@ const ChatScreen = () => {
     }
   }, [scrollToBottom])
 
+  // The chat lives only in memory, so starting over loses it for good: confirm first.
   const startNewChat = () => {
     haptics.medium()
-    setMessages([])
-    setError(null)
-    setInputText('')
+    Alert.alert(t.newChatConfirmTitle, t.newChatConfirmBody, [
+      { text: t.newChatCancelBtn, style: 'cancel' },
+      {
+        text: t.newChatConfirmBtn,
+        style: 'destructive',
+        onPress: () => {
+          setMessages([])
+          setError(null)
+          setInputText('')
+        },
+      },
+    ])
   }
 
   const sendMessage = async () => {
@@ -296,8 +320,10 @@ const ChatScreen = () => {
   const canSend = !!inputText.trim() && !isLoading
 
   return (
-    <View style={[{ flex: 1 }, screenBackground]}>
-      <Stack.Screen options={{ headerTitle: () => <Wordmark ai size={17} /> }} />
+    <View style={[{ flex: 1 }, screenBackground()]}>
+      {/* The empty state already shows the logo and the wordmark; the header only carries it once a chat starts. */}
+      <Stack.Screen options={{ title: '', headerTitle: messages.length > 0 ? () => <Wordmark ai size={17} /> : '' }} />
+      <SettingsButton />
       {messages.length > 0 ? (
         <Stack.Toolbar placement="right">
           <Stack.Toolbar.Button icon="square.and.pencil" accessibilityLabel={t.newChatBtn} onPress={startNewChat} />
@@ -308,13 +334,18 @@ const ChatScreen = () => {
         <FlatList
           ref={listRef}
           data={messages}
+          extraData={colors.scheme}
           keyExtractor={(item) => item.id}
           renderItem={({ item }) => <MessageBubble message={item} />}
-          contentInsetAdjustmentBehavior="automatic"
+          // The header is transparent and floats over the list. Its height goes in as padding rather
+          // than an automatic inset: scrollToEnd clamps at offset 0, and with an automatic inset the
+          // resting offset is negative, so a short chat used to jump up and hide under the header.
+          contentInsetAdjustmentBehavior="never"
+          scrollIndicatorInsets={{ top: headerHeight }}
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ flexGrow: 1, paddingHorizontal: gutter, paddingTop: space.m, paddingBottom: space.l, gap: space.l }}
+          contentContainerStyle={{ flexGrow: 1, paddingHorizontal: gutter, paddingTop: headerHeight + space.m, paddingBottom: space.l, gap: space.l }}
           ListEmptyComponent={
             <EmptyState
               t={t}
@@ -333,7 +364,7 @@ const ChatScreen = () => {
           {error ? (
             <Animated.View entering={FadeInDown} exiting={FadeOut} layout={LinearTransition} style={{ marginBottom: space.s }}>
               <HapticPressable haptic="none" onPress={() => setError(null)}>
-                <Glass radius={radius.m} tint="rgba(255, 69, 58, 0.35)" style={{ flexDirection: 'row', alignItems: 'center', gap: space.s, paddingVertical: 10, paddingHorizontal: space.m }}>
+                <Glass radius={radius.m} tint={colors.dangerGlass} style={{ flexDirection: 'row', alignItems: 'center', gap: space.s, paddingVertical: 10, paddingHorizontal: space.m }}>
                   <Icon name="exclamationmark.triangle.fill" md="error" size={15} color={colors.danger} />
                   <Text variant="footnote" style={{ flex: 1 }}>{error}</Text>
                   <Icon name="xmark" md="close" size={12} color={colors.secondaryLabel} />
@@ -349,7 +380,7 @@ const ChatScreen = () => {
               onChangeText={setInputText}
               placeholder={t.inputPlaceholder}
               placeholderTextColor={colors.tertiaryLabel}
-              keyboardAppearance="dark"
+              keyboardAppearance={colors.scheme}
               selectionColor={colors.highlight}
               multiline
               maxLength={500}

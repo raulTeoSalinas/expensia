@@ -4,17 +4,18 @@ import Glass from './Glass'
 import HapticPressable from './HapticPressable'
 import Icon from './Icon'
 import MappedIcon from './MappedIcon'
-import { colors, inkOn } from '@theme/colors'
+import { useColors } from '@context/themeContext'
+import { inkOn } from '@theme/colors'
 import { radius, space } from '@theme/tokens'
 
 /** Section title row with an optional trailing action. */
 export function SectionHeader({ title, actionLabel, onAction, style }) {
   return (
     <View style={[{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', paddingHorizontal: space.xs }, style]}>
-      <Text variant="title3">{title}</Text>
+      <Text variant="caption2" color="secondaryLabel" style={{ textTransform: 'uppercase', letterSpacing: 1.6 }}>{title}</Text>
       {actionLabel ? (
         <HapticPressable onPress={onAction} haptic="selection" hitSlop={10}>
-          <Text variant="subhead" color="tint" weight="bold">{actionLabel}</Text>
+          <Text variant="caption2" color="tint" style={{ textTransform: 'uppercase', letterSpacing: 1.6 }}>{actionLabel}</Text>
         </HapticPressable>
       ) : null}
     </View>
@@ -31,25 +32,30 @@ export function Card({ children, style, padding = space.l, radius: r = radius.xl
 }
 
 export function Separator({ inset = 0 }) {
+  const colors = useColors()
   return <View style={{ height: 0.5, backgroundColor: colors.separator, marginLeft: inset }} />
+}
+
+/**
+ * Solid tile in an account's or category's own color, glyph inked dark or white for contrast.
+ * `icon` is a mapped (MaterialCommunity-style) name; pass `children` for anything else.
+ */
+export function ColorTile({ color: colorProp, size = 40, icon, iconSize, ink, children }) {
+  const colors = useColors()
+  const color = colorProp ?? colors.tintFill
+  return (
+    <View style={{ width: size, height: size, borderRadius: size * 0.3, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center', backgroundColor: color }}>
+      {children ?? <MappedIcon name={icon} size={iconSize ?? Math.round(size * 0.48)} color={ink ?? inkOn(color)} />}
+    </View>
+  )
 }
 
 /**
  * Tinted rounded square holding an SF Symbol (category / account badges).
  */
-/**
- * Solid tile in an account's or category's own color, glyph inked dark or white for contrast.
- * `icon` is a mapped (MaterialCommunity-style) name; pass `children` for anything else.
- */
-export function ColorTile({ color = colors.tint, size = 40, icon, iconSize, children }) {
-  return (
-    <View style={{ width: size, height: size, borderRadius: size * 0.3, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center', backgroundColor: color }}>
-      {children ?? <MappedIcon name={icon} size={iconSize ?? Math.round(size * 0.48)} color={inkOn(color)} />}
-    </View>
-  )
-}
-
-export function IconBadge({ icon, md, color = colors.tint, size = 36, children }) {
+export function IconBadge({ icon, md, color: colorProp, size = 36, children }) {
+  const colors = useColors()
+  const color = colorProp ?? colors.tint
   return (
     <View
       style={{
@@ -71,6 +77,7 @@ export function IconBadge({ icon, md, color = colors.tint, size = 36, children }
  * Standard list row: leading badge, title/subtitle, trailing value and chevron.
  */
 export function ListRow({ leading, title, subtitle, trailing, chevron = false, onPress, haptic = 'light', style }) {
+  const colors = useColors()
   const body = (
     <View style={[{ flexDirection: 'row', alignItems: 'center', gap: space.m, paddingVertical: space.m, minHeight: 52 }, style]}>
       {leading}

@@ -1,5 +1,6 @@
 import { View } from 'react-native'
-import { colors, flagColors as f } from '@theme/colors'
+import { useColors } from '@context/themeContext'
+import { flagColors as f } from '@theme/colors'
 
 function Mexico({ height }) {
   const emblem = height * 0.34
@@ -30,6 +31,7 @@ function UnitedStates({ width, height }) {
  * @param {{ code: 'mx'|'us', width?: number }} props
  */
 export default function Flag({ code, width = 30 }) {
+  const colors = useColors()
   const height = Math.round((width * 2) / 3)
   return (
     <View

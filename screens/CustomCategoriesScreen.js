@@ -4,15 +4,17 @@ import { Stack } from 'expo-router'
 import Text from '@components/Text'
 import ModalDelete from '@components/ModalDelete'
 import CreateCategorySheet from '@components/CreateCategorySheet'
-import { Button, Card, ColorTile, FieldLabel, HapticPressable, Icon, Screen, Separator } from '@components/ui'
+import { Button, ColorTile, HapticPressable, Icon, Panel, Screen, Separator } from '@components/ui'
 import { ExpensiaContext } from '@context/expensiaContext'
+import { useColors } from '@context/themeContext'
 import { useTranslation } from '@hooks/useTranslation'
 import { useCustomCategories } from '@hooks/queries'
 import haptics from '@utils/haptics'
-import { categoryColor, colors } from '@theme/colors'
+import { categoryColor, categoryInk } from '@theme/colors'
 import { space } from '@theme/tokens'
 
 const CustomCategoriesScreen = () => {
+  const colors = useColors()
   const { deleteCustomCategory } = use(ExpensiaContext)
   const strings = useTranslation()
   const t = strings.customCategoriesScreen
@@ -29,9 +31,8 @@ const CustomCategoriesScreen = () => {
 
   const group = (title, list) =>
     list.length ? (
-      <View style={{ gap: space.s }}>
-        <FieldLabel>{title}</FieldLabel>
-        <Card padding={0} style={{ paddingHorizontal: space.l }}>
+      <Panel label={title} gap={space.xs} padding={0} style={{ paddingHorizontal: space.xl, paddingTop: space.l }}>
+        <View>
           {list.map((cat, i) => (
             <View key={cat.id}>
               {i > 0 ? <Separator inset={48} /> : null}
@@ -44,7 +45,7 @@ const CustomCategoriesScreen = () => {
                   }}
                   style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.m }}
                 >
-                  <ColorTile color={categoryColor({ ...cat, isCustom: true })} size={36} icon={cat.icon} iconSize={17} />
+                  <ColorTile color={categoryColor({ ...cat, isCustom: true })} size={36} icon={cat.icon} iconSize={17} ink={categoryInk(cat)} />
                   <Text variant="body" weight="medium" numberOfLines={1} style={{ flex: 1 }}>{cat.name}</Text>
                 </HapticPressable>
                 <HapticPressable haptic="none" hitSlop={10} onPress={() => setDeleting(cat)} accessibilityLabel={t.deleteCatTitle}>
@@ -53,8 +54,8 @@ const CustomCategoriesScreen = () => {
               </View>
             </View>
           ))}
-        </Card>
-      </View>
+        </View>
+      </Panel>
     ) : null
 
   return (
@@ -64,7 +65,7 @@ const CustomCategoriesScreen = () => {
         <Stack.Toolbar.Button
           icon="plus"
           variant="prominent"
-          tintColor={colors.tint}
+          tintColor={colors.tintFill}
           onPress={() => {
             haptics.medium()
             openAdd()

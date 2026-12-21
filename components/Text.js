@@ -1,5 +1,6 @@
 import { Text as RNText, StyleSheet } from 'react-native'
 import { colors } from '@theme/colors'
+import { useColors } from '@context/themeContext'
 import { font, type } from '@theme/tokens'
 
 // Legacy size keys still used across the app
@@ -11,29 +12,29 @@ const FONT_SIZES = {
   xl: 28,
 }
 
-// Legacy color keys, re-mapped for the dark theme
-const TEXT_COLORS = {
-  black: colors.label,
-  white: colors.label,
-  primary: colors.label,
-  light: colors.secondaryLabel,
-  secondary: colors.income,
-  accent: colors.expense,
-  error: colors.danger,
-  placeholder: colors.tertiaryLabel,
-  // New semantic keys
-  label: colors.label,
-  secondaryLabel: colors.secondaryLabel,
-  tertiaryLabel: colors.tertiaryLabel,
-  quaternaryLabel: colors.quaternaryLabel,
-  income: colors.income,
-  expense: colors.expense,
-  tint: colors.tint,
-  onTint: colors.onTint,
-  onTintSecondary: colors.onTintSecondary,
-  danger: colors.danger,
-  positive: colors.positive,
+// Color keys → palette entries, looked up at render time so they follow the current theme
+const COLOR_KEYS = {
+  black: 'label',
+  white: 'label',
+  primary: 'label',
+  light: 'secondaryLabel',
+  secondary: 'income',
+  accent: 'expense',
+  error: 'danger',
+  placeholder: 'tertiaryLabel',
+  label: 'label',
+  secondaryLabel: 'secondaryLabel',
+  tertiaryLabel: 'tertiaryLabel',
+  quaternaryLabel: 'quaternaryLabel',
+  income: 'income',
+  expense: 'expense',
+  tint: 'tint',
+  onTint: 'onTint',
+  onTintSecondary: 'onTintSecondary',
+  danger: 'danger',
+  positive: 'positive',
 }
+const textColor = (key) => (key in COLOR_KEYS ? colors[COLOR_KEYS[key]] : undefined)
 
 const FONT_WEIGHT = {
   normal: '400',
@@ -45,7 +46,7 @@ const FONT_WEIGHT = {
 /** @param {{ size?: string, color?: string, weight?: string }} p */
 export const resolveTextTypography = ({ size = 'm', color = 'label', weight = 'normal' } = {}) => ({
   fontSize: FONT_SIZES[size] ?? FONT_SIZES.m,
-  color: TEXT_COLORS[color] ?? colors.label,
+  color: textColor(color) ?? colors.label,
   fontWeight: FONT_WEIGHT[weight] ?? FONT_WEIGHT.normal,
 })
 
@@ -55,8 +56,9 @@ export const resolveTextTypography = ({ size = 'm', color = 'label', weight = 'n
  * @param {{ variant?: keyof typeof type, size?: 'xs'|'s'|'m'|'l'|'xl', color?: string, weight?: 'normal'|'medium'|'bold'|'heavy' }} props
  */
 const Text = ({ variant, size = 'm', color = 'label', weight, children, style, ...rest }) => {
+  useColors()
   const base = variant
-    ? { ...type[variant], color: TEXT_COLORS[color] ?? color }
+    ? { ...type[variant], color: textColor(color) ?? color }
     : resolveTextTypography({ size, color, weight })
   if (variant && weight) base.fontWeight = FONT_WEIGHT[weight]
 

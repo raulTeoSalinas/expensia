@@ -2,7 +2,7 @@ import { use } from 'react'
 import Text from '@components/Text'
 import formatNumberWithCommas from '@utils/formatNumberWithCommas'
 import { ExpensiaContext } from '@context/expensiaContext'
-import { colors } from '@theme/colors'
+import { useColors } from '@context/themeContext'
 
 export const MASK = '••••••'
 
@@ -17,7 +17,10 @@ export function formatMoney(amount, { signed = false } = {}) {
  * Large amount whose cents sit smaller and dimmer, so the whole-number part carries the read.
  * @param {{ amount: number, size?: number, color?: string, centsColor?: string }} props
  */
-export function MoneyHero({ amount, size = 40, color = colors.label, centsColor = colors.tertiaryLabel, style }) {
+export function MoneyHero({ amount, size = 40, color: colorProp, centsColor: centsColorProp, style }) {
+  const colors = useColors()
+  const color = colorProp ?? colors.label
+  const centsColor = centsColorProp ?? colors.tertiaryLabel
   const { user } = use(ExpensiaContext)
   const text = user?.isPrivacyEnabled ? MASK : formatMoney(amount)
   const dot = text.lastIndexOf('.')
@@ -40,6 +43,7 @@ export function MoneyHero({ amount, size = 40, color = colors.label, centsColor 
  * @param {{ amount: number, variant?: 'display'|'amountL'|'amount'|'amountS', tone?: 'auto'|'income'|'expense'|'label'|'secondary', signed?: boolean, color?: string }} props
  */
 export default function Money({ amount, variant = 'amount', tone = 'label', signed = false, color, style, ...rest }) {
+  const colors = useColors()
   const { user } = use(ExpensiaContext)
   const hidden = !!user?.isPrivacyEnabled
   const n = Number(amount) || 0

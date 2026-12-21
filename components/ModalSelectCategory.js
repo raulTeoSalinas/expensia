@@ -3,12 +3,13 @@ import { View } from 'react-native'
 import { BottomSheetTextInput } from '@gorhom/bottom-sheet'
 import Text from '@components/Text'
 import { FieldLabel, HapticPressable, Icon, MappedIcon, Sheet } from '@components/ui'
+import { useColors } from '@context/themeContext'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import { useCustomCategories } from '@hooks/queries'
 import Category from '@utils/category'
 import { sortCategoriesByDisplayName } from '@utils/sortCategoriesByDisplayName'
 import haptics from '@utils/haptics'
-import { categoryColor, colors, inkOn } from '@theme/colors'
+import { categoryColor, categoryInk } from '@theme/colors'
 import { font, radius, space } from '@theme/tokens'
 import CreateCategorySheet from './CreateCategorySheet'
 
@@ -17,6 +18,7 @@ const matches = (c, q) => !q || (c.nameES ?? '').toLowerCase().includes(q) || (c
 // Same treatment as the Resumen breakdown: a tile filled with the category's color and the glyph
 // inked dark or white for contrast. Selection is the app's lime ring, never the category hue.
 function CategoryTile({ category, label, selected, onPress, dashed = false, icon }) {
+  const colors = useColors()
   const fill = dashed ? colors.tintWash : categoryColor(category)
   return (
     <View style={{ width: '33.333%', padding: 4 }}>
@@ -41,7 +43,7 @@ function CategoryTile({ category, label, selected, onPress, dashed = false, icon
         }}
       >
         <View style={{ width: 40, height: 40, borderRadius: 12, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center', backgroundColor: fill }}>
-          {icon ?? <MappedIcon name={category.icon} size={19} color={inkOn(fill)} />}
+          {icon ?? <MappedIcon name={category.icon} size={19} color={categoryInk(category)} />}
         </View>
         <Text variant="caption" weight={selected ? 'bold' : 'medium'} numberOfLines={2} style={{ textAlign: 'center' }}>{label}</Text>
       </HapticPressable>
@@ -51,6 +53,7 @@ function CategoryTile({ category, label, selected, onPress, dashed = false, icon
 
 /** Category picker sheet (grid). Props unchanged from the previous implementation. */
 const ModalSelectCategory = ({ modalVisible, setModalVisible, selectedValue, handleSelectedModal, type }) => {
+  const colors = useColors()
   const strings = useTranslation()
   const lang = useLanguage()
   const t = strings.createCategorySheet

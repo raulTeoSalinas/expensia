@@ -1,16 +1,17 @@
 import { useMemo, useState } from 'react'
 import { ActivityIndicator, SectionList, View } from 'react-native'
-import { router, Stack } from 'expo-router'
+import { Stack } from 'expo-router'
 import SegmentedControl from '@expo/ui/community/segmented-control'
 import Text from '@components/Text'
+import SettingsButton from '@components/SettingsButton'
 import TransactionCard from '@components/TransactionCard'
 import FilterSheet, { DEFAULT_FILTERS, countActiveFilters } from '@components/FilterSheet'
-import { Icon, Money, Screen } from '@components/ui'
+import { Icon, Money, screenBackground } from '@components/ui'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import { useAccounts, useCustomCategories, useFilteredTransactions, useTransactionSearch, useTransactions } from '@hooks/queries'
 import { formatDayHeader, groupByDay } from '@utils/dates'
 import haptics from '@utils/haptics'
-import { colors } from '@theme/colors'
+import { useColors } from '@context/themeContext'
 import { gutter, space } from '@theme/tokens'
 
 const TYPES = ['all', 'i', 'e']
@@ -23,6 +24,7 @@ function positionOf(index, length) {
 }
 
 const TransactionsScreen = () => {
+  const colors = useColors()
   const strings = useTranslation()
   const lang = useLanguage()
 
@@ -48,9 +50,12 @@ const TransactionsScreen = () => {
     return groupByDay(transactions)
   }, [transactions, filters.sortBy])
 
+  // The list is the screen's root view so the native large title and search bar collapse with it
+  // (wrapped in another View, the header never finds the scroll view and stays expanded on top).
   return (
-    <Screen scroll={false}>
+    <>
       <Stack.Screen.Title large>{strings.transactionsScreen.title}</Stack.Screen.Title>
+      <SettingsButton />
       <Stack.SearchBar
         placeholder={strings.transactionsScreen.searchPlaceHolder}
         onChangeText={(e) => setSearch(e.nativeEvent.text)}
@@ -70,20 +75,12 @@ const TransactionsScreen = () => {
             setFilterVisible(true)
           }}
         />
-        <Stack.Toolbar.Button
-          icon="plus"
-          variant="prominent"
-          tintColor={colors.tint}
-          accessibilityLabel={strings.mainScreen.addTransaction}
-          onPress={() => {
-            haptics.medium()
-            router.push('/new-transaction')
-          }}
-        />
       </Stack.Toolbar>
 
       <SectionList
+        style={[{ flex: 1 }, screenBackground()]}
         sections={sections}
+        extraData={colors.scheme}
         keyExtractor={(item) => String(item.id)}
         contentInsetAdjustmentBehavior="automatic"
         keyboardDismissMode="on-drag"
@@ -106,8 +103,8 @@ const TransactionsScreen = () => {
           const net = section.data.reduce((s, t) => s + (t.type === 'i' ? Math.abs(t.amount) : -Math.abs(t.amount)), 0)
           return (
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', paddingTop: space.xl, paddingBottom: space.s, paddingHorizontal: space.xs }}>
-              <Text variant="footnote" weight="bold" color="secondaryLabel">{formatDayHeader(section.date, lang)}</Text>
-              <Money amount={net} variant="amountS" tone="secondary" signed style={{ fontSize: 13 }} />
+              <Text variant="caption2" color="secondaryLabel" style={{ textTransform: 'uppercase', letterSpacing: 1.6 }}>{formatDayHeader(section.date, lang)}</Text>
+              <Money amount={net} variant="amountS" tone={net < 0 ? 'expense' : 'income'} signed style={{ fontSize: 13 }} />
             </View>
           )
         }}
@@ -154,7 +151,7 @@ const TransactionsScreen = () => {
         strings={strings.filterSheet}
         language={lang}
       />
-    </Screen>
+    </>
   )
 }
 
