@@ -1,10 +1,12 @@
-import { use, useEffect, useState } from 'react'
+import { use, useEffect, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { router, Stack } from 'expo-router'
+import { useHeaderHeight } from 'expo-router/react-navigation'
 import Text from '@components/Text'
 import SettingsButton from '@components/SettingsButton'
+import { LogoMark } from '@components/Wordmark'
 import SyncStatusIcon from '@components/SyncStatusIcon'
 import { Figure, HapticPressable, Icon, Kicker, MappedIcon, Money, MoneyHero, Panel, Screen } from '@components/ui'
 import MonthCalendar from '@components/summary/MonthCalendar'
@@ -236,6 +238,8 @@ function MonthTotals({ summary, previous, prevName, strings }) {
 }
 
 const MainScreen = () => {
+  const scrollRef = useRef(null)
+  const headerHeight = useHeaderHeight()
   const { user, togglePrivacy } = use(ExpensiaContext)
   const strings = useTranslation()
   const lang = useLanguage()
@@ -268,8 +272,30 @@ const MainScreen = () => {
   const firstName = (user?.name ?? '').split(' ')[0]
 
   return (
-    <Screen contentStyle={{ gap: space.l }}>
-      <Stack.Screen.Title large>{`${strings.mainScreen.headerDarkTxt.trim()} ${firstName}`}</Stack.Screen.Title>
+    // The top of this screen sits at offset -headerHeight (iOS insets the content under the bar),
+    // and React Native's scrollTo stops at 0 unless scrollToOverflowEnabled is set.
+    <Screen ref={scrollRef} scrollToOverflowEnabled contentStyle={{ gap: space.l }}>
+      {/* The Expensia mark sits in the middle of the bar, between Settings and the privacy eye,
+          and like a tap on an iOS bar it scrolls back to the top. iOS hides the bar's center
+          while a native large title shows, so the greeting is drawn in the content instead. */}
+      <Stack.Screen
+        options={{
+          headerLargeTitleEnabled: false,
+          title: '',
+          headerTitle: () => (
+            <HapticPressable
+              haptic="light"
+              pressScale={0.9}
+              hitSlop={10}
+              onPress={() => scrollRef.current?.scrollTo({ y: -headerHeight, animated: true })}
+              accessibilityRole="button"
+              accessibilityLabel={strings.mainScreen.scrollToTop}
+            >
+              <LogoMark size={28} />
+            </HapticPressable>
+          ),
+        }}
+      />
       <SettingsButton />
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button
@@ -281,6 +307,10 @@ const MainScreen = () => {
           }}
         />
       </Stack.Toolbar>
+
+      <Text variant="largeTitle" accessibilityRole="header" style={{ fontSize: 34, letterSpacing: -0.4 }}>
+        {`${strings.mainScreen.headerDarkTxt.trim()} ${firstName}`}
+      </Text>
 
       {accounts.length > 0 ? <HeroSection accounts={accounts} strings={strings} /> : null}
 
