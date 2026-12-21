@@ -1,0 +1,157 @@
+import { useEffect, useRef, useState } from 'react'
+import { View } from 'react-native'
+import * as AppleAuthentication from 'expo-apple-authentication'
+import { router, Stack, useLocalSearchParams } from 'expo-router'
+import { Button, Screen } from '@components/ui'
+import { useAuth } from '@context/authContext'
+import { useColors } from '@context/themeContext'
+import { authErrorMessage, login, signInWithApple } from '../../services/apiService'
+import haptics from '@utils/haptics'
+import { space } from '@theme/tokens'
+import { OnboardingHeading } from '../CreateAccountsScreen'
+import { AuthField, FieldStack, FormLink, OrDivider, useAuthLanguage, useAuthStrings, useCloseAuth } from './flow'
+
+const SignInScreen = () => {
+  const colors = useColors()
+  const strings = useAuthStrings()
+  const t = strings.authScreen
+  const language = useAuthLanguage()
+  const { startSession } = useAuth()
+  const close = useCloseAuth()
+  const params = useLocalSearchParams()
+  const passwordRef = useRef(null)
+
+  const [appleAvailable, setAppleAvailable] = useState(false)
+  const [email, setEmail] = useState(typeof params.email === 'string' ? params.email : '')
+  const [password, setPassword] = useState('')
+  const [busy, setBusy] = useState(null) // 'apple' | 'email' while a request is out
+  const [error, setError] = useState(null)
+
+  useEffect(() => {
+    AppleAuthentication.isAvailableAsync().then(setAppleAvailable).catch(() => {})
+  }, [])
+
+  // An account that never confirmed its email gets a session too: it goes on to the code step.
+  const finish = async (session) => {
+    await startSession(session, { language })
+    haptics.success()
+    if (session.user?.emailVerified === false) router.replace('/auth/verify')
+    else close()
+  }
+
+  const signInApple = async () => {
+    if (busy) return
+    setError(null)
+    setBusy('apple')
+    try {
+      const credential = await AppleAuthentication.signInAsync({
+        requestedScopes: [AppleAuthentication.AppleAuthenticationScope.FULL_NAME, AppleAuthentication.AppleAuthenticationScope.EMAIL],
+      })
+      // Apple shares the name only the first time someone signs in to the app
+      const name = [credential.fullName?.givenName, credential.fullName?.familyName].filter(Boolean).join(' ') || undefined
+      await finish(
+        await signInWithApple({
+          identityToken: credential.identityToken,
+          authorizationCode: credential.authorizationCode ?? undefined,
+          name,
+          locale: language,
+        }),
+      )
+    } catch (e) {
+      if (e?.code === 'ERR_REQUEST_CANCELED') return
+      haptics.error()
+      setError(e?.errorType ? authErrorMessage(e, t) : t.errorProvider)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const signInEmail = async () => {
+    if (busy || !email.trim() || !password) return
+    setError(null)
+    setBusy('email')
+    try {
+      await finish(await login(email.trim(), password))
+    } catch (e) {
+      haptics.error()
+      setError(authErrorMessage(e, t))
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <Screen
+      contentStyle={{ gap: space.xl }}
+      footer={
+        <>
+          <Button title={t.signInBtn} loading={busy === 'email'} disabled={!email.trim() || !password || !!busy} onPress={signInEmail} />
+          <FormLink lead={t.noAccount} strong={t.createAccount} onPress={() => router.push({ pathname: '/auth/register', params: { email: email.trim() } })} />
+        </>
+      }
+    >
+      <Stack.Toolbar placement="right">
+        <Stack.Toolbar.Button icon="xmark" accessibilityLabel={strings.settingsScreen.cancelBtn} onPress={close} />
+      </Stack.Toolbar>
+
+      <OnboardingHeading step={t.signInStep} title={t.signInTitle} accent={t.signInAccent} subtitle={t.intro} />
+
+      {appleAvailable ? (
+        <View style={{ gap: space.xl }}>
+          <AppleAuthentication.AppleAuthenticationButton
+            buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
+            buttonStyle={
+              colors.scheme === 'dark'
+                ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE
+                : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK
+            }
+            cornerRadius={26}
+            style={{ height: 52, opacity: busy === 'apple' ? 0.6 : 1 }}
+            onPress={signInApple}
+          />
+          <OrDivider label={t.or} />
+        </View>
+      ) : null}
+
+      <View style={{ gap: space.s }}>
+        <FieldStack>
+          <AuthField
+            index={1}
+            label={t.email}
+            value={email}
+            onChangeText={setEmail}
+            placeholder={t.emailPlaceholder}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="email-address"
+            textContentType="username"
+            autoComplete="email"
+            returnKeyType="next"
+            submitBehavior="submit"
+            onSubmitEditing={() => passwordRef.current?.focus()}
+          />
+          <AuthField
+            ref={passwordRef}
+            index={2}
+            label={t.password}
+            error={error}
+            value={password}
+            onChangeText={(v) => {
+              setPassword(v)
+              setError(null)
+            }}
+            placeholder="••••••"
+            secureTextEntry
+            textContentType="password"
+            autoComplete="password"
+            returnKeyType="go"
+            onSubmitEditing={signInEmail}
+          />
+        </FieldStack>
+        <FormLink lead={t.forgot} align="right" onPress={() => router.push({ pathname: '/auth/forgot', params: { email: email.trim() } })} />
+      </View>
+    </Screen>
+  )
+}
+
+export default SignInScreen

@@ -1,4 +1,4 @@
-import { use, useEffect, useRef, useState } from 'react'
+import { use, useEffect, useState } from 'react'
 import { Alert, Linking, View } from 'react-native'
 import DateTimePicker from '@expo/ui/community/datetime-picker'
 import { router, Stack } from 'expo-router'
@@ -12,16 +12,12 @@ import { ExpensiaContext } from '@context/expensiaContext'
 import { useAuth } from '@context/authContext'
 import { useColors, useTheme } from '@context/themeContext'
 import { useTranslation } from '@hooks/useTranslation'
-import { loginErrorMessage } from '../services/apiService'
 import { countUnsynced, syncAll } from '../services/syncService'
 import haptics from '@utils/haptics'
 import { DEFAULT_REMINDER, disableDailyReminder, enableDailyReminder, getReminderTime } from '@utils/reminders'
 import { es, en } from '@utils/languages'
 import { brandGradient, inkOn } from '@theme/colors'
 import { space } from '@theme/tokens'
-
-const TAPS_REQUIRED = 20
-const TAP_RESET_MS = 3000
 
 function Badge({ icon, md, color }) {
   return (
@@ -82,7 +78,8 @@ const SettingsScreen = () => {
   const colors = useColors()
   const { preference, setPreference } = useTheme()
   const { user, editUserLanguage, updateUserName, togglePrivacy, clearTransactions, deleteUser } = use(ExpensiaContext)
-  const { isLoggedIn, backendUser, login, logout } = useAuth()
+  const { isLoggedIn, backendUser, logout } = useAuth()
+  const needsVerification = isLoggedIn && backendUser?.emailVerified === false
   const strings = useTranslation()
   const t = strings.settingsScreen
 
@@ -95,12 +92,6 @@ const SettingsScreen = () => {
   const [deleteAllVisible, setDeleteAllVisible] = useState(false)
   const [logoutVisible, setLogoutVisible] = useState(false)
   const [unsyncedCount, setUnsyncedCount] = useState(0)
-
-  const [loginVisible, setLoginVisible] = useState(false)
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [loginLoading, setLoginLoading] = useState(false)
-  const [loginError, setLoginError] = useState(null)
 
   // Daily reminder: null when off
   const [reminderTime, setReminderTime] = useState(null)
@@ -155,24 +146,6 @@ const SettingsScreen = () => {
     if (reminderTime) enableDailyReminder(reminderTime, reminderContent(language)).catch(() => {})
   }
 
-  const tapCount = useRef(0)
-  const tapTimer = useRef(null)
-
-  // Hidden login: tap the profile card 20 times (3s max between taps)
-  const handleProfileTap = () => {
-    clearTimeout(tapTimer.current)
-    tapCount.current += 1
-    if (tapCount.current >= TAPS_REQUIRED) {
-      tapCount.current = 0
-      haptics.success()
-      setLoginVisible(true)
-      return
-    }
-    tapTimer.current = setTimeout(() => {
-      tapCount.current = 0
-    }, TAP_RESET_MS)
-  }
-
   const appearanceLabel = { system: t.appearanceSystem, light: t.appearanceLight, dark: t.appearanceDark }
   const appearanceOptions = [
     { value: 'system', label: t.appearanceSystem, leading: <Badge icon="circle.lefthalf.filled" md="contrast" color={colors.highlight} /> },
@@ -208,22 +181,8 @@ const SettingsScreen = () => {
       .catch(() => {})
   }
 
-  const handleLogin = async () => {
-    if (!email || !password) return
-    setLoginLoading(true)
-    setLoginError(null)
-    try {
-      await login(email, password)
-      setLoginVisible(false)
-      setEmail('')
-      setPassword('')
-    } catch (e) {
-      haptics.error()
-      setLoginError(loginErrorMessage(e))
-    } finally {
-      setLoginLoading(false)
-    }
-  }
+  // Signed out: the profile card opens sign-in. Signed in but unverified: the code step.
+  const openAuth = () => router.push(needsVerification ? '/auth/verify' : '/auth')
 
   const initial = (user?.name ?? '?').trim().charAt(0).toUpperCase()
 
@@ -235,7 +194,13 @@ const SettingsScreen = () => {
         <Stack.Toolbar.Button icon="xmark" accessibilityLabel={t.cancelBtn} onPress={() => router.back()} />
       </Stack.Toolbar>
 
-      <HapticPressable haptic="none" pressScale={0.98} onPress={handleProfileTap}>
+      <HapticPressable
+        haptic="light"
+        pressScale={0.98}
+        disabled={isLoggedIn && !needsVerification}
+        onPress={openAuth}
+        accessibilityRole={isLoggedIn && !needsVerification ? undefined : 'button'}
+      >
         <Card style={{ flexDirection: 'row', alignItems: 'center', gap: space.l }}>
           <View style={{ width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center', experimental_backgroundImage: brandGradient }}>
             <Text variant="title2" color="onTint">
@@ -248,10 +213,10 @@ const SettingsScreen = () => {
             </Text>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               <Icon
-                name={isLoggedIn ? 'checkmark.icloud.fill' : 'iphone'}
-                md={isLoggedIn ? 'cloud_done' : 'smartphone'}
+                name={needsVerification ? 'exclamationmark.icloud.fill' : isLoggedIn ? 'checkmark.icloud.fill' : 'iphone'}
+                md={needsVerification ? 'sync_problem' : isLoggedIn ? 'cloud_done' : 'smartphone'}
                 size={13}
-                color={isLoggedIn ? colors.positive : colors.secondaryLabel}
+                color={needsVerification ? colors.warning : isLoggedIn ? colors.positive : colors.secondaryLabel}
               />
               <Text variant="footnote" color="secondaryLabel" numberOfLines={1} style={{ flex: 1 }}>
                 {isLoggedIn ? backendUser?.email : t.localOnly}
@@ -348,17 +313,38 @@ const SettingsScreen = () => {
         />
       </Group>
 
-      {isLoggedIn ? (
-        <Group title={t.sectionAccount}>
+      <Group title={t.sectionAccount}>
+        {!isLoggedIn ? (
+          <ListRow
+            leading={<Badge icon="person.crop.circle.badge.plus" md="person_add" color={colors.tintFill} />}
+            title={strings.authScreen.signInRowTitle}
+            subtitle={strings.authScreen.signInRowSub}
+            chevron
+            onPress={openAuth}
+          />
+        ) : null}
+        {needsVerification ? (
+          <>
+            <ListRow
+              leading={<Badge icon="envelope.badge.fill" md="mark_email_unread" color={colors.warning} />}
+              title={strings.authScreen.verifyRowTitle}
+              subtitle={backendUser?.email}
+              chevron
+              onPress={openAuth}
+            />
+            <Separator inset={44} />
+          </>
+        ) : null}
+        {isLoggedIn ? (
           <ListRow
             leading={<Badge icon="rectangle.portrait.and.arrow.right" md="logout" color={colors.danger} />}
             title={t.logout}
-            subtitle={backendUser?.email}
+            subtitle={needsVerification ? undefined : backendUser?.email}
             haptic="none"
             onPress={openLogout}
           />
-        </Group>
-      ) : null}
+        ) : null}
+      </Group>
 
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'center', gap: 6 }}>
         <Wordmark size={15} color={colors.tertiaryLabel} role="text" />
@@ -453,43 +439,6 @@ const SettingsScreen = () => {
         ) : null}
       </Sheet>
 
-      <Sheet
-        visible={loginVisible}
-        onClose={() => {
-          setLoginVisible(false)
-          setLoginError(null)
-        }}
-        title={t.loginTitle}
-        footer={<Button title={t.loginBtn} loading={loginLoading} disabled={!email || !password} onPress={handleLogin} />}
-      >
-        <TextField
-          inSheet
-          value={email}
-          onChangeText={setEmail}
-          placeholder={t.email}
-          autoCapitalize="none"
-          keyboardType="email-address"
-          textContentType="username"
-          autoComplete="email"
-          leading={<Icon name="envelope" md="mail" size={16} color={colors.tertiaryLabel} />}
-        />
-        <TextField
-          inSheet
-          value={password}
-          onChangeText={setPassword}
-          placeholder={t.password}
-          secureTextEntry
-          textContentType="password"
-          autoComplete="password"
-          onSubmitEditing={handleLogin}
-          leading={<Icon name="lock" md="lock" size={16} color={colors.tertiaryLabel} />}
-        />
-        {loginError ? (
-          <Text variant="footnote" color="danger">
-            {loginError}
-          </Text>
-        ) : null}
-      </Sheet>
 
       <ModalDelete
         modalVisible={deleteTxVisible}

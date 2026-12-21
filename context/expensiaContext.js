@@ -8,6 +8,7 @@ import { useAuth } from './authContext'
 import { QK } from '../hooks/queries'
 import Toast from 'react-native-toast-message'
 import { es, en } from '../utils/languages'
+import { getAuthLanguage } from '@utils/authLanguage'
 
 export const ExpensiaContext = createContext(null)
 
@@ -105,7 +106,7 @@ const ExpensiaContextProvider = ({ children }) => {
       const language =
         backendUser.language === 'en' || backendUser.language === 'es'
           ? backendUser.language
-          : 'es'
+          : getAuthLanguage() ?? 'es'
 
       try {
         await runSQL(

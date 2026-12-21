@@ -104,33 +104,68 @@ export async function callAPI(endpoint, options = {}) {
   }
 }
 
-// Throws an Error whose `errorType` is CLIENT (wrong email/password),
-// SERVER (5xx) or NETWORK, so screens can tell bad credentials from outages.
-export async function login(email, password) {
+// ─── Auth ────────────────────────────────────────────────────────────────────
+// Each call resolves with the API's answer (usually a session: { user, accessToken, refreshToken })
+// or throws an Error carrying `errorType` (CLIENT / SERVER / NETWORK / SESSION_EXPIRED), the HTTP
+// `status` and the server's message, so screens can tell bad input from outages (authErrorMessage).
+
+function authError(errorType, status = null, message = null) {
+  const err = new Error(message ?? errorType)
+  err.errorType = errorType
+  err.status = status
+  return err
+}
+
+async function authPost(path, body, { withSession = false } = {}) {
+  // Verifying an email or asking for a new code needs the (unverified) session's token
+  if (withSession) {
+    const { data, errorType, status, errorMessage } = await callAPI(path, { method: 'POST', body: JSON.stringify(body) })
+    if (errorType) throw authError(errorType, status, errorMessage)
+    return data
+  }
   let res
   try {
-    res = await fetch(`${BASE_URL}/api/auth/login`, {
+    res = await fetch(`${BASE_URL}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify(body),
     })
   } catch {
-    const err = new Error('Network error')
-    err.errorType = ErrorType.NETWORK
-    throw err
+    throw authError(ErrorType.NETWORK)
   }
-
   if (!res.ok) {
-    const body = await res.json().catch(() => ({}))
-    const err = new Error(body.error ?? 'Invalid credentials')
-    err.errorType = res.status >= 500 ? ErrorType.SERVER : ErrorType.CLIENT
-    throw err
+    const data = await res.json().catch(() => ({}))
+    throw authError(res.status >= 500 ? ErrorType.SERVER : ErrorType.CLIENT, res.status, data.error ?? null)
   }
-
   return res.json()
 }
 
-export function loginErrorMessage(error) {
-  if (error?.errorType === ErrorType.CLIENT) return 'Correo o contraseña incorrectos'
-  return 'No se pudo conectar con el servidor. Intenta de nuevo en unos minutos.'
+export const login = (email, password) => authPost('/api/auth/login', { email, password })
+export const register = ({ name, email, password, locale }) => authPost('/api/auth/register', { name, email, password, locale })
+export const signInWithApple = ({ identityToken, authorizationCode, name, locale }) =>
+  authPost('/api/auth/apple', { identityToken, authorizationCode, name, locale })
+export const verifyEmail = (code) => authPost('/api/auth/verify-email', { code }, { withSession: true })
+export const resendVerification = (locale) => authPost('/api/auth/resend-verification', { locale }, { withSession: true })
+export const forgotPassword = (email, locale) => authPost('/api/auth/forgot-password', { email, locale })
+export const resetPassword = ({ email, code, newPassword }) => authPost('/api/auth/reset-password', { email, code, newPassword })
+
+/** What to tell the user about a failed auth call, from strings.authScreen. */
+export function authErrorMessage(error, t) {
+  if (!error?.errorType || error.errorType === ErrorType.NETWORK || error.errorType === ErrorType.SERVER) return t.errorNetwork
+  if (error.errorType === ErrorType.SESSION_EXPIRED) return t.errorSessionExpired
+  if (error.status === 429) return t.errorTooMany
+  switch (error.message) {
+    case 'Invalid credentials':
+      return t.errorCredentials
+    case 'Email already in use':
+      return t.errorEmailInUse
+    case 'Invalid or expired code':
+      return t.errorCode
+    case 'Registration is disabled':
+      return t.errorRegisterClosed
+    case 'Invalid token':
+      return t.errorProvider
+    default:
+      return error.message?.startsWith('Password must be') ? t.errorPasswordShort : t.errorGeneric
+  }
 }

@@ -2,8 +2,6 @@ import React, { createContext, useContext, useState, useEffect } from 'react'
 import { AppState } from 'react-native'
 import { useQueryClient } from '@tanstack/react-query'
 import * as authService from '../services/authService'
-import * as apiService from '../services/apiService'
-import { login as apiLogin } from '../services/apiService'
 import { dropOtherAccountData, initialSync, syncAll, wipeLocalData } from '../services/syncService'
 import Toast from 'react-native-toast-message'
 import { es, en } from '../utils/languages'
@@ -71,8 +69,10 @@ export function AuthContextProvider({ children }) {
     return () => sub.remove()
   }, [isLoggedIn])
 
-  async function login(email, password) {
-    const { user, accessToken, refreshToken } = await apiLogin(email, password)
+  // Every way in (password, Apple, sign-up, a verified email, a password reset) ends here
+  // with the API's session: { user, accessToken, refreshToken }. The account has no language
+  // of its own, so the screen that signs in says which one to greet in.
+  async function startSession({ user, accessToken, refreshToken }, { language } = {}) {
     // Data left by a different account (its session expired without a logout) must
     // not be uploaded to this one. Rows created without a session stay and go up.
     const owner = await authService.getDataOwner().catch(() => null)
@@ -83,11 +83,15 @@ export function AuthContextProvider({ children }) {
     setBackendUser(user)
     setIsLoggedIn(true)
 
+    // Until the email is verified the API refuses data routes, so syncing would only fail.
+    // The verify screen calls back here with the verified session.
+    if (user?.emailVerified === false) return
+
     // Pull backend → SQLite, then push any local-only data
     const synced = await initialSync().catch(() => false)
     // Force all queries to refetch from SQLite so the UI shows the pulled data
     qc.invalidateQueries()
-    const t = (user?.language === 'en' ? en : es).toast
+    const t = (language === 'en' ? en : es).toast
     if (synced) {
       Toast.show({ type: 'success', text1: t.loginSuccessTitle, text2: t.loginSyncedSub })
     } else {
@@ -108,7 +112,7 @@ export function AuthContextProvider({ children }) {
   }
 
   return (
-    <AuthContext.Provider value={{ isLoggedIn, backendUser, loading, login, logout }}>
+    <AuthContext.Provider value={{ isLoggedIn, backendUser, loading, startSession, logout }}>
       {children}
     </AuthContext.Provider>
   )

@@ -7,12 +7,11 @@ import Text from '@components/Text'
 import WelcomeArt from '@components/welcome/WelcomeArt'
 import Wordmark from '@components/Wordmark'
 import Flag from '@components/Flag'
-import { Button, HapticPressable, Icon, Sheet, TextField } from '@components/ui'
-import { useAuth } from '@context/authContext'
+import { Button, HapticPressable, Icon, Sheet } from '@components/ui'
 import { useColors } from '@context/themeContext'
-import { loginErrorMessage } from '../services/apiService'
 import { es, en } from '@utils/languages'
 import haptics from '@utils/haptics'
+import { setAuthLanguage } from '@utils/authLanguage'
 import { font, gutter, radius, space } from '@theme/tokens'
 
 const deviceLanguage = () => {
@@ -36,34 +35,8 @@ const CreateUserScreen = () => {
   const [language, setLanguage] = useState(deviceLanguage)
   const [showLanguages, setShowLanguages] = useState(false)
 
-  const [showLogin, setShowLogin] = useState(false)
-  const [loginEmail, setLoginEmail] = useState('')
-  const [loginPassword, setLoginPassword] = useState('')
-  const [loginLoading, setLoginLoading] = useState(false)
-  const [loginError, setLoginError] = useState(null)
-
-  const { login } = useAuth()
-
   const strings = language === 'en' ? en : es
   const t = strings.createUserScreen
-  const ts = strings.settingsScreen
-
-  const handleLogin = async () => {
-    if (!loginEmail || !loginPassword) return
-    setLoginLoading(true)
-    setLoginError(null)
-    try {
-      await login(loginEmail, loginPassword)
-      setShowLogin(false)
-      setLoginEmail('')
-      setLoginPassword('')
-    } catch (e) {
-      haptics.error()
-      setLoginError(loginErrorMessage(e))
-    } finally {
-      setLoginLoading(false)
-    }
-  }
 
   const handleStart = () => {
     const userName = name.trim()
@@ -167,7 +140,10 @@ const CreateUserScreen = () => {
               <HapticPressable
                 haptic="light"
                 pressScale={0.97}
-                onPress={() => setShowLogin(true)}
+                onPress={() => {
+                  setAuthLanguage(language)
+                  router.push('/auth')
+                }}
                 style={{ alignSelf: 'center', paddingVertical: space.xs }}
                 accessibilityRole="button"
               >
@@ -217,39 +193,6 @@ const CreateUserScreen = () => {
         </View>
       </Sheet>
 
-      <Sheet
-        visible={showLogin}
-        onClose={() => {
-          setShowLogin(false)
-          setLoginError(null)
-        }}
-        title={ts.loginTitle}
-        footer={<Button title={ts.loginBtn} loading={loginLoading} disabled={!loginEmail || !loginPassword} onPress={handleLogin} />}
-      >
-        <TextField
-          inSheet
-          value={loginEmail}
-          onChangeText={setLoginEmail}
-          placeholder={ts.email}
-          autoCapitalize="none"
-          keyboardType="email-address"
-          textContentType="username"
-          autoComplete="email"
-          leading={<Icon name="envelope" md="mail" size={16} color={colors.tertiaryLabel} />}
-        />
-        <TextField
-          inSheet
-          value={loginPassword}
-          onChangeText={setLoginPassword}
-          placeholder={ts.password}
-          secureTextEntry
-          textContentType="password"
-          autoComplete="password"
-          onSubmitEditing={handleLogin}
-          leading={<Icon name="lock" md="lock" size={16} color={colors.tertiaryLabel} />}
-        />
-        {loginError ? <Text variant="footnote" color="danger" selectable>{loginError}</Text> : null}
-      </Sheet>
     </View>
   )
 }
