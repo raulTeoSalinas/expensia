@@ -186,6 +186,33 @@ const SettingsScreen = () => {
 
   const initial = (user?.name ?? '?').trim().charAt(0).toUpperCase()
 
+  // Who is using the app and where their data lives (this phone, or the account's email)
+  const profileCard = (
+    <Card style={{ flexDirection: 'row', alignItems: 'center', gap: space.l }}>
+      <View style={{ width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center', experimental_backgroundImage: brandGradient }}>
+        <Text variant="title2" color="onTint">
+          {initial}
+        </Text>
+      </View>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text variant="title3" numberOfLines={1}>
+          {user?.name}
+        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <Icon
+            name={needsVerification ? 'exclamationmark.icloud.fill' : isLoggedIn ? 'checkmark.icloud.fill' : 'iphone'}
+            md={needsVerification ? 'sync_problem' : isLoggedIn ? 'cloud_done' : 'smartphone'}
+            size={13}
+            color={needsVerification ? colors.warning : isLoggedIn ? colors.positive : colors.secondaryLabel}
+          />
+          <Text variant="footnote" color="secondaryLabel" numberOfLines={1} style={{ flex: 1 }}>
+            {isLoggedIn ? backendUser?.email : t.localOnly}
+          </Text>
+        </View>
+      </View>
+    </Card>
+  )
+
   return (
     <Screen>
       <Stack.Screen.Title large>{t.title}</Stack.Screen.Title>
@@ -194,37 +221,15 @@ const SettingsScreen = () => {
         <Stack.Toolbar.Button icon="xmark" accessibilityLabel={t.cancelBtn} onPress={() => router.back()} />
       </Stack.Toolbar>
 
-      <HapticPressable
-        haptic="light"
-        pressScale={0.98}
-        disabled={isLoggedIn && !needsVerification}
-        onPress={openAuth}
-        accessibilityRole={isLoggedIn && !needsVerification ? undefined : 'button'}
-      >
-        <Card style={{ flexDirection: 'row', alignItems: 'center', gap: space.l }}>
-          <View style={{ width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center', experimental_backgroundImage: brandGradient }}>
-            <Text variant="title2" color="onTint">
-              {initial}
-            </Text>
-          </View>
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text variant="title3" numberOfLines={1}>
-              {user?.name}
-            </Text>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <Icon
-                name={needsVerification ? 'exclamationmark.icloud.fill' : isLoggedIn ? 'checkmark.icloud.fill' : 'iphone'}
-                md={needsVerification ? 'sync_problem' : isLoggedIn ? 'cloud_done' : 'smartphone'}
-                size={13}
-                color={needsVerification ? colors.warning : isLoggedIn ? colors.positive : colors.secondaryLabel}
-              />
-              <Text variant="footnote" color="secondaryLabel" numberOfLines={1} style={{ flex: 1 }}>
-                {isLoggedIn ? backendUser?.email : t.localOnly}
-              </Text>
-            </View>
-          </View>
-        </Card>
-      </HapticPressable>
+      {/* Signed in and verified there is nothing to open, so it is a plain card: a disabled
+          pressable would dim it as if the account were blocked. */}
+      {isLoggedIn && !needsVerification ? (
+        profileCard
+      ) : (
+        <HapticPressable haptic="light" pressScale={0.98} onPress={openAuth}>
+          {profileCard}
+        </HapticPressable>
+      )}
 
       <Group title={t.sectionGeneral}>
         <ListRow
