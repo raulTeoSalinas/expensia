@@ -13,6 +13,7 @@ import { useAuth } from '@context/authContext'
 import { useColors, useTheme } from '@context/themeContext'
 import { useTranslation } from '@hooks/useTranslation'
 import { countUnsynced, syncAll } from '../services/syncService'
+import { deleteAccount, ErrorType } from '../services/apiService'
 import haptics from '@utils/haptics'
 import { DEFAULT_REMINDER, disableDailyReminder, enableDailyReminder, getReminderTime } from '@utils/reminders'
 import { es, en } from '@utils/languages'
@@ -96,6 +97,8 @@ const SettingsScreen = () => {
   const [logoutVisible, setLogoutVisible] = useState(false)
   const [unsyncedCount, setUnsyncedCount] = useState(0)
   const [checkingWipe, setCheckingWipe] = useState(null) // 'logout' | 'deleteAll' while counting
+  const [deleteAccountVisible, setDeleteAccountVisible] = useState(false)
+  const [deletingAccount, setDeletingAccount] = useState(false)
 
   // Daily reminder: null when off
   const [reminderTime, setReminderTime] = useState(null)
@@ -221,6 +224,28 @@ const SettingsScreen = () => {
         console.log('Error resetting the device:', error)
       }
     }
+  }
+
+  // Deleting the account (App Store rule 5.1.1(v)): the server first. Only once it is gone does
+  // the device forget everything, as on logout; if the call fails nothing is touched.
+  const deleteAccountNow = async () => {
+    if (deletingAccount || !backendUser?.id) return
+    setDeletingAccount(true)
+    const { errorType } = await deleteAccount(backendUser.id)
+    if (errorType) {
+      setDeletingAccount(false)
+      haptics.error()
+      const reason =
+        errorType === ErrorType.NETWORK || errorType === ErrorType.SERVER
+          ? t.deleteAccountFailedNetwork
+          : errorType === ErrorType.SESSION_EXPIRED
+            ? t.deleteAccountFailedSession
+            : t.deleteAccountFailed
+      Alert.alert(t.deleteAccountFailedTitle, reason)
+      return
+    }
+    haptics.success()
+    await resetDevice()
   }
 
   // Who is using the app and where their data lives (this phone, or the account's email)
@@ -390,6 +415,20 @@ const SettingsScreen = () => {
         ) : null}
       </Group>
 
+      {isLoggedIn ? (
+        <Group>
+          <ListRow
+            leading={<Badge icon="person.crop.circle.badge.xmark" md="person_remove" color={colors.danger} />}
+            title={t.deleteAccount}
+            subtitle={t.deleteAccountSub}
+            destructive
+            trailing={deletingAccount ? checkingSpinner : null}
+            haptic="none"
+            onPress={() => !deletingAccount && setDeleteAccountVisible(true)}
+          />
+        </Group>
+      ) : null}
+
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'center', gap: 6 }}>
         <Wordmark size={15} color={colors.tertiaryLabel} role="text" />
         <Text variant="footnote" color="tertiaryLabel" style={{ marginBottom: 2 }}>
@@ -497,6 +536,14 @@ const SettingsScreen = () => {
         title={t.deleteAll}
         description={wipeDescription('deleteAll')}
         onPressDelete={resetDevice}
+      />
+      <ModalDelete
+        modalVisible={deleteAccountVisible}
+        setModalVisible={setDeleteAccountVisible}
+        title={t.deleteAccountModalTitle}
+        description={t.deleteAccountModalDesc}
+        confirmButtonLabel={t.deleteAccount}
+        onPressDelete={deleteAccountNow}
       />
       <ModalDelete
         modalVisible={logoutVisible}

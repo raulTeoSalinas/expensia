@@ -158,6 +158,9 @@ export const resendVerification = (locale) => authPost('/api/auth/resend-verific
 export const forgotPassword = (email, locale) => authPost('/api/auth/forgot-password', { email, locale })
 export const resetPassword = ({ email, code, newPassword }) => authPost('/api/auth/reset-password', { email, code, newPassword })
 
+/** Deletes the account and all its data on the server, which also revokes its Apple tokens. */
+export const deleteAccount = (id) => callAPI(`/api/users/${encodeURIComponent(id)}`, { method: 'DELETE' })
+
 /** The signed-in account as the API has it now: { data: { user } } or an errorType. */
 export const fetchUser = (id) => callAPI(`/api/users/${encodeURIComponent(id)}`)
 
