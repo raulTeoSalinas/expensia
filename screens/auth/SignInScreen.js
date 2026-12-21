@@ -7,6 +7,7 @@ import { useColors } from '@context/themeContext'
 import { authErrorMessage, login, signInWithApple, signInWithGoogle } from '../../services/apiService'
 import { getGoogleIdToken, googleSignInAvailable } from '@utils/googleSignIn'
 import { makeNonce } from '@utils/nonce'
+import { forgetAppleName, recallAppleName, rememberAppleName } from '../../services/authService'
 import haptics from '@utils/haptics'
 import { space } from '@theme/tokens'
 import { OnboardingHeading } from '../CreateAccountsScreen'
@@ -50,17 +51,20 @@ const SignInScreen = () => {
         requestedScopes: [AppleAuthentication.AppleAuthenticationScope.FULL_NAME, AppleAuthentication.AppleAuthenticationScope.EMAIL],
         nonce: nonce.hashed,
       })
-      // Apple shares the name only the first time someone signs in to the app
-      const name = [credential.fullName?.givenName, credential.fullName?.familyName].filter(Boolean).join(' ') || undefined
-      await finish(
-        await signInWithApple({
-          identityToken: credential.identityToken,
-          authorizationCode: credential.authorizationCode ?? undefined,
-          name,
-          nonce: nonce.raw,
-          locale: language,
-        }),
-      )
+      // Apple shares the name only the first time someone signs in to the app: keep it until
+      // the API has it, so a retry after a failed call still sends it
+      const given = [credential.fullName?.givenName, credential.fullName?.familyName].filter(Boolean).join(' ')
+      if (given) await rememberAppleName(credential.user, given).catch(() => {})
+      const name = given || (await recallAppleName(credential.user).catch(() => null)) || undefined
+      const session = await signInWithApple({
+        identityToken: credential.identityToken,
+        authorizationCode: credential.authorizationCode ?? undefined,
+        name,
+        nonce: nonce.raw,
+        locale: language,
+      })
+      await forgetAppleName(credential.user).catch(() => {})
+      await finish(session)
     } catch (e) {
       if (e?.code === 'ERR_REQUEST_CANCELED') return
       haptics.error()

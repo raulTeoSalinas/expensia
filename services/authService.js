@@ -50,6 +50,22 @@ export async function clearDataOwner() {
   await SecureStore.deleteItemAsync(KEYS.DATA_OWNER)
 }
 
+// Apple gives the person's name only on their first sign-in to the app. If the API call then
+// fails, a retry would come without it, so it is kept (per Apple user) until the API has it.
+const appleNameKey = (appleUser) => `expensia_apple_name_${String(appleUser).replace(/[^\w.-]/g, '_')}`
+
+export async function rememberAppleName(appleUser, name) {
+  if (appleUser && name) await SecureStore.setItemAsync(appleNameKey(appleUser), name)
+}
+
+export async function recallAppleName(appleUser) {
+  return appleUser ? SecureStore.getItemAsync(appleNameKey(appleUser)) : null
+}
+
+export async function forgetAppleName(appleUser) {
+  if (appleUser) await SecureStore.deleteItemAsync(appleNameKey(appleUser))
+}
+
 export async function getNeedsOnboarding() {
   return (await SecureStore.getItemAsync(KEYS.NEEDS_ONBOARDING)) === '1'
 }
