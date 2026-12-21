@@ -17,7 +17,7 @@ const VerifyEmailScreen = () => {
   const strings = useAuthStrings()
   const t = strings.authScreen
   const language = useAuthLanguage()
-  const { backendUser, startSession } = useAuth()
+  const { backendUser, startSession, refreshUser } = useAuth()
   const close = useCloseAuth()
   const params = useLocalSearchParams()
 
@@ -69,6 +69,16 @@ const VerifyEmailScreen = () => {
       setNotice(t.resent)
       setCooldown(RESEND_COOLDOWN_S)
     } catch (e) {
+      // Confirmed meanwhile (another device, or the code arrived and was used): take the
+      // verified account as it is now and finish as if the code had just been entered.
+      if (e?.status === 409 && e.message === 'Email already verified') {
+        const fresh = await refreshUser()
+        if (fresh?.emailVerified) {
+          haptics.success()
+          close()
+          return
+        }
+      }
       haptics.error()
       setError(authErrorMessage(e, t))
     }

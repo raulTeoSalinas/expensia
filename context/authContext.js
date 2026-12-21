@@ -1,7 +1,8 @@
-import React, { createContext, useContext, useState, useEffect } from 'react'
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react'
 import { AppState } from 'react-native'
 import { useQueryClient } from '@tanstack/react-query'
 import * as authService from '../services/authService'
+import { fetchUser, refreshTokens } from '../services/apiService'
 import { dropOtherAccountData, initialSync, syncAll, wipeLocalData } from '../services/syncService'
 import Toast from 'react-native-toast-message'
 import { es, en } from '../utils/languages'
@@ -13,6 +14,45 @@ export function AuthContextProvider({ children }) {
   const [isLoggedIn, setIsLoggedIn] = useState(false)
   const [backendUser, setBackendUser] = useState(null)
   const [loading, setLoading] = useState(true)
+  // The latest account, for listeners and AppState callbacks that outlive a render
+  const userRef = useRef(null)
+  const refreshInFlight = useRef(null)
+
+  function showUser(user) {
+    userRef.current = user
+    setBackendUser(user)
+  }
+
+  // The stored account is what the API said at sign-in. Re-read it (back in the foreground,
+  // after a token renewal, or when the API says the email is verified already) so a code
+  // confirmed meanwhile clears "Verify your email" and brings back the Chat tab.
+  function refreshUser() {
+    if (!refreshInFlight.current) {
+      refreshInFlight.current = (async () => {
+        const current = userRef.current
+        if (!current?.id) return current
+        const { data, errorType } = await fetchUser(current.id)
+        // A session that ended meanwhile (logout) must not come back through this answer
+        if (errorType || !data?.user || userRef.current?.id !== current.id) return userRef.current
+        const fresh = data.user
+        await authService.saveBackendUser(fresh)
+        showUser(fresh)
+        if (current.emailVerified === false && fresh.emailVerified !== false) {
+          // Verified since this session started: its token still says otherwise and the data
+          // routes would refuse it, so renew it, then upload this device's data like a sign-in does.
+          await refreshTokens()
+          await initialSync().catch(() => false)
+          qc.invalidateQueries()
+        }
+        return fresh
+      })()
+        .catch(() => userRef.current)
+        .finally(() => {
+          refreshInFlight.current = null
+        })
+    }
+    return refreshInFlight.current
+  }
 
   useEffect(() => {
     async function restoreSession() {
@@ -22,7 +62,7 @@ export function AuthContextProvider({ children }) {
         loggedIn = await authService.isLoggedIn()
         if (loggedIn) {
           user = await authService.getBackendUser()
-          setBackendUser(user)
+          showUser(user)
           setIsLoggedIn(true)
         }
       } catch (e) {
@@ -43,6 +83,7 @@ export function AuthContextProvider({ children }) {
       // Sync on every cold start so Device B sees changes from Device A and anything
       // that could not go up last time is tried again.
       // Runs after the UI is up so a slow network never holds the splash screen.
+      await refreshUser()
       await syncAll().catch(() => false)
       qc.invalidateQueries()
     }
@@ -53,15 +94,19 @@ export function AuthContextProvider({ children }) {
   useEffect(() => {
     return authService.onSessionEnded(() => {
       setIsLoggedIn(false)
-      setBackendUser(null)
+      showUser(null)
     })
   }, [])
+
+  // A renewed token may come after the email was confirmed: re-read the account
+  useEffect(() => authService.onSessionRefreshed(() => void refreshUser()), [])
 
   // Full sync whenever the app comes back to the foreground (logged-in only)
   useEffect(() => {
     if (!isLoggedIn) return
     const sub = AppState.addEventListener('change', async (nextState) => {
       if (nextState === 'active') {
+        await refreshUser()
         await syncAll().catch(() => false)
         qc.invalidateQueries()
       }
@@ -80,7 +125,7 @@ export function AuthContextProvider({ children }) {
     await authService.setDataOwner(user.id)
     await authService.saveTokens(accessToken, refreshToken)
     await authService.saveBackendUser(user)
-    setBackendUser(user)
+    showUser(user)
     setIsLoggedIn(true)
 
     // Until the email is verified the API refuses data routes, so syncing would only fail.
@@ -105,14 +150,14 @@ export function AuthContextProvider({ children }) {
   async function logout() {
     await authService.clearAuth()
     setIsLoggedIn(false)
-    setBackendUser(null)
+    showUser(null)
     await wipeLocalData()
     await authService.clearDataOwner()
     qc.invalidateQueries()
   }
 
   return (
-    <AuthContext.Provider value={{ isLoggedIn, backendUser, loading, startSession, logout }}>
+    <AuthContext.Provider value={{ isLoggedIn, backendUser, loading, startSession, refreshUser, logout }}>
       {children}
     </AuthContext.Provider>
   )

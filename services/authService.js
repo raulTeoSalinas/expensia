@@ -64,6 +64,19 @@ export async function endSession() {
   sessionEndedListeners.forEach((listener) => listener())
 }
 
+// apiService renews the access token on its own; the auth context listens to re-read the
+// account then (its email may have been confirmed since the last token).
+const sessionRefreshedListeners = new Set()
+
+export function onSessionRefreshed(listener) {
+  sessionRefreshedListeners.add(listener)
+  return () => sessionRefreshedListeners.delete(listener)
+}
+
+export function notifySessionRefreshed() {
+  sessionRefreshedListeners.forEach((listener) => listener())
+}
+
 export async function isLoggedIn() {
   const token = await getAccessToken()
   return !!token

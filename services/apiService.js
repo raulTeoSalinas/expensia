@@ -56,6 +56,7 @@ async function refreshSession() {
   const body = await refreshRes.json()
   // Newer backends rotate the refresh token (sliding session); older ones don't send one
   await authService.saveTokens(body.accessToken, body.refreshToken ?? refreshToken)
+  authService.notifySessionRefreshed()
   return null
 }
 
@@ -70,6 +71,9 @@ function refreshSessionOnce() {
   }
   return refreshInFlight
 }
+
+/** Renews the access token now (it carries whether the email is verified). Null on success. */
+export const refreshTokens = () => refreshSessionOnce()
 
 export async function callAPI(endpoint, options = {}) {
   try {
@@ -149,6 +153,9 @@ export const verifyEmail = (code) => authPost('/api/auth/verify-email', { code }
 export const resendVerification = (locale) => authPost('/api/auth/resend-verification', { locale }, { withSession: true })
 export const forgotPassword = (email, locale) => authPost('/api/auth/forgot-password', { email, locale })
 export const resetPassword = ({ email, code, newPassword }) => authPost('/api/auth/reset-password', { email, code, newPassword })
+
+/** The signed-in account as the API has it now: { data: { user } } or an errorType. */
+export const fetchUser = (id) => callAPI(`/api/users/${encodeURIComponent(id)}`)
 
 /** What to tell the user about a failed auth call, from strings.authScreen. */
 export function authErrorMessage(error, t) {
