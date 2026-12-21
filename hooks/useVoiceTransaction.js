@@ -1,5 +1,11 @@
 import { useState, useRef, useEffect } from 'react'
-import { Audio } from 'expo-av'
+import {
+  useAudioRecorder,
+  useAudioRecorderState,
+  RecordingPresets,
+  requestRecordingPermissionsAsync,
+  setAudioModeAsync,
+} from 'expo-audio'
 import * as FileSystem from 'expo-file-system/legacy'
 import { callAPI } from '../services/apiService'
 
@@ -14,38 +20,35 @@ function formatLocalDate(date) {
 export function useVoiceTransaction() {
   const [isRecording, setIsRecording] = useState(false)
   const [isLoading, setIsLoading] = useState(false)
-  const [meteringDb, setMeteringDb] = useState(-160)
-  const recordingRef = useRef(null)
+  const recorder = useAudioRecorder({ ...RecordingPresets.HIGH_QUALITY, isMeteringEnabled: true })
+  const recorderState = useAudioRecorderState(recorder, 100) // metering poll interval (ms)
+  const recordingRef = useRef(false)
+
+  const meteringDb = isRecording && recorderState.metering != null ? recorderState.metering : -160
 
   // Stop recording if the component unmounts while recording is active
   useEffect(() => {
     return () => {
       if (recordingRef.current) {
-        recordingRef.current.stopAndUnloadAsync().catch(() => {})
-        recordingRef.current = null
-        Audio.setAudioModeAsync({ allowsRecordingIOS: false }).catch(() => {})
+        recordingRef.current = false
+        recorder.stop().catch(() => {})
+        setAudioModeAsync({ allowsRecording: false }).catch(() => {})
       }
     }
-  }, [])
+  }, [recorder])
 
   const startRecording = async () => {
-    const { granted } = await Audio.requestPermissionsAsync()
+    const { granted } = await requestRecordingPermissionsAsync()
     if (!granted) throw new Error('Microphone permission denied')
 
-    await Audio.setAudioModeAsync({
-      allowsRecordingIOS: true,
-      playsInSilentModeIOS: true,
+    await setAudioModeAsync({
+      allowsRecording: true,
+      playsInSilentMode: true,
     })
 
-    const { recording } = await Audio.Recording.createAsync(
-      Audio.RecordingOptionsPresets.HIGH_QUALITY,
-      (status) => {
-        if (status.metering == null) return
-        setMeteringDb(status.metering)
-      },
-      100 // metering callback interval (ms)
-    )
-    recordingRef.current = recording
+    await recorder.prepareToRecordAsync()
+    recorder.record()
+    recordingRef.current = true
     setIsRecording(true)
   }
 
@@ -53,20 +56,18 @@ export function useVoiceTransaction() {
     if (!recordingRef.current) return null
 
     setIsRecording(false)
-    setMeteringDb(-160)
     setIsLoading(true)
 
     try {
-      const uri = recordingRef.current.getURI()
-
       try {
-        await recordingRef.current.stopAndUnloadAsync()
+        await recorder.stop()
       } catch (stopErr) {
-        // Android may throw E_AUDIO_NODATA if the recording was too short
+        // Android may throw if the recording was too short
         // or captured no audio — surface a clear error to the user.
         throw new Error('Recording too short or no audio data')
       }
 
+      const uri = recorder.uri
       if (!uri) throw new Error('Could not get recorded audio file URI')
 
       // Ensure the file exists and is non-empty before reading
@@ -95,24 +96,23 @@ export function useVoiceTransaction() {
       // { type, amount, globalCategoryId, customCategoryId, date, description, transcript }
       return data
     } finally {
-      recordingRef.current = null
+      recordingRef.current = false
       setIsLoading(false)
       // Restore audio session for normal playback
-      await Audio.setAudioModeAsync({ allowsRecordingIOS: false }).catch(() => {})
+      await setAudioModeAsync({ allowsRecording: false }).catch(() => {})
     }
   }
 
   const cancelRecording = async () => {
     if (!recordingRef.current) return
     setIsRecording(false)
-    setMeteringDb(-160)
     try {
-      await recordingRef.current.stopAndUnloadAsync()
+      await recorder.stop()
     } catch {
       // ignorar errores al cancelar
     } finally {
-      recordingRef.current = null
-      await Audio.setAudioModeAsync({ allowsRecordingIOS: false }).catch(() => {})
+      recordingRef.current = false
+      await setAudioModeAsync({ allowsRecording: false }).catch(() => {})
     }
   }
 

@@ -5,11 +5,6 @@
     "version": "1.0.2",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-    "splash": {
-      "image": "./assets/splash.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#06002e"
-    },
     "assetBundlePatterns": [
       "**/*"
     ],
@@ -34,7 +29,7 @@
       "expo-sqlite",
       "expo-secure-store",
       [
-        "expo-av",
+        "expo-audio",
         {
           "microphonePermission": "Expensia needs access to your microphone to record your voice transactions."
         }
@@ -52,13 +47,20 @@
         {
           "iCloudContainerEnvironment": "Production"
         }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash.png",
+          "resizeMode": "contain",
+          "backgroundColor": "#06002e"
+        }
       ]
     ],
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#ffffff",
-        "supportsRtl": true
+        "backgroundColor": "#ffffff"
       }
     },
     "web": {
@@ -75,7 +77,6 @@
     },
     "updates": {
       "url": "https://u.expo.dev/bc0de4e4-0744-495b-bb3e-6da6bbb7c784"
-    },
-    "newArchEnabled": true
+    }
   }
 }
