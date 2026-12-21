@@ -56,7 +56,7 @@ function AccountRow({ account, color }) {
       <Text variant="body" numberOfLines={1} style={{ flex: 1 }}>
         {account.name}
       </Text>
-      <SyncStatusIcon syncStatus={account.syncStatus} />
+      <SyncStatusIcon syncStatus={account.syncStatus} entity="account" localId={account.id} />
       <Money amount={account.amount} variant="amountS" style={{ fontSize: 16 }} color={negative ? colors.expense : colors.label} />
     </View>
   )

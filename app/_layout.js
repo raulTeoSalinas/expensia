@@ -15,7 +15,7 @@ import { AuthContextProvider, useAuth } from '@context/authContext'
 import { ThemeProvider as AppThemeProvider, useColors } from '@context/themeContext'
 import ExpensiaContextProvider, { ExpensiaContext } from '@context/expensiaContext'
 import { useNetworkStatus } from '@hooks/useNetworkStatus'
-import { processQueue } from '../services/syncService'
+import { syncAll } from '../services/syncService'
 import { configureNotifications } from '@utils/reminders'
 import { toastConfig } from '@components/ui/toastConfig'
 import AnimatedSplash from '@components/AnimatedSplash'
@@ -67,8 +67,11 @@ function RootStack() {
   const { isLoggedIn } = useAuth()
   const ready = useAppReady()
 
-  const handleReconnect = useCallback(() => {
-    if (isLoggedIn) processQueue()
+  // Back online: upload what waited and pull what changed elsewhere
+  const handleReconnect = useCallback(async () => {
+    if (!isLoggedIn) return
+    await syncAll().catch(() => false)
+    queryClient.invalidateQueries()
   }, [isLoggedIn])
   useNetworkStatus(handleReconnect)
 

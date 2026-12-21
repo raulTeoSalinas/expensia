@@ -67,7 +67,7 @@ function AccountGroup({ title, accounts, colorOf, onEdit, onAdd, addLabel }) {
             <HapticPressable onPress={() => onEdit(account)} pressScale={0.98} style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, paddingVertical: space.m }}>
               <ColorTile color={colorOf.get(account.id) ?? colors.surfaceStrong} size={40} icon={account.icon || 'bank'} iconSize={19} ink={colors.onTint} />
               <Text variant="body" weight="medium" numberOfLines={1} style={{ flex: 1 }}>{account.name}</Text>
-              <SyncStatusIcon syncStatus={account.syncStatus} />
+              <SyncStatusIcon syncStatus={account.syncStatus} entity="account" localId={account.id} />
               <Money amount={account.amount} variant="amount" tone={account.amount < 0 ? 'expense' : 'label'} />
               <Icon name="chevron.right" md="chevron_right" size={12} color={colors.tertiaryLabel} weight="bold" />
             </HapticPressable>

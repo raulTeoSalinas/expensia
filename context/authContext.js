@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import * as authService from '../services/authService'
 import * as apiService from '../services/apiService'
 import { login as apiLogin } from '../services/apiService'
-import { initialSync, pullFromBackend } from '../services/syncService'
+import { dropOtherAccountData, initialSync, syncAll, wipeLocalData } from '../services/syncService'
 import Toast from 'react-native-toast-message'
 import { es, en } from '../utils/languages'
 
@@ -19,10 +19,11 @@ export function AuthContextProvider({ children }) {
   useEffect(() => {
     async function restoreSession() {
       let loggedIn = false
+      let user = null
       try {
         loggedIn = await authService.isLoggedIn()
         if (loggedIn) {
-          const user = await authService.getBackendUser()
+          user = await authService.getBackendUser()
           setBackendUser(user)
           setIsLoggedIn(true)
         }
@@ -37,10 +38,15 @@ export function AuthContextProvider({ children }) {
         setLoading(false)
       }
       if (!loggedIn) return
-      // Pull backend → SQLite on every cold start so Device B sees changes from Device A.
+      // Sessions from before the data owner was stored: this device's data is theirs
+      if (!(await authService.getDataOwner().catch(() => null)) && user?.id) {
+        await authService.setDataOwner(user.id).catch(() => {})
+      }
+      // Sync on every cold start so Device B sees changes from Device A and anything
+      // that could not go up last time is tried again.
       // Runs after the UI is up so a slow network never holds the splash screen.
-      const ok = await pullFromBackend().catch(() => false)
-      if (ok) qc.invalidateQueries()
+      await syncAll().catch(() => false)
+      qc.invalidateQueries()
     }
     restoreSession()
   }, [])
@@ -53,13 +59,13 @@ export function AuthContextProvider({ children }) {
     })
   }, [])
 
-  // Pull backend → SQLite whenever the app comes back to the foreground (logged-in only)
+  // Full sync whenever the app comes back to the foreground (logged-in only)
   useEffect(() => {
     if (!isLoggedIn) return
     const sub = AppState.addEventListener('change', async (nextState) => {
       if (nextState === 'active') {
-        const ok = await pullFromBackend()
-        if (ok) qc.invalidateQueries()
+        await syncAll().catch(() => false)
+        qc.invalidateQueries()
       }
     })
     return () => sub.remove()
@@ -67,13 +73,18 @@ export function AuthContextProvider({ children }) {
 
   async function login(email, password) {
     const { user, accessToken, refreshToken } = await apiLogin(email, password)
+    // Data left by a different account (its session expired without a logout) must
+    // not be uploaded to this one. Rows created without a session stay and go up.
+    const owner = await authService.getDataOwner().catch(() => null)
+    if (owner && owner !== String(user.id)) await dropOtherAccountData()
+    await authService.setDataOwner(user.id)
     await authService.saveTokens(accessToken, refreshToken)
     await authService.saveBackendUser(user)
     setBackendUser(user)
     setIsLoggedIn(true)
 
     // Pull backend → SQLite, then push any local-only data
-    const synced = await initialSync()
+    const synced = await initialSync().catch(() => false)
     // Force all queries to refetch from SQLite so the UI shows the pulled data
     qc.invalidateQueries()
     const t = (user?.language === 'en' ? en : es).toast
@@ -84,10 +95,15 @@ export function AuthContextProvider({ children }) {
     }
   }
 
+  // Logging out leaves nothing of the account on the device: its data is in the cloud
+  // and comes back on the next login. The logout sheet warns first when something has
+  // not been uploaded yet (countUnsynced).
   async function logout() {
     await authService.clearAuth()
     setIsLoggedIn(false)
     setBackendUser(null)
+    await wipeLocalData()
+    await authService.clearDataOwner()
     qc.invalidateQueries()
   }
 
