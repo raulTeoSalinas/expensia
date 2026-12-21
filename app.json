@@ -4,7 +4,7 @@
     "slug": "expensia",
     "version": "1.0.2",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "dark",
     "assetBundlePatterns": [
       "**/*"
     ],
@@ -54,15 +54,23 @@
           "image": "./assets/splash-icon.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#06002e"
+          "backgroundColor": "#061b20"
         }
-      ]
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#c6f432"
+        }
+      ],
+      "expo-router"
     ],
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#ffffff"
-      }
+        "backgroundColor": "#061b20"
+      },
+      "softwareKeyboardLayoutMode": "resize"
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -78,6 +86,8 @@
     },
     "updates": {
       "url": "https://u.expo.dev/bc0de4e4-0744-495b-bb3e-6da6bbb7c784"
-    }
+    },
+    "scheme": "expensia",
+    "backgroundColor": "#061b20"
   }
 }

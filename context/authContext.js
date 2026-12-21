@@ -23,9 +23,12 @@ export function AuthContextProvider({ children }) {
         const user = await authService.getBackendUser()
         setBackendUser(user)
         setIsLoggedIn(true)
-        // Pull backend → SQLite on every cold start so Device B sees changes from Device A
+        setLoading(false)
+        // Pull backend → SQLite on every cold start so Device B sees changes from Device A.
+        // Runs after the UI is up so a slow network never holds the splash screen.
         const ok = await pullFromBackend()
         if (ok) qc.invalidateQueries()
+        return
       }
       setLoading(false)
     }

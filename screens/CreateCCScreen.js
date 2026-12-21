@@ -1,454 +1,114 @@
-// React / React-Native
-import { useState, useContext, useRef, useMemo, useCallback } from "react";
-import {
-    View,
-    StyleSheet,
-    SafeAreaView,
-    TextInput,
-    TouchableOpacity,
-    Image,
-    ScrollView
-} from "react-native";
-import Text from '@components/Text';
+import { useState } from 'react'
+import { View } from 'react-native'
+import { router, useLocalSearchParams } from 'expo-router'
+import Text from '@components/Text'
+import { Button, Screen } from '@components/ui'
+import { peek, stash } from '@utils/routeHandoff'
+import { es, en } from '@utils/languages'
+import haptics from '@utils/haptics'
+import { space } from '@theme/tokens'
+import { AccountSheet, appendAccount, OnboardingAccountRow, OnboardingHeading, OnboardingRowList, QuickAddChips, SplitBar } from './CreateAccountsScreen'
 
-// Utils
-import Colors from "../constants/colors";
-import { getAccountIconRows } from "../constants/accountIcons";
-import { es, en } from "../utils/languages";
-// Components
-import GradientText from "../components/TextGradient";
-// Icons
-import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { MaterialIcons } from '@expo/vector-icons';
-// Context
-import { ExpensiaContext } from "../context/expensiaContext";
-import { TouchableOpacity as TouchableOpacityMod, BottomSheetModal, BottomSheetTextInput } from '@gorhom/bottom-sheet';
+const CreateCCScreen = () => {
+  const { userName = '', language = 'en', accountsKey } = useLocalSearchParams()
+  const liquidAccounts = peek(accountsKey) ?? []
+  const strings = language === 'en' ? en : es
+  const t = strings.createCCScreen
 
+  // Local ids only key the list; continue after the liquid accounts
+  const nextIdAfterLiquid = (liquidAccounts[liquidAccounts.length - 1]?.id ?? 0) + 1
 
-const CreateCCScreen = ({ navigation, route }) => {
+  const [accounts, setAccounts] = useState([{ id: nextIdAfterLiquid, name: t.bank, icon: 'credit-card-outline', amount: '', isCC: true }])
+  const [editing, setEditing] = useState(null) // null | 'new' | account
 
-    const userName = route.params.userName;
+  const handleChangeAmount = (id, amount) => {
+    setAccounts((prev) => prev.map((a) => (a.id === id ? { ...a, amount } : a)))
+  }
 
-    const language = route.params.language;
+  const handleDeleteAccount = (id) => {
+    setAccounts((prev) => prev.filter((a) => a.id !== id))
+  }
 
-    const liquidAccounts = route.params.accounts;
+  const handleAddAccount = ({ name, icon }) => {
+    setAccounts((prev) => appendAccount(prev, { name, icon, isCC: true }, nextIdAfterLiquid))
+  }
 
-    const strings = language === "en" ? en : es;
+  const handleSave = ({ name, icon }) => {
+    if (editing === 'new') handleAddAccount({ name, icon })
+    else setAccounts((prev) => prev.map((a) => (a.id === editing.id ? { ...a, name, icon } : a)))
+    setEditing(null)
+  }
 
-    const { createUser, addAccount } = useContext(ExpensiaContext);
+  // The user is created on the last step (reminder), once everything is chosen.
+  const goToReminder = (skipCards) => {
+    haptics.medium()
+    router.push({
+      pathname: '/reminder',
+      params: { userName, language, accountsKey, cardsKey: stash(skipCards ? [] : accounts) },
+    })
+  }
 
-    const initialAccounts = [
-        { id: liquidAccounts[liquidAccounts.length - 1].id + 1, name: strings.createCCScreen.bank, icon: 'credit-card-outline', amount: '', isCC: true },
-    ];
-    const [accounts, setAccounts] = useState(initialAccounts)
+  const ccStrings = strings.createAccountsScreen
 
-    const [modalVisible, setModalVisible] = useState(false)
+  return (
+    <Screen
+      contentStyle={{ gap: space.xl }}
+      footer={
+        <>
+          <Button title={t.startBtn} icon="arrow.right" iconMd="arrow_forward" disabled={accounts.length === 0} onPress={() => goToReminder(false)} />
+          <Button title={t.noCCShort} variant="plain" haptic="light" onPress={() => goToReminder(true)} />
+        </>
+      }
+    >
+      <OnboardingHeading step={t.step} title={t.titlePrefix} accent={t.titleAccent} after="?" subtitle={t.subtitle} />
 
-    const handleChangeAmount = (id, inputText) => {
-        if (inputText === '') {
-            setAccounts(prevAccounts => {
-                return prevAccounts.map(account => {
-                    if (account.id === id) {
-                        return { ...account, amount: '' };
-                    }
-                    return account;
-                });
-            });
-            return;
-        }
+      <View style={{ gap: space.m }}>
+        <SplitBar label={t.total} accounts={accounts} isCC />
+        <OnboardingRowList>
+          {accounts.map((account) => (
+            <OnboardingAccountRow
+              key={account.id}
+              account={account}
+              isCC
+              onChangeAmount={handleChangeAmount}
+              onEdit={setEditing}
+              onDelete={handleDeleteAccount}
+              deleteLabel={ccStrings.deleteBtn}
+              editHint={ccStrings.editCardTitle}
+            />
+          ))}
+        </OnboardingRowList>
+        {accounts.length > 0 ? (
+          <Text variant="footnote" color="tertiaryLabel">
+            {t.swipeHint}
+          </Text>
+        ) : null}
+      </View>
 
-        // Remove non-numeric characters except decimal points.
-        const numericValue = inputText.replace(/[^0-9.]/g, '');
+      <QuickAddChips
+        label={ccStrings.addLabel}
+        suggestions={t.suggestions}
+        existing={accounts}
+        onAdd={handleAddAccount}
+        otherLabel={ccStrings.other}
+        onOther={() => setEditing('new')}
+      />
 
-        // Validate the format of the decimal number.
-        const parts = numericValue.split('.');
-        if (parts.length > 2 || (parts.length === 2 && parts[1].length > 2)) {
-            return;
-        }
-
-        const formattedText = numericValue
-            .replace(/\B(?=(\d{3})+(?!\d))/g, ',')
-            .toLocaleString('en-US');
-
-        setAccounts(prevAccounts => {
-            return prevAccounts.map(account => {
-                if (account.id === id) {
-                    return { ...account, amount: formattedText };
-                }
-                return account;
-            });
-        });
-
-    };
-
-    const handleDeleteAccount = (id) => {
-        setAccounts(prevAccounts => {
-            return prevAccounts.filter(account => account.id !== id);
-        });
-    };
-
-    const handleCancelButton = () => {
-        setModalVisible(!modalVisible)
-    }
-
-
-    const [txtAccount, setTxtAccount] = useState('');
-
-    const [txtAccountEmptyLoad, setTxtAccountEmptyLoad] = useState(true);
-
-    const handleChangeTxtAccount = (inputText) => {
-        setTxtAccount(inputText)
-        setTxtAccountEmptyLoad(true)
-    }
-
-    const [selectedIcon, setSelectedIcon] = useState('bank');
-
-    const handleAddAccount = () => {
-        if (txtAccount == "") {
-            setTxtAccountEmptyLoad(false)
-        } else {
-            const newAccount = {
-                id: accounts.length - 1 == -1 ? liquidAccounts[liquidAccounts.length - 1].id + 1 : accounts[accounts.length - 1].id + 1, //This its to get the nextId
-                name: txtAccount,
-                icon: selectedIcon,
-                amount: "",
-                isCC: true
-            }
-            setAccounts(prevAccounts => [...prevAccounts, newAccount]);
-            closeModal()
-            console.log(newAccount.id)
-        }
-    }
-
-    const handleCreateUser = async () => {
-        await createUser(userName, language)
-        for (const acc of liquidAccounts) {
-            const amount = parseFloat(acc.amount.replace(/,/g, '')) || 0
-            await addAccount(acc.name, acc.icon, !!acc.isCC, amount)
-        }
-        for (const account of accounts) {
-            let amount = account.amount.replace(/,/g, '')
-            amount = amount === '' || amount === '.' ? 0 : -parseFloat(amount)
-            await addAccount(account.name, account.icon, true, amount)
-        }
-    }
-
-    const handleCreateUserNoCC = async () => {
-        await createUser(userName, language)
-        for (const acc of liquidAccounts) {
-            const amount = parseFloat(acc.amount.replace(/,/g, '')) || 0
-            await addAccount(acc.name, acc.icon, !!acc.isCC, amount)
-        }
-    }
-
-    // Ref for Modal
-    const presentRef = useRef(null);
-
-    // Memoized snap points for Present modal
-    const snapPoints = useMemo(() => ["50%"], []);
-
-    // Function to close the Present modal.
-    const closeModal = () => presentRef.current?.close();
-
-    // Function to open the Present modal.
-    const handleOpenModal = useCallback(() => {
-        presentRef.current?.present();
-    }, []);
-
-    return (
-        <SafeAreaView style={{ flex: 1 }}>
-            <ScrollView style={styles.mainContainer}>
-
-
-                <View style={{ flexDirection: 'row', marginHorizontal: 30, flexWrap: "wrap" }}>
-                    <Text weight="bold" color="primary" style={{ fontSize: 25 }}>{strings.createCCScreen.header1}</Text>
-                    <GradientText style={styles.txtWelcome}>{strings.createCCScreen.header2}</GradientText>
-                </View>
-                <Text color="primary" size="l" style={{ textAlign: 'justify', marginTop: 7, paddingHorizontal: 30 }}>{strings.createCCScreen.registerTxt}</Text>
-                {/* <Text color="primary" size="l" style={{ textAlign: 'justify', marginTop: 7, paddingHorizontal: 30 }}>{strings.createCCScreen.onlyAdd}</Text> */}
-                <View style={[styles.ccDebtBanner, { marginHorizontal: 30, marginTop: 12 }]}>
-                    <MaterialCommunityIcons name="information-outline" size={18} color={Colors.secondary} style={{ marginTop: 1 }} />
-                    <Text size="s" color="primary" style={styles.ccDebtBannerText}>
-                        {strings.createCCScreen.ccDebtBanner}
-                    </Text>
-                </View>
-                {/* <Text weight="bold" color="primary" size="s" style={{ textAlign: 'justify', marginTop: 7, paddingHorizontal: 30 }}>{strings.createCCScreen.registerTDC}</Text> */}
-                {accounts.map((account, i) => (
-                    <View key={i} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginHorizontal: "6%" }}>
-                        <View style={styles.cardTotals}>
-                            <View style={styles.row}>
-                                <View style={{ justifyContent: 'flex-start', alignItems: 'center', flexDirection: 'row', flex: 1, marginRight: 8 }}>
-                                    <MaterialCommunityIcons name={account.icon} size={24} color={Colors.accent} />
-                                    <Text weight="bold" color="light" style={styles.txtAccount} numberOfLines={1} ellipsizeMode="tail">{account.name}</Text>
-                                </View>
-                                <View>
-                                    <View style={{ flexDirection: 'row', backgroundColor: Colors.white, borderRadius: 10, justifyContent: 'center', alignItems: "center", padding: 4 }}>
-                                        <Text weight="bold" color="primary" style={styles.ccDebtMinus}>-</Text>
-                                        <MaterialIcons name="attach-money" size={20} color={Colors.primary} style={{ marginRight: 2 }} />
-                                        <TextInput
-                                            style={[styles.txtInput]}
-                                            onChangeText={handleChangeAmount.bind(null, account.id)}
-                                            value={account.amount}
-                                            returnKeyType='done'
-                                            keyboardType="decimal-pad"
-                                            placeholder="0.00"
-                                            blurOnSubmit
-                                        />
-                                    </View>
-                                </View>
-                            </View>
-                        </View>
-
-                        <TouchableOpacity onPress={handleDeleteAccount.bind(null, account.id)}>
-                            <MaterialCommunityIcons name="trash-can-outline" size={28} color={Colors.error} style={{ marginLeft: 2 }} />
-                        </TouchableOpacity>
-                    </View>
-                ))}
-                <View style={{ alignItems: 'center' }}>
-                    <TouchableOpacity style={styles.opacity} onPress={() => { handleOpenModal(); setTxtAccount("") }} >
-                        <Image style={styles.buttonIcon} source={require('../assets/images/icon-plus.png')} />
-                        <Text color="secondary">{strings.createAccountsScreen.addAccountBtn}</Text>
-                    </TouchableOpacity>
-
-                </View>
-
-                <View>
-                    <TouchableOpacity onPress={handleCreateUserNoCC} style={{ alignItems: "center", marginTop: '20%', backgroundColor: Colors.accent, borderRadius: 10, marginHorizontal: "6%", paddingVertical: 8 }}>
-                        <Text weight="bold" color="light">{strings.createCCScreen.noCC}</Text>
-                    </TouchableOpacity>
-                </View>
-                <View>
-                    <TouchableOpacity onPress={handleCreateUser} style={{ alignItems: "center", marginTop: 32, marginBottom: '30%', backgroundColor: Colors.secondary, borderRadius: 10, marginHorizontal: "6%", paddingVertical: 8 }}>
-                        <Text weight="bold" color="light">{strings.createCCScreen.startBtn}</Text>
-                    </TouchableOpacity>
-                </View>
-
-
-
-                <BottomSheetModal
-                    index={0}
-                    ref={presentRef}
-                    snapPoints={snapPoints}
-                    enableDynamicSizing={false}
-                    handleIndicatorStyle={{ backgroundColor: Colors.sheetHandle }}
-                    handleComponent={() => <View style={{ justifyContent: "center", alignItems: "center" }}>
-                        <View style={{ width: 40, height: 4, backgroundColor: Colors.sheetHandle, marginTop: 10, borderRadius: 2 }}>
-                        </View>
-                    </View>}
-                    backgroundStyle={{ backgroundColor: Colors.sheetBackground, borderWidth: 1, borderColor: Colors.sheetBorder, borderRadius: 40 }}
-                >
-                    <View style={{ alignItems: "flex-end", width: "95%" }}>
-                        <TouchableOpacityMod onPress={() => closeModal()} >
-                            <MaterialCommunityIcons name="close" size={24} color={Colors.sheetHandle} />
-                        </TouchableOpacityMod>
-                    </View>
-
-                    <View style={styles.modalContent}>
-                        <Text weight="bold" color="primary" size="l" style={styles.modalTitle}>{strings.createAccountsScreen.modalAddAccountTitle}</Text>
-                        <View style={styles.accountInputContainer}>
-                            <MaterialCommunityIcons name={selectedIcon} size={24} color={Colors.accent} style={styles.icon} />
-                            <BottomSheetTextInput
-                                style={[styles.txtAccountInput, txtAccountEmptyLoad ? null : styles.txtAccountInputError]}
-                                onChangeText={handleChangeTxtAccount}
-                                value={txtAccount}
-                                returnKeyType='done'
-                                inputMode='text'
-                                placeholderTextColor={Colors.placeholder}
-                                placeholder={strings.createAccountsScreen.accountName}
-                                blurOnSubmit
-                                maxLength={50}
-                            />
-                        </View>
-                        <Text style={styles.chooseIconText}>{strings.createAccountsScreen.chooseIconTxt}</Text>
-                        <View style={styles.iconsContainer}>
-                            {getAccountIconRows().map((row, rowIndex) => (
-                                <View key={rowIndex} style={styles.iconsRow}>
-                                    {row.map((iconName) => (
-                                        <TouchableOpacityMod
-                                            key={iconName}
-                                            onPress={() => setSelectedIcon(iconName)}
-                                            style={[styles.iconButton, selectedIcon === iconName && styles.selectedIconButton]}
-                                        >
-                                            <MaterialCommunityIcons name={iconName} size={24} color={Colors.accent} />
-                                        </TouchableOpacityMod>
-                                    ))}
-                                </View>
-                            ))}
-                        </View>
-                        <View style={styles.buttonsContainer}>
-                            <TouchableOpacityMod onPress={handleAddAccount} style={styles.createButton}>
-                                <Text weight="bold" color="light" style={styles.createButtonText}>{strings.createAccountsScreen.createBtnTxt}</Text>
-                            </TouchableOpacityMod>
-                        </View>
-                    </View>
-                </BottomSheetModal>
-
-
-            </ScrollView>
-        </SafeAreaView>
-    );
+      <AccountSheet
+        visible={editing !== null}
+        account={editing === 'new' ? null : editing}
+        previewId={(accounts[accounts.length - 1]?.id ?? nextIdAfterLiquid - 1) + 1}
+        onClose={() => setEditing(null)}
+        onSave={handleSave}
+        onDelete={(id) => {
+          handleDeleteAccount(id)
+          setEditing(null)
+        }}
+        strings={strings}
+        isCC
+      />
+    </Screen>
+  )
 }
 
-export default CreateCCScreen;
-
-const styles = StyleSheet.create({
-    mainContainer: {
-        flex: 1,
-        backgroundColor: Colors.light,
-        paddingHorizontal: 10,
-        paddingVertical: 50,
-    },
-    txtWelcome: {
-        fontFamily: 'Poppins-SemiBold',
-        fontSize: 25
-    },
-    cardTotals: {
-        flex: 1,
-        marginTop: '5%',
-        marginBottom: "5%",
-        paddingVertical: 15,
-        paddingHorizontal: 20,
-        borderWidth: 1,
-        borderRadius: 20,
-        backgroundColor: Colors.primary,
-        borderColor: Colors.white,
-        shadowColor: Colors.shadow,
-        shadowOffset: {
-            width: 0,
-            height: 4,
-        },
-        shadowOpacity: 0.2,
-        shadowRadius: 7.49,
-
-        elevation: 12,
-    },
-    row: {
-        flexDirection: 'row',
-        justifyContent: "space-between"
-    },
-    txtAccount: {
-        includeFontPadding: false,
-        marginLeft: 10,
-        flexShrink: 1,
-    },
-    ccDebtBanner: {
-        flexDirection: 'row',
-        alignItems: 'flex-start',
-        backgroundColor: 'rgba(39, 6, 249, 0.11)',
-        borderRadius: 12,
-        paddingHorizontal: 12,
-        paddingVertical: 10,
-        borderWidth: 1,
-        borderColor: 'rgba(39, 6, 249, 0.22)',
-        gap: 8,
-    },
-    ccDebtBannerText: {
-        flex: 1,
-        lineHeight: 18,
-    },
-    ccDebtMinus: {
-        fontSize: 18,
-        marginRight: 2,
-        fontFamily: 'Poppins-SemiBold',
-    },
-    txtInput: {
-        width: 100,
-        fontFamily: 'Poppins-Light',
-        includeFontPadding: false,
-    },
-    buttonIcon: {
-        resizeMode: 'contain',
-        width: 50,
-        height: 50,
-    },
-    opacity: {
-        alignItems: 'center'
-    },
-    txtAccountInput: {
-        backgroundColor: Colors.white,
-        height: 40,
-        flex: 1,
-        borderRadius: 10,
-        paddingHorizontal: 15,
-        fontFamily: 'Poppins-Light',
-        fontSize: 15,
-        borderWidth: 0.5,
-        borderColor: Colors.secondary,
-        color: Colors.primary,
-
-    },
-    modalContainer: {
-        flex: 1,
-        justifyContent: 'center',
-        alignItems: 'center',
-        backgroundColor: Colors.overlay,
-    },
-    modalContent: {
-        width: '100%',
-        borderRadius: 10,
-        overflow: 'hidden',
-        borderTopRightRadius: 10,
-        paddingHorizontal: 20,
-        paddingVertical: 25,
-    },
-    modalTitle: {
-        textAlign: 'center',
-    },
-    accountInputContainer: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        backgroundColor: Colors.primary,
-        paddingVertical: 10,
-        paddingHorizontal: 20,
-        borderRadius: 20,
-        marginTop: 10,
-    },
-    icon: {
-        marginRight: 20,
-    },
-    txtAccountInputError: {
-        borderColor: Colors.error,
-        borderWidth: 2,
-    },
-    chooseIconText: {
-        marginTop: 15,
-    },
-    iconsContainer: {
-        marginTop: 20,
-        gap: 10,
-    },
-    iconsRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        width: '100%',
-    },
-    iconButton: {
-        flex: 1,
-        alignItems: 'center',
-        paddingHorizontal: 4,
-        paddingVertical: 5,
-        borderRadius: 10,
-    },
-    selectedIconButton: {
-        backgroundColor: Colors.primary,
-    },
-    buttonsContainer: {
-        flexDirection: 'row',
-        justifyContent: 'space-around',
-        alignItems: 'center',
-        marginTop: 20,
-    },
-    createButton: {
-        backgroundColor: Colors.secondary,
-        paddingHorizontal: 20,
-        paddingVertical: 8,
-        borderRadius: 10,
-        width: "98%",
-    },
-    createButtonText: {
-        textAlign: 'center',
-    },
-
-})
+export default CreateCCScreen

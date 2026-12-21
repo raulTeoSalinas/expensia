@@ -1,186 +1,102 @@
-import { useState, useContext } from 'react'
-import { View, TouchableOpacity, ScrollView, StyleSheet, SafeAreaView } from 'react-native'
+import { use, useState } from 'react'
+import { View } from 'react-native'
+import { Stack } from 'expo-router'
 import Text from '@components/Text'
-import GradientText from '../components/TextGradient'
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons'
 import ModalDelete from '@components/ModalDelete'
-import CreateCategorySheet from '../components/CreateCategorySheet'
-import Colors from '../constants/colors'
-import { es, en } from '../utils/languages'
-import { ExpensiaContext } from '../context/expensiaContext'
-import { useCustomCategories } from '../hooks/queries'
+import CreateCategorySheet from '@components/CreateCategorySheet'
+import { Button, Card, ColorTile, FieldLabel, HapticPressable, Icon, Screen, Separator } from '@components/ui'
+import { ExpensiaContext } from '@context/expensiaContext'
+import { useTranslation } from '@hooks/useTranslation'
+import { useCustomCategories } from '@hooks/queries'
+import haptics from '@utils/haptics'
+import { categoryColor, colors } from '@theme/colors'
+import { space } from '@theme/tokens'
 
-const CustomCategoriesScreen = ({ navigation }) => {
-  const { user, deleteCustomCategory } = useContext(ExpensiaContext)
-  const strings = user?.language === 'en' ? en : es
+const CustomCategoriesScreen = () => {
+  const { deleteCustomCategory } = use(ExpensiaContext)
+  const strings = useTranslation()
   const t = strings.customCategoriesScreen
   const { data: categories = [] } = useCustomCategories()
 
   const [sheetVisible, setSheetVisible] = useState(false)
-  const [editingCategory, setEditingCategory] = useState(null)
-  const [deletingCategory, setDeletingCategory] = useState(null)
+  const [editing, setEditing] = useState(null)
+  const [deleting, setDeleting] = useState(null)
 
-  const expenses = categories.filter(c => c.type === 'e')
-  const income = categories.filter(c => c.type === 'i')
-
-  const handleAdd = () => {
-    setEditingCategory(null)
+  const openAdd = () => {
+    setEditing(null)
     setSheetVisible(true)
   }
 
-  const handleEdit = (cat) => {
-    setEditingCategory(cat)
-    setSheetVisible(true)
-  }
-
-  const handleDeleteConfirm = async () => {
-    if (!deletingCategory) return
-    await deleteCustomCategory(deletingCategory.id)
-    setDeletingCategory(null)
-  }
-
-  const renderRow = (cat) => (
-    <View key={cat.id} style={styles.row}>
-      <View style={styles.rowLeft}>
-        <MaterialCommunityIcons name={cat.icon} size={28} color={Colors.secondary} style={styles.rowIcon} />
-        <Text weight="bold" color="primary">{cat.name}</Text>
+  const group = (title, list) =>
+    list.length ? (
+      <View style={{ gap: space.s }}>
+        <FieldLabel>{title}</FieldLabel>
+        <Card padding={0} style={{ paddingHorizontal: space.l }}>
+          {list.map((cat, i) => (
+            <View key={cat.id}>
+              {i > 0 ? <Separator inset={48} /> : null}
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, paddingVertical: space.m }}>
+                <HapticPressable
+                  pressScale={0.98}
+                  onPress={() => {
+                    setEditing(cat)
+                    setSheetVisible(true)
+                  }}
+                  style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.m }}
+                >
+                  <ColorTile color={categoryColor({ ...cat, isCustom: true })} size={36} icon={cat.icon} iconSize={17} />
+                  <Text variant="body" weight="medium" numberOfLines={1} style={{ flex: 1 }}>{cat.name}</Text>
+                </HapticPressable>
+                <HapticPressable haptic="none" hitSlop={10} onPress={() => setDeleting(cat)} accessibilityLabel={t.deleteCatTitle}>
+                  <Icon name="trash" md="delete" size={17} color={colors.danger} />
+                </HapticPressable>
+              </View>
+            </View>
+          ))}
+        </Card>
       </View>
-      <View style={styles.rowActions}>
-        <TouchableOpacity onPress={() => handleEdit(cat)} hitSlop={8} style={styles.actionBtn}>
-          <MaterialCommunityIcons name="pencil-outline" size={20} color={Colors.secondary} />
-        </TouchableOpacity>
-        <TouchableOpacity onPress={() => setDeletingCategory(cat)} hitSlop={8} style={styles.actionBtn}>
-          <Ionicons name="trash-outline" size={20} color={Colors.error} />
-        </TouchableOpacity>
-      </View>
-    </View>
-  )
+    ) : null
 
   return (
-    <SafeAreaView style={styles.main}>
-        {/* Header */}
-        <View style={styles.header}>
-          <TouchableOpacity onPress={navigation.goBack} hitSlop={12}>
-            <Ionicons name="caret-back" size={24} color={Colors.primary} />
-          </TouchableOpacity>
-          <View style={styles.headerTitleRow}>
-            <Text weight="bold" color="primary" style={styles.headerTxt}>{t.headerDark}</Text>
-            <GradientText style={styles.headerGradientTxt}>{t.headerGradient}</GradientText>
-          </View>
-          <TouchableOpacity onPress={handleAdd} hitSlop={12}>
-            <Ionicons name="add-circle-outline" size={28} color={Colors.secondary} />
-          </TouchableOpacity>
+    <Screen>
+      <Stack.Screen.Title>{strings.settingsScreen.customCategories}</Stack.Screen.Title>
+      <Stack.Toolbar placement="right">
+        <Stack.Toolbar.Button
+          icon="plus"
+          variant="prominent"
+          tintColor={colors.tint}
+          onPress={() => {
+            haptics.medium()
+            openAdd()
+          }}
+        />
+      </Stack.Toolbar>
+
+      {categories.length === 0 ? (
+        <View style={{ alignItems: 'center', gap: space.m, paddingVertical: space.xxxl }}>
+          <Icon name="square.grid.2x2" md="category" size={44} color={colors.tertiaryLabel} weight="light" />
+          <Text variant="subhead" color="secondaryLabel" style={{ textAlign: 'center' }}>{t.empty}</Text>
+          <Button title={strings.createCategorySheet.newCategoryBtn} icon="plus" fullWidth={false} onPress={openAdd} />
         </View>
+      ) : null}
 
-        <ScrollView contentContainerStyle={styles.list}>
-          {categories.length === 0 && (
-            <Text color="primary" style={styles.empty}>{t.empty}</Text>
-          )}
+      {group(t.sectionExpenses, categories.filter((c) => c.type === 'e'))}
+      {group(t.sectionIncome, categories.filter((c) => c.type === 'i'))}
 
-          {expenses.length > 0 && (
-            <>
-              <Text weight="bold" color="primary" style={styles.sectionLabel}>{t.sectionExpenses}</Text>
-              {expenses.map(renderRow)}
-            </>
-          )}
-
-          {income.length > 0 && (
-            <>
-              <Text weight="bold" color="primary" style={styles.sectionLabel}>{t.sectionIncome}</Text>
-              {income.map(renderRow)}
-            </>
-          )}
-        </ScrollView>
-
-        <CreateCategorySheet
-          visible={sheetVisible}
-          onClose={() => setSheetVisible(false)}
-          editingCategory={editingCategory}
-          initialType={null}
-        />
-
-        <ModalDelete
-          title={t.deleteCatTitle}
-          description={t.deleteCatDesc}
-          modalVisible={!!deletingCategory}
-          setModalVisible={(v) => { if (!v) setDeletingCategory(null) }}
-          onPressDelete={handleDeleteConfirm}
-        />
-    </SafeAreaView>
+      <CreateCategorySheet visible={sheetVisible} onClose={() => setSheetVisible(false)} editingCategory={editing} initialType={null} />
+      <ModalDelete
+        title={t.deleteCatTitle}
+        description={t.deleteCatDesc}
+        modalVisible={!!deleting}
+        setModalVisible={(v) => {
+          if (!v) setDeleting(null)
+        }}
+        onPressDelete={async () => {
+          if (deleting) await deleteCustomCategory(deleting.id)
+        }}
+      />
+    </Screen>
   )
 }
 
 export default CustomCategoriesScreen
-
-const styles = StyleSheet.create({
-  main: {
-    flex: 1,
-    backgroundColor: Colors.light,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingVertical: 20,
-    borderBottomWidth: 1,
-    borderColor: Colors.sheetBorder,
-  },
-  headerTitleRow: {
-    flex: 1,
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  headerTxt: {
-    fontSize: 20,
-  },
-  headerGradientTxt: {
-    fontFamily: 'Poppins-SemiBold',
-    fontSize: 20,
-  },
-  list: {
-    paddingHorizontal: 20,
-    paddingTop: 16,
-    paddingBottom: 40,
-  },
-  sectionLabel: {
-    fontSize: 13,
-    opacity: 0.5,
-    marginTop: 16,
-    marginBottom: 8,
-    textTransform: 'uppercase',
-    letterSpacing: 1,
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: Colors.white,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    marginBottom: 8,
-    borderWidth: 0.5,
-    borderColor: Colors.sheetBorder,
-  },
-  rowLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  rowIcon: {
-    marginRight: 12,
-  },
-  rowActions: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  actionBtn: {
-    padding: 4,
-  },
-  empty: {
-    opacity: 0.4,
-    marginTop: 40,
-    textAlign: 'center',
-  },
-})

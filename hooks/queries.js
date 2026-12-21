@@ -220,14 +220,21 @@ export function usePieChartCategoryTransactions(month, type, categoryId, categor
 
 // ─── Month summary (income + expenses totals) ──────────────────────────────────
 
-export function useMonthSummary(month) {
+/**
+ * Income and expense totals for `month` ('YYYY-MM'). With `throughDay`, only days 1..throughDay
+ * count, so a month in progress can be compared against the same stretch of another month.
+ */
+export function useMonthSummary(month, throughDay) {
   return useQuery({
-    queryKey: QK.monthSummary(month),
+    queryKey: [...QK.monthSummary(month), throughDay ?? 'all'],
     queryFn: async () => {
       const [year, monthNum] = month.split('-').map(Number)
-      const next = monthNum === 12
-        ? `${year + 1}-01-01`
-        : `${year}-${String(monthNum + 1).padStart(2, '0')}-01`
+      const daysInMonth = new Date(year, monthNum, 0).getDate()
+      const next = throughDay && throughDay < daysInMonth
+        ? `${month}-${String(throughDay + 1).padStart(2, '0')}`
+        : monthNum === 12
+          ? `${year + 1}-01-01`
+          : `${year}-${String(monthNum + 1).padStart(2, '0')}-01`
       const start = `${month}-01`
 
       const rows = await querySQL(

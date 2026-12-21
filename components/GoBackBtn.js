@@ -3,7 +3,7 @@ import { TouchableOpacity } from "react-native";
 // Icons
 import { Ionicons } from '@expo/vector-icons';
 // Navigation
-import { useNavigation } from "@react-navigation/native";
+import { useNavigation } from "expo-router/react-navigation";
 // Utils
 import Colors from "../constants/colors";
 

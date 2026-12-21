@@ -9,14 +9,14 @@ export default function SyncStatusIcon({ syncStatus, size = 12, tintColor }) {
   if (!isLoggedIn) return null
   if (syncStatus === 'synced' || syncStatus === 'local') return null
 
-  const pendingColor = tintColor ?? '#2706f9'
+  const pendingColor = tintColor ?? 'rgba(235, 235, 245, 0.6)'
 
   if (syncStatus === 'pending') {
     return <ActivityIndicator size={size} color={pendingColor} />
   }
 
   if (syncStatus === 'failed') {
-    return <MaterialCommunityIcons name="alert-circle" size={size + 2} color="#ff4444" />
+    return <MaterialCommunityIcons name="alert-circle" size={size + 2} color="#ff453a" />
   }
 
   return null

@@ -1,110 +1,91 @@
-import { useContext } from 'react'
-import { SafeAreaView, StyleSheet, FlatList, View, TouchableOpacity, Image } from 'react-native'
+import { ScrollView, View } from 'react-native'
+import { router, useLocalSearchParams } from 'expo-router'
 import Text from '@components/Text'
-import { Ionicons } from '@expo/vector-icons'
-import Colors from '../constants/colors'
-import { es, en } from '../utils/languages'
-import GradientText from '../components/TextGradient'
-import TransactionCard from '../components/TransactionCard'
-import { ExpensiaContext } from '../context/expensiaContext'
-import { useDayTransactions } from '../hooks/queries'
+import TransactionCard from '@components/TransactionCard'
+import { GlassIconButton, Icon, Money } from '@components/ui'
+import { useLanguage, useTranslation } from '@hooks/useTranslation'
+import { useDayTransactions } from '@hooks/queries'
+import { formatDayHeader } from '@utils/dates'
+import { colors } from '@theme/colors'
+import { gutter, space } from '@theme/tokens'
 
-const DayTransactionScreen = ({ route, navigation }) => {
-    const dayClicked = route.params.dateString
-    const { user } = useContext(ExpensiaContext)
-    const strings = user?.language === 'en' ? en : es
+function positionOf(index, length) {
+  if (length === 1) return 'single'
+  if (index === 0) return 'first'
+  if (index === length - 1) return 'last'
+  return 'middle'
+}
 
-    const { data: transactions = [] } = useDayTransactions(dayClicked)
+const DayTransactionScreen = () => {
+  const { date } = useLocalSearchParams()
+  const strings = useTranslation()
+  const lang = useLanguage()
+  const { data: transactions = [] } = useDayTransactions(date)
 
-    return (
-        <SafeAreaView style={styles.mainContainer}>
-            {/* Custom header — bypasses iOS 26 UIKit glass on nav bar buttons */}
-            <View style={styles.customHeader}>
-                <TouchableOpacity onPress={navigation.goBack} hitSlop={12}>
-                    <Ionicons name="caret-back" size={24} color={Colors.primary} />
-                </TouchableOpacity>
-                <View style={styles.headerTitleRow}>
-                    <Text weight="bold" color="primary" style={styles.headerTxt}>
-                        {strings.transactionsScreen.headerGradientTxt}
-                    </Text>
-                    <GradientText style={styles.headerGradientTxt}>{` ${dayClicked}`}</GradientText>
-                </View>
-                <TouchableOpacity
-                    style={styles.addBtn}
-                    onPress={() => navigation.navigate('TypeTransaction', { date: dayClicked })}
-                >
-                    <Image style={styles.addBtnIcon} source={require('../assets/images/icon-plus.png')} />
-                </TouchableOpacity>
-            </View>
-            <FlatList
-                data={transactions}
-                keyExtractor={item => item.id}
-                contentContainerStyle={{ alignItems: 'center', paddingTop: 10 }}
-                renderItem={({ item }) => (
-                    <TransactionCard
-                        id={item.id}
-                        type={item.type}
-                        amount={item.amount}
-                        date={item.date}
-                        description={item.description}
-                        accountId={item.accountId}
-                        accountName={item.accountName}
-                        accountIcon={item.accountIcon}
-                        globalCategoryId={item.globalCategoryId}
-                        customCategoryId={item.customCategoryId}
-                        customCategoryName={item.customCategoryName}
-                        customCategoryIcon={item.customCategoryIcon}
-                        syncStatus={item.syncStatus}
-                    />
-                )}
-                ListEmptyComponent={() => (
-                    <View>
-                        <Text>{strings.transactionsScreen.emptyListTxt}</Text>
-                    </View>
-                )}
-            />
-        </SafeAreaView>
-    )
+  const income = transactions.filter((t) => t.type === 'i').reduce((s, t) => s + Math.abs(t.amount), 0)
+  const expenses = transactions.filter((t) => t.type === 'e').reduce((s, t) => s + Math.abs(t.amount), 0)
+
+  return (
+    <ScrollView
+      contentContainerStyle={{ paddingHorizontal: gutter, paddingTop: space.xl, paddingBottom: space.xxxl * 2, gap: space.l }}
+      showsVerticalScrollIndicator={false}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.m }}>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text variant="title2" numberOfLines={1}>{formatDayHeader(date, lang)}</Text>
+          <Text variant="footnote" color="secondaryLabel">{date}</Text>
+        </View>
+        <GlassIconButton
+          icon="plus"
+          md="add"
+          haptic="medium"
+          tint={colors.tintGlow}
+          accessibilityLabel={strings.mainScreen.addTransaction}
+          onPress={() => router.push({ pathname: '/new-transaction', params: { date } })}
+        />
+      </View>
+
+      {transactions.length > 0 ? (
+        <View style={{ flexDirection: 'row', gap: space.l }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Icon name="arrow.down.left.circle.fill" md="south_west" size={15} color={colors.income} />
+            <Money amount={income} variant="amountS" tone="income" />
+          </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Icon name="arrow.up.right.circle.fill" md="north_east" size={15} color={colors.expense} />
+            <Money amount={expenses} variant="amountS" tone="expense" />
+          </View>
+        </View>
+      ) : null}
+
+      <View>
+        {transactions.map((item, index) => (
+          <TransactionCard
+            key={item.id}
+            id={item.id}
+            type={item.type}
+            amount={item.amount}
+            description={item.description}
+            accountName={item.accountName}
+            globalCategoryId={item.globalCategoryId}
+            customCategoryId={item.customCategoryId}
+            customCategoryName={item.customCategoryName}
+            customCategoryIcon={item.customCategoryIcon}
+            syncStatus={item.syncStatus}
+            position={positionOf(index, transactions.length)}
+          />
+        ))}
+      </View>
+
+      {transactions.length === 0 ? (
+        <View style={{ alignItems: 'center', gap: space.s, paddingVertical: space.xxxl }}>
+          <Icon name="calendar.badge.plus" md="event" size={40} color={colors.tertiaryLabel} weight="light" />
+          <Text variant="headline">{strings.transactionsScreen.emptyListTxt}</Text>
+          <Text variant="subhead" color="secondaryLabel" style={{ textAlign: 'center' }}>{strings.transactionsScreen.emptyHint}</Text>
+        </View>
+      ) : null}
+    </ScrollView>
+  )
 }
 
 export default DayTransactionScreen
-
-const styles = StyleSheet.create({
-    mainContainer: {
-        flex: 1,
-        backgroundColor: Colors.light,
-    },
-    customHeader: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingHorizontal: 20,
-        paddingVertical: 10,
-        borderBottomWidth: 1,
-        borderColor: Colors.sheetBorder,
-    },
-    headerTitleRow: {
-        flex: 1,
-        flexDirection: 'row',
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    headerTxt: {
-        fontSize: 20,
-    },
-    headerGradientTxt: {
-        fontFamily: 'Poppins-SemiBold',
-        fontSize: 20,
-    },
-    addBtn: {
-        width: 44,
-        height: 44,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    addBtnIcon: {
-        resizeMode: 'contain',
-        width: 38,
-        height: 38,
-    },
-})

@@ -1,40 +1,92 @@
-import { useState, useContext, useEffect, useRef, useMemo } from 'react'
-import {
-    Keyboard,
-    Pressable,
-    SafeAreaView,
-    StyleSheet,
-    TextInput,
-    TouchableOpacity,
-    View,
-    ScrollView,
-    Alert
-} from 'react-native'
-import Text from '@components/Text'
-import { MaterialIcons } from '@expo/vector-icons'
-import { Ionicons } from '@expo/vector-icons'
-import ModalSelect from '../components/ModalSelect'
-import ModalSelectCategory from '../components/ModalSelectCategory'
-import ModalDate from '../components/ModalDate'
-import ModalDelete from '@components/ModalDelete'
-import GradientText from '../components/TextGradient'
-import getCurrentDate from '../utils/getCurrentDay'
-import Colors from '../constants/colors'
-import { es, en } from '../utils/languages'
-import { ExpensiaContext } from '../context/expensiaContext'
-import { useAccounts, useTransaction, useCustomCategories } from '../hooks/queries'
-import Category from '../utils/category'
-import { sortAccountsByName } from '../utils/sortAccountsByName'
-import { sortCategoriesByDisplayName } from '../utils/sortCategoriesByDisplayName'
+import { use, useEffect, useMemo, useRef, useState } from 'react'
+import { StyleSheet, TextInput, View } from 'react-native'
+import { router, Stack, useLocalSearchParams } from 'expo-router'
 import * as SecureStore from 'expo-secure-store'
+import { BottomSheetModalProvider } from '@gorhom/bottom-sheet'
+import Text from '@components/Text'
+import { LogoMark } from '@components/Wordmark'
+import ModalSelect from '@components/ModalSelect'
+import ModalSelectCategory from '@components/ModalSelectCategory'
+import ModalDate from '@components/ModalDate'
+import ModalDelete from '@components/ModalDelete'
+import {
+    AmountInput,
+    HapticPressable,
+    Icon,
+    MappedIcon,
+    Screen,
+    formatAmountInput,
+    parseAmountInput,
+} from '@components/ui'
+import getCurrentDate from '@utils/getCurrentDay'
+import { es, en } from '@utils/languages'
+import { formatDayHeader } from '@utils/dates'
+import haptics from '@utils/haptics'
+import { ExpensiaContext } from '@context/expensiaContext'
+import { useAccounts, useTransaction, useCustomCategories } from '@hooks/queries'
+import Category from '@utils/category'
+import { sortAccountsByName } from '@utils/sortAccountsByName'
+import { sortCategoriesByDisplayName } from '@utils/sortCategoriesByDisplayName'
+import { inlineHeaderOptions } from '@theme/navigation'
+import { accountColorMap, categoryColor, colors, inkOn } from '@theme/colors'
+import { font, space } from '@theme/tokens'
+
+// Editorial spec sheet: each field is a numbered small-caps label over a large value, set
+// between hairlines instead of boxed into cards.
+const Rule = ({ color = colors.separator, height = StyleSheet.hairlineWidth }) => <View style={{ height, backgroundColor: color }} />
+
+function FieldLabel({ index, label }) {
+    return (
+        <View style={{ flexDirection: 'row', gap: space.s }}>
+            <Text variant="caption2" color="tertiaryLabel" style={{ letterSpacing: 1.4, fontVariant: ['tabular-nums'] }}>
+                {String(index).padStart(2, '0')}
+            </Text>
+            <Text variant="caption2" color="secondaryLabel" style={{ letterSpacing: 1.6, textTransform: 'uppercase' }}>
+                {label}
+            </Text>
+        </View>
+    )
+}
+
+function Field({ index, label, value, icon, iconColor, onPress }) {
+    return (
+        <HapticPressable
+            onPress={onPress}
+            pressScale={0.985}
+            accessibilityRole="button"
+            accessibilityLabel={`${label}: ${value}`}
+            style={{ gap: space.s, paddingVertical: space.l }}
+        >
+            <FieldLabel index={index} label={label} />
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.m }}>
+                {/* Same filled tile the pickers use, so the account/category keeps its color here too. */}
+                {icon && iconColor ? (
+                    <View style={{ width: 30, height: 30, borderRadius: 9, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center', backgroundColor: iconColor }}>
+                        <MappedIcon name={icon} size={16} color={inkOn(iconColor)} />
+                    </View>
+                ) : icon ? <MappedIcon name={icon} size={20} color={colors.label} /> : null}
+                <Text variant="title2" weight="medium" numberOfLines={1} style={{ flex: 1, letterSpacing: -0.4 }}>{value}</Text>
+                <Icon name="chevron.right" md="chevron_right" size={13} color={colors.tertiaryLabel} weight="semibold" />
+            </View>
+        </HapticPressable>
+    )
+}
+
+// Shrinks the hero amount as digits are added so it never wraps on a phone.
+const amountSize = (v) => {
+    const n = String(v ?? '').length
+    return n > 10 ? 44 : n > 8 ? 52 : n > 6 ? 60 : 72
+}
 
 const LAST_ACCOUNT_KEYS = {
     i: 'expensia_last_account_income',
     e: 'expensia_last_account_expense',
 }
 
-const TransactionScreen = ({ navigation, route }) => {
-    const { addTransaction, editTransaction, removeTransaction, user } = useContext(ExpensiaContext)
+const TransactionScreen = () => {
+    const params = useLocalSearchParams()
+    const route = { params }
+    const { addTransaction, editTransaction, removeTransaction, user } = use(ExpensiaContext)
     const { data: accounts = [] } = useAccounts()
     const { data: customCats = [], isSuccess: customCatsReady } = useCustomCategories()
 
@@ -171,7 +223,7 @@ const TransactionScreen = ({ navigation, route }) => {
         setPrefilled(true)
 
         setTypeTrans(existingTx.type)
-        setText(String(existingTx.amount))
+        setText(formatAmountInput(String(existingTx.amount)) ?? String(existingTx.amount))
         setSelectedDate(existingTx.date)
         setTxtDescription(existingTx.description ?? '')
 
@@ -217,24 +269,21 @@ const TransactionScreen = ({ navigation, route }) => {
         })
     }, [accounts, idTransactionClicked, hasAIPrefill, prefillAccountId, typeTrans, lastUsedLoaded])
 
-    const handleChangeText = (inputText) => {
-        if (inputText === '') { setText(''); return }
-        const numericValue = inputText.replace(/[^0-9.]/g, '')
-        const parts = numericValue.split('.')
-        if (parts.length > 2) return
-        if (parts.length === 2 && parts[1].length > 2) return
+    const handleChangeText = (value) => {
         setTxtEmptyLoad(true)
-        setText(numericValue.replace(/\B(?=(\d{3})+(?!\d))/g, ',').toLocaleString('en-US'))
+        setText(value)
     }
 
     const onPressDelete = async () => {
         await removeTransaction(idTransactionClicked)
-        navigation.goBack()
+        haptics.warning()
+        router.back()
     }
 
     const handleSaveAndGoBack = async () => {
-        if (text === '' || text === '.') {
-            setTxtEmptyLoad(false)
+        if (text === '' || text === '.' || !parseAmountInput(text)) {
+            setTxtEmptyLoad(true)
+            requestAnimationFrame(() => setTxtEmptyLoad(false))
             return
         }
         if (!selectedValue?.id) return
@@ -274,287 +323,160 @@ const TransactionScreen = ({ navigation, route }) => {
                     String(selectedValue.id)
                 ).catch(() => {})
             }
-            navigation.goBack()
+            haptics.success()
+            router.back()
         } finally {
             setIsSaving(false)
         }
     }
 
-    const categoryLabel = selectedCategory
-        ? (user?.language === 'en'
-            ? (selectedCategory.nameEN?.length > 10 ? selectedCategory.nameEN.slice(0, 10) + '...' : selectedCategory.nameEN)
-            : (selectedCategory.nameES?.length > 10 ? selectedCategory.nameES.slice(0, 10) + '...' : selectedCategory.nameES))
-        : ''
-
-    const typeLabel = typeTrans === 'i'
-        ? strings.transactionScreen.headerIncome
-        : typeTrans === 'e' ? strings.transactionScreen.headerExpense : ''
+    const lang = user?.language === 'en' ? 'en' : 'es'
+    const t = strings.transactionScreen
+    const isIncome = typeTrans === 'i'
+    const tone = isIncome ? colors.income : colors.expense
+    const title = idTransactionClicked
+        ? (isIncome ? t.editIncome : t.editExpense)
+        : (isIncome ? t.newIncome : t.newExpense)
+    const categoryName = selectedCategory ? (lang === 'en' ? selectedCategory.nameEN : selectedCategory.nameES) : '—'
 
     return (
-        <SafeAreaView style={styles.mainContainer}>
-                {/* Custom header — bypasses iOS 26 UIKit glass on nav bar buttons */}
-                <View style={styles.customHeader}>
-                    <TouchableOpacity onPress={navigation.goBack} hitSlop={12}>
-                        <Ionicons name="caret-back" size={24} color={Colors.primary} />
-                    </TouchableOpacity>
-                    <View style={styles.headerTitleRow}>
-                        {typeTrans ? (
-                            <>
-                                <Text weight="bold" color="primary" style={styles.headerTxt}>
-                                    {idTransactionClicked
-                                        ? strings.transactionScreen.headerEdit
-                                        : strings.transactionScreen.headerRegister}
-                                </Text>
-                                <GradientText style={styles.headerGradientTxt}>{typeLabel}</GradientText>
-                            </>
-                        ) : null}
-                    </View>
-                    {idTransactionClicked ? (
-                        <TouchableOpacity onPress={() => setModalDeleteTranVisible(true)} hitSlop={12}>
-                            <Ionicons name="trash-outline" size={24} color={Colors.error} />
-                        </TouchableOpacity>
-                    ) : (
-                        <View style={{ width: 24 }} />
-                    )}
-                </View>
-                {isFromIA && (
-                    <View style={styles.iaBanner}>
-                        <View style={styles.iaBannerHeader}>
-                            <MaterialIcons name="auto-awesome" size={14} color={Colors.secondary} />
-                            <Text style={styles.iaBannerLabel}>{strings.transactionScreen.iaBannerLabel}</Text>
-                        </View>
-                        <Text style={styles.iaBannerTranscriptLabel}>{strings.transactionScreen.iaBannerTranscript}</Text>
-                        <Text style={styles.iaBannerTranscript}>{prefillTranscript}</Text>
-                    </View>
-                )}
+        // This screen is a native modal: its pickers need their own sheet host, or they open
+        // underneath it (the app-level provider renders below native modals).
+        <BottomSheetModalProvider>
+        <Screen contentStyle={{ gap: space.xxl, paddingTop: space.l }}>
+            <Stack.Screen options={{ title: '' }} />
+            <Stack.Toolbar placement="left">
+                <Stack.Toolbar.Button icon="xmark" accessibilityLabel="Close" onPress={() => { haptics.light(); router.back() }} />
+            </Stack.Toolbar>
+            <Stack.Toolbar placement="right">
+                <Stack.Toolbar.Button
+                    icon="checkmark"
+                    variant="prominent"
+                    tintColor={isIncome ? colors.incomeStrong : colors.expenseStrong}
+                    disabled={isSaving}
+                    accessibilityLabel={t.saveBtn}
+                    onPress={handleSaveAndGoBack}
+                />
+            </Stack.Toolbar>
 
-                <ScrollView>
-                    <Pressable onPress={Keyboard.dismiss} style={{ flex: 1 }}>
-                        <View style={styles.row}>
-                            <Text weight="bold" color="primary">{strings.transactionScreen.amount}</Text>
-                            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                                <MaterialIcons name="attach-money" size={24} color={Colors.primary} />
-                                <TextInput
-                                    style={[styles.txtInput, txtEmpyLoad ? null : { borderColor: Colors.error, borderWidth: 2 }]}
-                                    onChangeText={handleChangeText}
-                                    value={text}
-                                    keyboardType="decimal-pad"
-                                    returnKeyType="done"
-                                />
-                            </View>
+            {/* Masthead: what this is, then the amount set large */}
+            <View style={{ gap: space.m }}>
+                {typeTrans ? (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s }}>
+                        <Icon name={isIncome ? 'arrow.down.left' : 'arrow.up.right'} md={isIncome ? 'south_west' : 'north_east'} size={12} color={tone} weight="bold" />
+                        <Text variant="caption2" style={{ color: tone, letterSpacing: 1.6, textTransform: 'uppercase' }}>{title}</Text>
+                    </View>
+                ) : null}
+                <AmountInput
+                    value={text}
+                    onChangeText={handleChangeText}
+                    error={!txtEmpyLoad}
+                    color={tone}
+                    autoFocus={!idTransactionClicked && !hasAIPrefill}
+                    size={amountSize(text)}
+                    align="left"
+                />
+                <Rule color={tone} height={2} />
+            </View>
+
+            {isFromIA ? (
+                <View style={{ flexDirection: 'row', gap: space.m }}>
+                    <View style={{ width: 2, borderRadius: 1, backgroundColor: colors.tint }} />
+                    <View style={{ flex: 1, gap: space.s }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                            <LogoMark size={14} />
+                            <Text variant="caption2" color="tint" style={{ letterSpacing: 1.6, textTransform: 'uppercase' }}>{t.iaBannerLabel}</Text>
                         </View>
-                        <View style={styles.row}>
-                            <Text weight="bold" color="primary">{strings.transactionScreen.account}</Text>
-                            <TouchableOpacity activeOpacity={0.5} style={styles.viewFakeInput} onPress={() => setModalSelectVisible(true)}>
-                                <Text
-                                    color="primary"
-                                    style={[styles.txtFakeInput, styles.txtFakeInputEllipsis]}
-                                    numberOfLines={1}
-                                    ellipsizeMode="tail"
-                                >
-                                    {selectedValue?.name ?? ''}
-                                </Text>
-                                <MaterialIcons name="arrow-drop-down" size={24} color={Colors.primary} style={styles.fakeInputChevron} />
-                            </TouchableOpacity>
-                        </View>
-                        <View style={styles.row}>
-                            <Text weight="bold" color="primary">{strings.transactionScreen.date}</Text>
-                            <TouchableOpacity activeOpacity={0.5} style={styles.viewFakeInput} onPress={() => setModalDateVisible(true)}>
-                                <Text color="primary" style={styles.txtFakeInput}>{selectedDate}</Text>
-                                <MaterialIcons name="arrow-drop-down" size={24} color={Colors.primary} />
-                            </TouchableOpacity>
-                        </View>
-                        <View style={styles.row}>
-                            <Text weight="bold" color="primary">{strings.transactionScreen.category}</Text>
-                            <TouchableOpacity activeOpacity={0.5} style={styles.viewFakeInput} onPress={() => setModalSelectCategoryVisible(true)}>
-                                <Text color="primary" style={styles.txtFakeInput}>{categoryLabel}</Text>
-                                <MaterialIcons name="arrow-drop-down" size={24} color={Colors.primary} />
-                            </TouchableOpacity>
-                        </View>
-                        <View style={{ marginTop: '8%', marginHorizontal: '9%' }}>
-                            <Text weight="bold" color="primary" style={{ marginBottom: 10 }}>
-                                {strings.transactionScreen.description} <Text>{strings.transactionScreen.optional}</Text>
-                            </Text>
-                            <TextInput
-                                style={[styles.txtInput, styles.txtDescription]}
-                                onChangeText={setTxtDescription}
-                                multiline
-                                inputMode="text"
-                                blurOnSubmit
-                                value={txtDescription}
-                                returnKeyType="done"
-                                maxLength={125}
-                            />
-                        </View>
-                        <TouchableOpacity style={styles.touchBtn} onPress={handleSaveAndGoBack}>
-                            <View style={[styles.btnContainer, isSaving && { backgroundColor: Colors.accent }]}>
-                                <Text color="light" style={styles.txtBtn}>
-                                    {isSaving ? strings.transactionScreen.savingTxt : strings.transactionScreen.saveBtn}
-                                </Text>
-                            </View>
-                        </TouchableOpacity>
-                    </Pressable>
-                    <ModalSelectCategory
-                        modalVisible={modalSelectCategoryVisible}
-                        setModalVisible={setModalSelectCategoryVisible}
-                        selectedValue={selectedCategory}
-                        handleSelectedModal={setSelectedCategory}
-                        type={typeTrans}
+                        <Text variant="title3" weight="normal" style={{ fontStyle: 'italic', lineHeight: 26 }}>“{prefillTranscript}”</Text>
+                    </View>
+                </View>
+            ) : null}
+
+            <View>
+                <Field
+                    index={1}
+                    label={t.accountLabel}
+                    value={selectedValue?.name ?? '—'}
+                    icon={selectedValue?.icon || 'bank'}
+                    iconColor={selectedValue ? accountColorMap(accounts).get(selectedValue.id) : undefined}
+                    onPress={() => setModalSelectVisible(true)}
+                />
+                <Rule />
+                <Field
+                    index={2}
+                    label={t.categoryLabel}
+                    value={categoryName}
+                    icon={selectedCategory?.icon || 'shape-outline'}
+                    iconColor={selectedCategory ? categoryColor(selectedCategory) : tone}
+                    onPress={() => setModalSelectCategoryVisible(true)}
+                />
+                <Rule />
+                <Field index={3} label={t.dateLabel} value={formatDayHeader(selectedDate, lang)} onPress={() => setModalDateVisible(true)} />
+                <Rule />
+                <View style={{ gap: space.s, paddingTop: space.l, paddingBottom: space.l }}>
+                    <FieldLabel index={4} label={t.noteLabel} />
+                    <TextInput
+                        value={txtDescription}
+                        onChangeText={setTxtDescription}
+                        placeholder={t.descriptionPlaceholder}
+                        placeholderTextColor={colors.tertiaryLabel}
+                        selectionColor={colors.tint}
+                        multiline
+                        maxLength={125}
+                        blurOnSubmit
+                        returnKeyType="done"
+                        accessibilityLabel={t.noteLabel}
+                        style={{ color: colors.label, fontSize: 19, lineHeight: 26, padding: 0, minHeight: 28, ...font('400') }}
                     />
-                    <ModalSelect
-                        modalVisible={modalSelectVisible}
-                        setModalVisible={setModalSelectVisible}
-                        data={accounts}
-                        selectedValue={selectedValue ?? {}}
-                        handleSelectedModal={setSelectedValue}
-                        lastUsedAccount={lastUsedAccount}
-                    />
-                    <ModalDate
-                        modalVisible={modalDateVisible}
-                        setModalVisible={setModalDateVisible}
-                        selectedDate={selectedDate}
-                        setSelectedDate={setSelectedDate}
-                    />
-                    <ModalDelete
-                        title={strings.modalDelete.titleDeleteTran}
-                        description={strings.modalDelete.descriptionDeleteTran}
-                        modalVisible={modalDeleteTranVisible}
-                        setModalVisible={setModalDeleteTranVisible}
-                        onPressDelete={onPressDelete}
-                    />
-                </ScrollView>
-        </SafeAreaView>
+                </View>
+                <Rule />
+            </View>
+
+            {idTransactionClicked ? (
+                <HapticPressable
+                    haptic="none"
+                    pressScale={0.97}
+                    onPress={() => setModalDeleteTranVisible(true)}
+                    accessibilityRole="button"
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: space.s, alignSelf: 'flex-start', paddingVertical: space.s }}
+                >
+                    <Icon name="trash" md="delete" size={15} color={colors.danger} />
+                    <Text variant="callout" weight="medium" color="danger">{t.deleteBtn}</Text>
+                </HapticPressable>
+            ) : null}
+
+            <ModalSelectCategory
+                modalVisible={modalSelectCategoryVisible}
+                setModalVisible={setModalSelectCategoryVisible}
+                selectedValue={selectedCategory}
+                handleSelectedModal={setSelectedCategory}
+                type={typeTrans}
+            />
+            <ModalSelect
+                modalVisible={modalSelectVisible}
+                setModalVisible={setModalSelectVisible}
+                data={accounts}
+                selectedValue={selectedValue ?? {}}
+                handleSelectedModal={setSelectedValue}
+                lastUsedAccount={lastUsedAccount}
+            />
+            <ModalDate
+                modalVisible={modalDateVisible}
+                setModalVisible={setModalDateVisible}
+                selectedDate={selectedDate}
+                setSelectedDate={setSelectedDate}
+                title={t.dateLabel}
+            />
+            <ModalDelete
+                title={strings.modalDelete.titleDeleteTran}
+                description={strings.modalDelete.descriptionDeleteTran}
+                modalVisible={modalDeleteTranVisible}
+                setModalVisible={setModalDeleteTranVisible}
+                onPressDelete={onPressDelete}
+            />
+        </Screen>
+        </BottomSheetModalProvider>
     )
 }
 
 export default TransactionScreen
-
-const styles = StyleSheet.create({
-    mainContainer: {
-        flex: 1,
-        backgroundColor: Colors.light,
-    },
-    customHeader: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingHorizontal: 20,
-        paddingVertical: 20,
-        borderBottomWidth: 1,
-        borderColor: Colors.sheetBorder,
-    },
-    headerTitleRow: {
-        flex: 1,
-        flexDirection: 'row',
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    headerTxt: {
-        fontSize: 20,
-    },
-    headerGradientTxt: {
-        fontFamily: 'Poppins-SemiBold',
-        fontSize: 20,
-    },
-    txtInput: {
-        backgroundColor: Colors.white,
-        height: 40,
-        width: 150,
-        borderRadius: 10,
-        paddingHorizontal: 15,
-        fontFamily: 'Poppins-Light',
-        fontSize: 15,
-        borderWidth: 0.5,
-        borderColor: Colors.secondary,
-        color: Colors.primary
-    },
-    row: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginTop: '8%',
-        marginHorizontal: '9%'
-    },
-    viewFakeInput: {
-        backgroundColor: Colors.white,
-        height: 40,
-        width: 150,
-        borderRadius: 10,
-        paddingHorizontal: 15,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        borderWidth: 0.5,
-        borderColor: Colors.secondary,
-    },
-    txtFakeInput: {
-        fontFamily: 'Poppins-Light',
-        fontSize: 15,
-        color: Colors.primary
-    },
-    txtFakeInputEllipsis: {
-        flex: 1,
-        minWidth: 0,
-    },
-    fakeInputChevron: {
-        flexShrink: 0,
-    },
-    btnContainer: {
-        backgroundColor: Colors.secondary,
-        paddingVertical: 10,
-        width: '82%',
-        borderRadius: 10
-    },
-    txtBtn: {
-        textAlign: 'center'
-    },
-    txtDescription: {
-        width: '100%',
-        height: 150,
-        textAlignVertical: 'top',
-        paddingTop: 15,
-        paddingBottom: 15
-    },
-    touchBtn: {
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginTop: '10%',
-    },
-    iaBanner: {
-        marginHorizontal: 20,
-        marginTop: 12,
-        marginBottom: 4,
-        padding: 12,
-        borderRadius: 10,
-        backgroundColor: Colors.secondary + '12',
-        borderWidth: 1,
-        borderColor: Colors.secondary + '44',
-    },
-    iaBannerHeader: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 5,
-        marginBottom: 6,
-    },
-    iaBannerLabel: {
-        color: Colors.secondary,
-        fontSize: 11,
-        fontFamily: 'Poppins-SemiBold',
-        letterSpacing: 0.4,
-        textTransform: 'uppercase',
-    },
-    iaBannerTranscriptLabel: {
-        color: Colors.primary,
-        fontSize: 11,
-        fontFamily: 'Poppins-SemiBold',
-        opacity: 0.6,
-        marginBottom: 2,
-    },
-    iaBannerTranscript: {
-        color: Colors.primary,
-        fontSize: 13,
-        fontFamily: 'Poppins-Light',
-        fontStyle: 'italic',
-        lineHeight: 18,
-    },
-})
