@@ -186,6 +186,19 @@ const SettingsScreen = () => {
 
   const initial = (user?.name ?? '?').trim().charAt(0).toUpperCase()
 
+  // Logging out and deleting all data end the same way: nothing left on the device, the
+  // profile included, so the app goes back to the welcome screen (the root layout's guard).
+  // With a session, both close it first; the account's data stays in the cloud.
+  const resetDevice = async () => {
+    if (isLoggedIn) await logout()
+    try {
+      await disableDailyReminder()
+      await deleteUser()
+    } catch (error) {
+      console.log('Error resetting the device:', error)
+    }
+  }
+
   // Who is using the app and where their data lives (this phone, or the account's email)
   const profileCard = (
     <Card style={{ flexDirection: 'row', alignItems: 'center', gap: space.l }}>
@@ -456,15 +469,8 @@ const SettingsScreen = () => {
         modalVisible={deleteAllVisible}
         setModalVisible={setDeleteAllVisible}
         title={t.deleteAll}
-        description={t.deleteAllModal}
-        onPressDelete={async () => {
-          try {
-            await disableDailyReminder()
-            await deleteUser()
-          } catch (error) {
-            console.log('Error deleting user:', error)
-          }
-        }}
+        description={isLoggedIn ? t.deleteAllModalSignedIn : t.deleteAllModal}
+        onPressDelete={resetDevice}
       />
       <ModalDelete
         modalVisible={logoutVisible}
@@ -472,17 +478,7 @@ const SettingsScreen = () => {
         title={t.logoutModalTitle}
         description={unsyncedCount > 0 ? `${t.logoutModalUnsynced(unsyncedCount)} ${t.logoutModalDesc}` : t.logoutModalDesc}
         confirmButtonLabel={t.logout}
-        onPressDelete={async () => {
-          // Logging out leaves nothing behind, the profile included, so the app goes back to
-          // the welcome screen (the root layout's guard) instead of an empty app with a name.
-          await logout()
-          try {
-            await disableDailyReminder()
-            await deleteUser()
-          } catch (error) {
-            console.log('Error clearing the profile on logout:', error)
-          }
-        }}
+        onPressDelete={resetDevice}
       />
     </Screen>
   )
