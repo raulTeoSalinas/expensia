@@ -73,14 +73,16 @@ function txDelta(tx) {
 
 const round2 = n => Math.round(n * 100) / 100
 
-// What to do after a failed request. A 401/403/429 or an expired session means
-// every request will fail for now (no session, email not verified yet, rate limit),
-// so stop and try again on the next sync instead of marking rows as failed.
-function classify({ errorType, status }) {
+// What to do after a failed request. A 401, a 429, an expired session or a 403 for an
+// unverified email means every request will fail for now, so stop and try again on the
+// next sync instead of marking rows as failed. Any other 403 ('Forbidden': the row
+// belongs to someone else) is about that one row and must not hold up the rest.
+function classify({ errorType, status, errorMessage }) {
   if (errorType === null) return 'ok'
   if (errorType === ErrorType.NETWORK || errorType === ErrorType.SESSION_EXPIRED) return 'stop'
   if (errorType === ErrorType.SERVER) return 'later'
-  if (status === 401 || status === 403 || status === 429) return 'stop'
+  if (status === 401 || status === 429) return 'stop'
+  if (status === 403 && errorMessage === 'Email not verified') return 'stop'
   return 'rejected'
 }
 
@@ -406,7 +408,27 @@ async function pushRow(entity, localId, endpoint, body) {
   const outcome = classify(res)
   if (outcome === 'ok') {
     const backendId = responseId(res.data)
-    if (backendId) await markSynced(entity, localId, backendId)
+    if (!backendId) return true
+    // A 200 is a replay: an earlier POST made the row but its response was lost, and
+    // the server kept the values of that first POST. Send the row as it is now, or the
+    // pull that follows would put the old values back.
+    if (res.status === 200) {
+      const patch = entity === 'transaction' ? body : await updateBody(entity, localId)
+      const [patchEndpoint, method] = resolveEndpoint(entity, 'UPDATE', {}, backendId)
+      const patched = await callAPI(patchEndpoint, { method, body: JSON.stringify(patch) })
+      const patchOutcome = classify(patched)
+      if (patchOutcome !== 'ok') {
+        await runSQL('UPDATE ' + entityTable(entity) + ' SET backendId = ? WHERE id = ?', [backendId, localId])
+        if (patchOutcome === 'rejected') {
+          await markFailed(entity, localId)
+          return true
+        }
+        await enqueue(entity, 'UPDATE', localId, patch)
+        await setStatus(entity, localId, 'pending')
+        return patchOutcome === 'later'
+      }
+    }
+    await markSynced(entity, localId, backendId)
     return true
   }
   if (outcome === 'rejected') {
@@ -480,20 +502,31 @@ export const initialSync = syncAll
 // uploads it; a rejected change to an uploaded row is queued again with its
 // current values. Then runs a full sync.
 
+async function resetFailed(entity, localId) {
+  const row = await queryOneSQL(`SELECT backendId, syncStatus FROM ${entityTable(entity)} WHERE id = ?`, [localId])
+  if (row?.syncStatus !== 'failed') return
+  await runSQL('DELETE FROM sync_queue WHERE entity = ? AND localId = ?', [entity, localId])
+  if (row.backendId) {
+    await enqueue(entity, 'UPDATE', localId, await updateBody(entity, localId))
+    await setStatus(entity, localId, 'pending')
+  } else {
+    await setStatus(entity, localId, 'local')
+  }
+}
+
 export async function retryItem(entity, localId) {
   const table = entityTable(entity)
-  const row = await queryOneSQL(`SELECT backendId, syncStatus FROM ${table} WHERE id = ?`, [localId])
+  const row = await queryOneSQL(`SELECT * FROM ${table} WHERE id = ?`, [localId])
   if (!row) return false
 
-  if (row.syncStatus === 'failed') {
-    await runSQL('DELETE FROM sync_queue WHERE entity = ? AND localId = ?', [entity, localId])
-    if (row.backendId) {
-      await enqueue(entity, 'UPDATE', localId, await updateBody(entity, localId))
-      await setStatus(entity, localId, 'pending')
-    } else {
-      await setStatus(entity, localId, 'local')
-    }
+  // A transaction cannot go up before its account, and only the transaction screen has a
+  // Retry button, so retrying a transaction also retries an account or custom category
+  // the server rejected.
+  if (entity === 'transaction') {
+    await resetFailed('account', row.accountId)
+    if (row.customCategoryId) await resetFailed('customCategory', row.customCategoryId)
   }
+  await resetFailed(entity, localId)
 
   const ok = await syncAll()
   const after = await queryOneSQL(`SELECT syncStatus FROM ${table} WHERE id = ?`, [localId])

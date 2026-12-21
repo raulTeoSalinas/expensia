@@ -96,7 +96,7 @@ export async function callAPI(endpoint, options = {}) {
     }
 
     const data = await res.json()
-    return { data, errorType: null }
+    return { data, errorType: null, status: res.status }
 
   } catch {
     // fetch() throws on network errors (no connection, timeout)
