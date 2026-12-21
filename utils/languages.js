@@ -107,6 +107,7 @@ export const es = {
         ]
     },
     mainScreen: {
+        scrollToTop: "Volver al inicio",
         headerDarkTxt: "Hola, ",
         rowDescription: "Balance en ",
         transferBtn: " Transferir",
@@ -623,6 +624,7 @@ export const en = {
         ]
     },
     mainScreen: {
+        scrollToTop: "Back to top",
         headerDarkTxt: "Hello, ",
         rowDescription: "Balance in ",
         transferBtn: " Transfer",
