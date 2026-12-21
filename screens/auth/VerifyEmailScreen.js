@@ -82,7 +82,7 @@ const VerifyEmailScreen = () => {
       setCooldown(0) // nothing was sent: it can be tried again right away
       // Confirmed meanwhile (another device, or the code arrived and was used): take the
       // verified account as it is now and finish as if the code had just been entered.
-      if (e?.status === 409 && e.message === 'Email already verified') {
+      if (e?.status === 409 && (e.code === 'email_already_verified' || e.message === 'Email already verified')) {
         const fresh = await refreshUser()
         if (fresh?.emailVerified) {
           haptics.success()

@@ -179,6 +179,32 @@ export function authErrorMessage(error, t, { provider } = {}) {
   if (!error?.errorType || error.errorType === ErrorType.NETWORK || error.errorType === ErrorType.SERVER) return t.errorNetwork
   if (error.errorType === ErrorType.SESSION_EXPIRED) return t.errorSessionExpired
   if (error.status === 429) return t.errorTooMany
+  // The API's `code` for each error (expensia-api); the English text below is for older servers
+  switch (error.code) {
+    case 'invalid_credentials':
+      return t.errorCredentials
+    case 'email_in_use':
+      return t.errorEmailInUse
+    case 'invalid_code':
+      return t.errorCode
+    case 'registration_disabled':
+      return t.errorRegisterClosed
+    case 'invalid_token':
+      return provider === 'google' ? t.errorGoogle : provider === 'apple' ? t.errorApple : t.errorGeneric
+    case 'token_no_email':
+      return t.errorProviderNoEmail
+    case 'password_too_short':
+      return t.errorPasswordShort(MIN_PASSWORD_LENGTH)
+    // Apple or Google gave an email that already has an account with a password, and the
+    // provider doesn't own that address (not gmail.com, icloud.com...): it isn't linked
+    case 'account_exists_link_required':
+      return t.errorLinkWithPassword
+    case 'provider_not_configured':
+    case 'provider_unavailable':
+      return t.errorUnavailable
+    case 'rate_limited':
+      return t.errorTooMany
+  }
   switch (error.message) {
     case 'Invalid credentials':
       return t.errorCredentials
