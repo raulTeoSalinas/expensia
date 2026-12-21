@@ -7,6 +7,7 @@ export async function initDB() {
   await db.execAsync(`
     PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
+    PRAGMA busy_timeout = 5000;
 
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
@@ -80,8 +81,28 @@ export async function queryOneSQL(sql, params = []) {
   return getDB().getFirstAsync(sql, params)
 }
 
-// Runs fn inside one SQLite transaction: its writes land together, or none do if it throws.
-// Much faster than committing each statement on its own when writing thousands of rows.
+// How long a write waits for the sync to finish writing a page, instead of failing
+// with "database is locked" (a page of 500 rows takes a fraction of a second)
+const BUSY_TIMEOUT_MS = 5000
+
+// Runs fn inside one exclusive SQLite transaction: its writes land together, or none do if it
+// throws. It runs on a connection of its own (withExclusiveTransactionAsync), so a write the
+// user makes meanwhile is never part of it: that write waits for the commit, and survives a
+// rollback. fn gets that connection's helpers ({ run, query, queryOne }) and must use them,
+// not runSQL & co.
+//
+// The connection is new: no PRAGMA set in initDB applies to it. foreign_keys can't be turned
+// on inside a transaction, so ON DELETE CASCADE does not run there: delete child rows yourself.
 export async function inTransaction(fn) {
-  return getDB().withTransactionAsync(fn)
+  return getDB().withExclusiveTransactionAsync(async (txn) => {
+    await txn.execAsync(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`)
+    // BEGIN is deferred: take the write lock now, waiting for a user write in progress. Reading
+    // first and writing later could fail outright if the user wrote in between.
+    await txn.execAsync('DELETE FROM sync_queue WHERE 0')
+    await fn({
+      run: (sql, params = []) => txn.runAsync(sql, params),
+      query: (sql, params = []) => txn.getAllAsync(sql, params),
+      queryOne: (sql, params = []) => txn.getFirstAsync(sql, params),
+    })
+  })
 }
