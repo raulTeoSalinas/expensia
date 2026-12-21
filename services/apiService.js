@@ -161,6 +161,10 @@ export const resetPassword = ({ email, code, newPassword }) => authPost('/api/au
 /** The signed-in account as the API has it now: { data: { user } } or an errorType. */
 export const fetchUser = (id) => callAPI(`/api/users/${encodeURIComponent(id)}`)
 
+// The API's rules, shared by the forms and their texts
+export const MIN_PASSWORD_LENGTH = 6
+export const CODE_LENGTH = 6
+
 /**
  * What to tell the user about a failed auth call, from strings.authScreen. `provider` ('apple' |
  * 'google') names the account a rejected Apple/Google token came from.
@@ -186,6 +190,6 @@ export function authErrorMessage(error, t, { provider } = {}) {
     case 'Token has no email':
       return t.errorProviderNoEmail
     default:
-      return error.message?.startsWith('Password must be') ? t.errorPasswordShort : t.errorGeneric
+      return error.message?.startsWith('Password must be') ? t.errorPasswordShort(MIN_PASSWORD_LENGTH) : t.errorGeneric
   }
 }

@@ -4,13 +4,12 @@ import { Stack, useLocalSearchParams } from 'expo-router'
 import Text from '@components/Text'
 import { Button, Screen } from '@components/ui'
 import { useAuth } from '@context/authContext'
-import { authErrorMessage, resendVerification, verifyEmail } from '../../services/apiService'
+import { authErrorMessage, CODE_LENGTH, resendVerification, verifyEmail } from '../../services/apiService'
 import haptics from '@utils/haptics'
 import { space } from '@theme/tokens'
 import { OnboardingHeading } from '../CreateAccountsScreen'
 import { CodeField, FormLink, useAuthFinish, useAuthLanguage, useAuthStrings, useCloseAuth } from './flow'
 
-const CODE_LENGTH = 6
 const RESEND_COOLDOWN_S = 30
 
 const VerifyEmailScreen = () => {
@@ -118,7 +117,7 @@ const VerifyEmailScreen = () => {
         step={t.verifyStep}
         title={t.verifyTitleH}
         accent={t.verifyAccent}
-        subtitle={t.verifySent(backendUser?.pendingEmail ?? backendUser?.email ?? '')}
+        subtitle={t.verifySent(backendUser?.pendingEmail ?? backendUser?.email ?? '', CODE_LENGTH)}
       />
 
       <View style={{ gap: space.s }}>

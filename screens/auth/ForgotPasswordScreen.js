@@ -1,13 +1,12 @@
 import { useRef, useState } from 'react'
 import { useLocalSearchParams } from 'expo-router'
 import { Button, Screen } from '@components/ui'
-import { authErrorMessage, forgotPassword, resetPassword } from '../../services/apiService'
+import { authErrorMessage, CODE_LENGTH, forgotPassword, MIN_PASSWORD_LENGTH, resetPassword } from '../../services/apiService'
 import haptics from '@utils/haptics'
 import { space } from '@theme/tokens'
 import { OnboardingHeading } from '../CreateAccountsScreen'
 import { AuthField, FieldStack, useAuthFinish, useAuthLanguage, useAuthStrings } from './flow'
 
-const MIN_PASSWORD = 6
 
 // Two steps on one screen: the email gets a code, then the code and a new password sign in.
 const ForgotPasswordScreen = () => {
@@ -47,7 +46,7 @@ const ForgotPasswordScreen = () => {
     })
 
   const mismatch = confirm.length >= password.length && confirm !== password
-  const resetReady = code.trim().length === 6 && password.length >= MIN_PASSWORD && confirm === password
+  const resetReady = code.trim().length === CODE_LENGTH && password.length >= MIN_PASSWORD_LENGTH && confirm === password
 
   const reset = () =>
     resetReady &&
@@ -104,17 +103,17 @@ const ForgotPasswordScreen = () => {
           error={codeError}
           value={code}
           onChangeText={clearError((v) => setCode(v.replace(/\D/g, '').slice(0, 6)))}
-          placeholder="000000"
+          placeholder={'0'.repeat(CODE_LENGTH)}
           keyboardType="number-pad"
           textContentType="oneTimeCode"
           autoComplete="one-time-code"
-          maxLength={6}
+          maxLength={CODE_LENGTH}
           autoFocus
         />
         <AuthField
           ref={passwordRef}
           index={2}
-          label={`${t.newPassword} · ${t.minChars}`}
+          label={`${t.newPassword} · ${t.minChars(MIN_PASSWORD_LENGTH)}`}
           value={password}
           onChangeText={clearError(setPassword)}
           placeholder="••••••"

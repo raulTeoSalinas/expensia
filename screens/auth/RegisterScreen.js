@@ -2,17 +2,15 @@ import { use, useRef, useState } from 'react'
 import { router, useLocalSearchParams } from 'expo-router'
 import { Button, Screen } from '@components/ui'
 import { ExpensiaContext } from '@context/expensiaContext'
-import { authErrorMessage, register } from '../../services/apiService'
+import { authErrorMessage, MIN_PASSWORD_LENGTH, register } from '../../services/apiService'
 import haptics from '@utils/haptics'
 import { space } from '@theme/tokens'
 import { OnboardingHeading } from '../CreateAccountsScreen'
 import { AuthField, FieldStack, useAuthFinish, useAuthLanguage, useAuthStrings } from './flow'
 import { getAuthName } from '@utils/authLanguage'
 
-const MIN_PASSWORD = 6
-
 // Which field shows a failed sign-up's message (it replaces that field's label)
-const fieldFor = (message, t) => (message === t.errorEmailInUse ? 'email' : message === t.errorPasswordShort ? 'password' : 'confirm')
+const fieldFor = (message, t) => (message === t.errorEmailInUse ? 'email' : message === t.errorPasswordShort(MIN_PASSWORD_LENGTH) ? 'password' : 'confirm')
 
 const RegisterScreen = () => {
   const t = useAuthStrings().authScreen
@@ -33,7 +31,7 @@ const RegisterScreen = () => {
 
   // Only once the second field is as long as the first, so it doesn't turn red while typing
   const mismatch = confirm.length >= password.length && confirm !== password
-  const ready = name.trim() && email.trim() && password.length >= MIN_PASSWORD && confirm === password
+  const ready = name.trim() && email.trim() && password.length >= MIN_PASSWORD_LENGTH && confirm === password
   const errorAt = error ? fieldFor(error, t) : mismatch ? 'confirm' : null
   const message = error ?? (mismatch ? t.errorMismatch : null)
 
@@ -98,7 +96,7 @@ const RegisterScreen = () => {
         <AuthField
           ref={passwordRef}
           index={3}
-          label={`${t.password} · ${t.minChars}`}
+          label={`${t.password} · ${t.minChars(MIN_PASSWORD_LENGTH)}`}
           error={errorAt === 'password' ? message : null}
           value={password}
           onChangeText={clearError(setPassword)}

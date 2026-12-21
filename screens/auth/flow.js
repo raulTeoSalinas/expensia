@@ -92,7 +92,7 @@ export function FieldStack({ children }) {
   )
 }
 
-/** The 6-digit code as one large underlined input, like the welcome screen's name. */
+/** The email code as one large underlined input, like the welcome screen's name. */
 export function CodeField({ label, error, value, ...input }) {
   const colors = useColors()
   const [focused, setFocused] = useState(false)
