@@ -5,11 +5,12 @@ import { router, Stack, useLocalSearchParams } from 'expo-router'
 import { Button, Screen } from '@components/ui'
 import { useAuth } from '@context/authContext'
 import { useColors } from '@context/themeContext'
-import { authErrorMessage, login, signInWithApple } from '../../services/apiService'
+import { authErrorMessage, login, signInWithApple, signInWithGoogle } from '../../services/apiService'
+import { getGoogleIdToken, googleSignInAvailable } from '@utils/googleSignIn'
 import haptics from '@utils/haptics'
 import { space } from '@theme/tokens'
 import { OnboardingHeading } from '../CreateAccountsScreen'
-import { AuthField, FieldStack, FormLink, OrDivider, useAuthLanguage, useAuthStrings, useCloseAuth } from './flow'
+import { AuthField, FieldStack, FormLink, GoogleButton, OrDivider, useAuthLanguage, useAuthStrings, useCloseAuth } from './flow'
 
 const SignInScreen = () => {
   const colors = useColors()
@@ -24,7 +25,7 @@ const SignInScreen = () => {
   const [appleAvailable, setAppleAvailable] = useState(false)
   const [email, setEmail] = useState(typeof params.email === 'string' ? params.email : '')
   const [password, setPassword] = useState('')
-  const [busy, setBusy] = useState(null) // 'apple' | 'email' while a request is out
+  const [busy, setBusy] = useState(null) // 'apple' | 'google' | 'email' while a request is out
   const [error, setError] = useState(null)
 
   useEffect(() => {
@@ -66,6 +67,23 @@ const SignInScreen = () => {
     }
   }
 
+  const signInGoogle = async () => {
+    if (busy) return
+    setError(null)
+    setBusy('google')
+    try {
+      const idToken = await getGoogleIdToken()
+      if (!idToken) return // closed the account picker
+      await finish(await signInWithGoogle({ idToken, locale: language }))
+    } catch (e) {
+      haptics.error()
+      // An API error has its own message; anything else came from Google's sheet
+      setError(e?.errorType ? authErrorMessage(e, t) : t.errorGoogle)
+    } finally {
+      setBusy(null)
+    }
+  }
+
   const signInEmail = async () => {
     if (busy || !email.trim() || !password) return
     setError(null)
@@ -96,19 +114,26 @@ const SignInScreen = () => {
 
       <OnboardingHeading step={t.signInStep} title={t.signInTitle} accent={t.signInAccent} subtitle={t.intro} />
 
-      {appleAvailable ? (
+      {appleAvailable || googleSignInAvailable ? (
         <View style={{ gap: space.xl }}>
-          <AppleAuthentication.AppleAuthenticationButton
-            buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
-            buttonStyle={
-              colors.scheme === 'dark'
-                ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE
-                : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK
-            }
-            cornerRadius={26}
-            style={{ height: 52, opacity: busy === 'apple' ? 0.6 : 1 }}
-            onPress={signInApple}
-          />
+          <View style={{ gap: space.m }}>
+            {appleAvailable ? (
+              <AppleAuthentication.AppleAuthenticationButton
+                buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
+                buttonStyle={
+                  colors.scheme === 'dark'
+                    ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE
+                    : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK
+                }
+                cornerRadius={26}
+                style={{ height: 52, opacity: busy === 'apple' ? 0.6 : 1 }}
+                onPress={signInApple}
+              />
+            ) : null}
+            {googleSignInAvailable ? (
+              <GoogleButton title={t.googleBtn} onPress={signInGoogle} busy={busy === 'google'} disabled={!!busy && busy !== 'google'} />
+            ) : null}
+          </View>
           <OrDivider label={t.or} />
         </View>
       ) : null}

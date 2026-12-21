@@ -405,6 +405,8 @@ export const es = {
         errorRegisterClosed: "Por ahora no se pueden crear cuentas nuevas.",
         errorPasswordShort: "La contraseña debe tener al menos 6 caracteres.",
         errorProvider: "No se pudo confirmar tu cuenta de Apple. Intenta de nuevo.",
+        errorGoogle: "No se pudo confirmar tu cuenta de Google. Intenta de nuevo.",
+        googleBtn: "Continuar con Google",
         errorGeneric: "Algo salió mal. Intenta de nuevo.",
     },
     settingsScreen: {
@@ -977,6 +979,8 @@ export const en = {
         errorRegisterClosed: "New accounts can't be created right now.",
         errorPasswordShort: "The password must be at least 6 characters.",
         errorProvider: "Couldn't confirm your Apple account. Try again.",
+        errorGoogle: "Couldn't confirm your Google account. Try again.",
+        googleBtn: "Continue with Google",
         errorGeneric: "Something went wrong. Try again.",
     },
     settingsScreen: {

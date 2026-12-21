@@ -144,6 +144,7 @@ export const login = (email, password) => authPost('/api/auth/login', { email, p
 export const register = ({ name, email, password, locale }) => authPost('/api/auth/register', { name, email, password, locale })
 export const signInWithApple = ({ identityToken, authorizationCode, name, locale }) =>
   authPost('/api/auth/apple', { identityToken, authorizationCode, name, locale })
+export const signInWithGoogle = ({ idToken, locale }) => authPost('/api/auth/google', { idToken, locale })
 export const verifyEmail = (code) => authPost('/api/auth/verify-email', { code }, { withSession: true })
 export const resendVerification = (locale) => authPost('/api/auth/resend-verification', { locale }, { withSession: true })
 export const forgotPassword = (email, locale) => authPost('/api/auth/forgot-password', { email, locale })
