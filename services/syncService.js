@@ -435,6 +435,25 @@ async function pullFromBackend() {
 // A create the server already had (an earlier request landed but its response was lost)
 // comes back with the values of that first request. Send the row as it is now, or the
 // pull that follows would put the old values back. Returns false when the run must stop.
+async function settleReplay(entity, localId, backendId, body) {
+  const patch = entity === 'transaction' ? body : await updateBody(entity, localId)
+  const [patchEndpoint, method] = resolveEndpoint(entity, 'UPDATE', {}, backendId)
+  const patched = await callAPI(patchEndpoint, { method, body: JSON.stringify(patch) })
+  const patchOutcome = classify(patched)
+  if (patchOutcome === 'ok') {
+    await markSynced(entity, localId, backendId)
+    return true
+  }
+  await runSQL('UPDATE ' + entityTable(entity) + ' SET backendId = ? WHERE id = ?', [backendId, localId])
+  if (patchOutcome === 'rejected') {
+    await markFailed(entity, localId)
+    return true
+  }
+  await enqueue(entity, 'UPDATE', localId, patch)
+  await setStatus(entity, localId, 'pending')
+  return patchOutcome === 'later'
+}
+
 async function pushRow(entity, localId, endpoint, body) {
   const res = await callAPI(endpoint, {
     method: 'POST',
@@ -444,25 +463,8 @@ async function pushRow(entity, localId, endpoint, body) {
   if (outcome === 'ok') {
     const backendId = responseId(res.data)
     if (!backendId) return true
-    // A 200 is a replay: an earlier POST made the row but its response was lost, and
-    // the server kept the values of that first POST. Send the row as it is now, or the
-    // pull that follows would put the old values back.
-    if (res.status === 200) {
-      const patch = entity === 'transaction' ? body : await updateBody(entity, localId)
-      const [patchEndpoint, method] = resolveEndpoint(entity, 'UPDATE', {}, backendId)
-      const patched = await callAPI(patchEndpoint, { method, body: JSON.stringify(patch) })
-      const patchOutcome = classify(patched)
-      if (patchOutcome !== 'ok') {
-        await runSQL('UPDATE ' + entityTable(entity) + ' SET backendId = ? WHERE id = ?', [backendId, localId])
-        if (patchOutcome === 'rejected') {
-          await markFailed(entity, localId)
-          return true
-        }
-        await enqueue(entity, 'UPDATE', localId, patch)
-        await setStatus(entity, localId, 'pending')
-        return patchOutcome === 'later'
-      }
-    }
+    // A 200 is a replay (a 201 is a new row)
+    if (res.status === 200) return settleReplay(entity, localId, backendId, body)
     await markSynced(entity, localId, backendId)
     return true
   }
@@ -474,6 +476,102 @@ async function pushRow(entity, localId, endpoint, body) {
   return outcome === 'later'
 }
 
+// ─── Transactions go up in batches ────────────────────────────────────────────
+// POST /api/transactions/batch takes up to 200 rows and answers each one: created,
+// existing (that clientId was already on the server: nothing changes, so a batch can be
+// sent again safely) or rejected. One request per 200 rows instead of one per row.
+
+const BATCH_SIZE = 200
+// Set when the server has no batch route (404, an API from before it): one POST per row
+let batchUnsupported = false
+
+// Whether the server's copy of a transaction matches what the device would send
+function sameTransaction(remote, body) {
+  return (
+    remote.type === body.type &&
+    Number(remote.amount) === Number(body.amount) &&
+    String(remote.date).slice(0, 10) === body.date &&
+    (remote.description ?? null) === (body.description ?? null) &&
+    (remote.idAccount ?? null) === body.idAccount &&
+    (remote.idCustomCategory ?? remote.customCategory?.id ?? null) === (body.idCustomCategory ?? null) &&
+    (remote.idGlobalCategory ?? remote.globalCategory?.id ?? null) === (body.idGlobalCategory ?? null)
+  )
+}
+
+// One by one, as before the batch route existed. Returns false when the run must stop.
+async function pushTransactionsOneByOne(rows) {
+  for (const { id, body } of rows) {
+    const ok = await pushRow('transaction', id, '/api/transactions', body)
+    if (!ok) return false
+  }
+  return true
+}
+
+// Returns false when the run must stop (no network, 5xx, session or email problem):
+// whatever did not get an answer stays 'local' for the next sync.
+async function pushBatch(rows) {
+  const res = await callAPI('/api/transactions/batch', {
+    method: 'POST',
+    body: JSON.stringify({ transactions: rows.map(({ id, body }) => ({ ...body, clientId: id })) }),
+  })
+  if (res.errorType === ErrorType.CLIENT && res.status === 404) {
+    batchUnsupported = true
+    return pushTransactionsOneByOne(rows)
+  }
+  const outcome = classify(res)
+  if (outcome === 'stop' || outcome === 'later') return false
+  if (outcome === 'rejected' || !Array.isArray(res.data?.results)) {
+    // The batch as a whole was refused (too large, malformed): send its rows one by one
+    return pushTransactionsOneByOne(rows)
+  }
+
+  const byId = new Map(rows.map(row => [row.id, row]))
+  const replays = []
+  await inTransaction(async () => {
+    for (const [i, result] of res.data.results.entries()) {
+      // Results come in the order sent; clientId is null only for an invalid one
+      const row = byId.get(result.clientId) ?? rows[i]
+      if (!row) continue
+      if (result.status === 'rejected') {
+        await markFailed('transaction', row.id)
+      } else if (result.transaction?.id) {
+        if (result.status === 'existing' && !sameTransaction(result.transaction, row.body)) {
+          replays.push({ row, backendId: result.transaction.id })
+        } else {
+          await markSynced('transaction', row.id, result.transaction.id)
+        }
+      }
+    }
+  })
+  for (const { row, backendId } of replays) {
+    if (!(await settleReplay('transaction', row.id, backendId, row.body))) return false
+  }
+  return true
+}
+
+async function pushLocalTransactions() {
+  const localTransactions = await querySQL(
+    "SELECT id FROM transactions WHERE syncStatus = 'local' ORDER BY date ASC, id ASC"
+  )
+  let rows = []
+  const flush = async () => {
+    const batch = rows
+    rows = []
+    if (batch.length === 0) return true
+    return batchUnsupported ? pushTransactionsOneByOne(batch) : pushBatch(batch)
+  }
+  for (const tx of localTransactions) {
+    const body = await transactionBody(tx.id)
+    if (!body) continue // its account is not on the server yet
+    rows.push({ id: tx.id, body })
+    if (rows.length === BATCH_SIZE) {
+      if (!(await flush())) return false
+    }
+  }
+  return flush()
+}
+
+// Accounts and categories are few: one request each
 async function pushLocalOnly() {
   const localAccounts = await querySQL("SELECT * FROM accounts WHERE syncStatus = 'local'")
   for (const acc of localAccounts) {
@@ -495,17 +593,7 @@ async function pushLocalOnly() {
     if (!ok) return false
   }
 
-  const localTransactions = await querySQL(
-    "SELECT id FROM transactions WHERE syncStatus = 'local' ORDER BY date ASC"
-  )
-  for (const tx of localTransactions) {
-    const body = await transactionBody(tx.id)
-    if (!body) continue // its account is not on the server yet
-    const ok = await pushRow('transaction', tx.id, '/api/transactions', body)
-    if (!ok) return false
-  }
-
-  return true
+  return pushLocalTransactions()
 }
 
 // ─── syncAll — the full sync ──────────────────────────────────────────────────
