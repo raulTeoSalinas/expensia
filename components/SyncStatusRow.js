@@ -1,7 +1,6 @@
 import React, { useState } from 'react'
 import { ActivityIndicator, View } from 'react-native'
 import { useQueryClient } from '@tanstack/react-query'
-import Toast from 'react-native-toast-message'
 import Text from './Text'
 import HapticPressable from './ui/HapticPressable'
 import Icon from './ui/Icon'
@@ -13,7 +12,8 @@ import { retryItem } from '../services/syncService'
 
 /**
  * Where an existing row stands with the cloud, on its own screen: "in the cloud", or
- * "waiting" / "could not upload" with a Retry button. Shown only while logged in.
+ * "waiting" / "could not upload" with a Retry button. Shown only while logged in. The result
+ * is said in the row itself: a toast would sit behind the modal this screen opens in.
  * @param {{ entity: 'transaction'|'account'|'customCategory', localId: string, syncStatus: string }} props
  */
 export default function SyncStatusRow({ entity, localId, syncStatus }) {
@@ -23,23 +23,22 @@ export default function SyncStatusRow({ entity, localId, syncStatus }) {
   const strings = useTranslation()
   const t = strings.transactionScreen
   const [retrying, setRetrying] = useState(false)
+  const [stillFailing, setStillFailing] = useState(false)
 
   if (!isLoggedIn || !syncStatus) return null
 
   const synced = syncStatus === 'synced'
   const failed = syncStatus === 'failed'
   const { name, md, color } = syncIconProps(syncStatus, colors)
-  const label = synced ? t.syncSynced : failed ? t.syncFailed : t.syncPending
+  const label = synced ? t.syncSynced : stillFailing ? t.syncStillFailing : failed ? t.syncFailed : t.syncPending
 
   const retry = async () => {
     setRetrying(true)
+    setStillFailing(false)
     try {
-      const ok = await retryItem(entity, localId)
-      Toast.show(ok
-        ? { type: 'success', text1: strings.toast.retrySyncedTitle }
-        : { type: 'error', text1: strings.toast.retryFailedTitle, text2: strings.toast.retryFailedSub })
+      setStillFailing(!(await retryItem(entity, localId)))
     } catch {
-      Toast.show({ type: 'error', text1: strings.toast.retryFailedTitle, text2: strings.toast.retryFailedSub })
+      setStillFailing(true)
     } finally {
       setRetrying(false)
       qc.invalidateQueries()
@@ -51,7 +50,7 @@ export default function SyncStatusRow({ entity, localId, syncStatus }) {
       {retrying
         ? <ActivityIndicator size="small" color={colors.secondaryLabel} />
         : <Icon name={name} md={md} size={18} color={synced ? colors.secondaryLabel : color} />}
-      <Text variant="footnote" color={failed && !retrying ? 'danger' : 'secondaryLabel'} style={{ flex: 1 }}>
+      <Text variant="footnote" color={(failed || stillFailing) && !retrying ? 'danger' : 'secondaryLabel'} style={{ flex: 1 }}>
         {retrying ? t.syncRetrying : label}
       </Text>
       {!synced && !retrying ? (
