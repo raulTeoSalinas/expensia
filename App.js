@@ -1,8 +1,9 @@
 import { LogBox, View, ActivityIndicator, Text } from 'react-native'
 import { StatusBar } from 'expo-status-bar'
-import { useContext, useCallback } from 'react'
+import { useContext, useCallback, useEffect } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useFonts } from 'expo-font'
+import * as SplashScreen from 'expo-splash-screen'
 import { NavigationContainer } from '@react-navigation/native'
 import { createNativeStackNavigator } from '@react-navigation/native-stack'
 import { createMaterialTopTabNavigator } from '@react-navigation/material-top-tabs'
@@ -164,13 +165,20 @@ const AppShell = () => {
   )
 }
 
+// Keep the native splash visible until fonts are ready, then hide it explicitly
+SplashScreen.preventAutoHideAsync().catch(() => {})
+
 const App = () => {
-  const [fontsLoaded] = useFonts({
+  const [fontsLoaded, fontError] = useFonts({
     'Poppins-SemiBold': require('./assets/fonts/Poppins-SemiBold.ttf'),
     'Poppins-Light': require('./assets/fonts/Poppins-Light.ttf'),
   })
 
-  if (!fontsLoaded) return null
+  useEffect(() => {
+    if (fontsLoaded || fontError) SplashScreen.hideAsync().catch(() => {})
+  }, [fontsLoaded, fontError])
+
+  if (!fontsLoaded && !fontError) return null
 
   return (
     <QueryClientProvider client={queryClient}>
