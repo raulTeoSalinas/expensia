@@ -155,15 +155,22 @@ export function AuthContextProvider({ children }) {
     // The verify screen calls back here with the verified session.
     if (user?.emailVerified === false) return
 
-    // Pull backend → SQLite, then push any local-only data
-    const synced = await initialSync().catch(() => false)
-    // Force all queries to refetch from SQLite so the UI shows the pulled data
-    qc.invalidateQueries()
+    // The sign-in screen closes now: with thousands of rows the sync takes a while, so it runs
+    // in the background behind a "Syncing…" indicator (useSyncing) and the app stays usable.
     const t = (language === 'en' ? en : es).toast
-    if (synced) {
-      Toast.show({ type: 'success', text1: t.loginSuccessTitle, text2: t.loginSyncedSub })
-    } else {
-      Toast.show({ type: 'info', text1: t.loginSuccessTitle, text2: t.loginOfflineSub })
+    Toast.show({ type: 'success', text1: t.loginSuccessTitle, text2: t.loginSyncingSub })
+    void syncAfterSignIn(user.id, t)
+  }
+
+  // Upload what this device made without a session, then pull the account. What could not go
+  // up stays marked and is tried again on the next foreground, as with any sync.
+  async function syncAfterSignIn(userId, t) {
+    const synced = await initialSync().catch(() => false)
+    // Refetch from SQLite so the UI shows the pulled data
+    qc.invalidateQueries()
+    // A logout meanwhile cancels the sync: nothing to report then
+    if (!synced && userRef.current?.id === userId) {
+      Toast.show({ type: 'info', text1: t.loginSyncLaterTitle, text2: t.loginSyncLaterSub })
     }
   }
 

@@ -12,6 +12,7 @@ import { ExpensiaContext } from '@context/expensiaContext'
 import { useAuth } from '@context/authContext'
 import { useColors, useTheme } from '@context/themeContext'
 import { useTranslation } from '@hooks/useTranslation'
+import useSyncing from '@hooks/useSyncing'
 import { countUnsynced, syncAll } from '../services/syncService'
 import { deleteAccount, ErrorType } from '../services/apiService'
 import haptics from '@utils/haptics'
@@ -83,6 +84,7 @@ const SettingsScreen = () => {
   const { preference, setPreference } = useTheme()
   const { user, editUserLanguage, updateUserName, togglePrivacy, clearTransactions, deleteUser } = use(ExpensiaContext)
   const { isLoggedIn, backendUser, logout } = useAuth()
+  const syncing = useSyncing() && isLoggedIn
   const needsVerification = isLoggedIn && backendUser?.emailVerified === false
   const strings = useTranslation()
   const t = strings.settingsScreen
@@ -261,14 +263,18 @@ const SettingsScreen = () => {
           {user?.name}
         </Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-          <Icon
-            name={needsVerification ? 'exclamationmark.icloud.fill' : isLoggedIn ? 'checkmark.icloud.fill' : 'iphone'}
-            md={needsVerification ? 'sync_problem' : isLoggedIn ? 'cloud_done' : 'smartphone'}
-            size={13}
-            color={needsVerification ? colors.warning : isLoggedIn ? colors.positive : colors.secondaryLabel}
-          />
+          {syncing ? (
+            <ActivityIndicator size="small" color={colors.secondaryLabel} style={{ transform: [{ scale: 0.7 }] }} />
+          ) : (
+            <Icon
+              name={needsVerification ? 'exclamationmark.icloud.fill' : isLoggedIn ? 'checkmark.icloud.fill' : 'iphone'}
+              md={needsVerification ? 'sync_problem' : isLoggedIn ? 'cloud_done' : 'smartphone'}
+              size={13}
+              color={needsVerification ? colors.warning : isLoggedIn ? colors.positive : colors.secondaryLabel}
+            />
+          )}
           <Text variant="footnote" color="secondaryLabel" numberOfLines={1} style={{ flex: 1 }}>
-            {isLoggedIn ? backendUser?.email : t.localOnly}
+            {isLoggedIn ? (syncing ? t.syncing : backendUser?.email) : t.localOnly}
           </Text>
         </View>
       </View>

@@ -159,14 +159,48 @@ function exclusive(task) {
   return run
 }
 
+// A sync of thousands of rows takes a while. Logging out (or another account signing in)
+// must not wait for all of it: cancelSync makes the running one stop at its next request,
+// between rows or pages, never halfway through writing one. Each run checks `cancelled()`.
+let generation = 0
+
+export function cancelSync() {
+  generation++
+}
+
+function guarded(task) {
+  return exclusive(() => {
+    const started = generation
+    return task(() => started !== generation)
+  })
+}
+
+// Whether a full sync is running, for the "Syncing…" indicator
+let syncing = false
+const syncingListeners = new Set()
+
+export const isSyncing = () => syncing
+
+export function onSyncingChange(listener) {
+  syncingListeners.add(listener)
+  return () => syncingListeners.delete(listener)
+}
+
+function setSyncing(value) {
+  if (syncing === value) return
+  syncing = value
+  syncingListeners.forEach(listener => listener(value))
+}
+
 // ─── processQueue — uploads changes made with a session ───────────────────────
 
-async function processQueueNow() {
+async function processQueueNow(cancelled = () => false) {
   const items = await querySQL(
     'SELECT * FROM sync_queue ORDER BY createdAt ASC, id ASC'
   )
 
   for (const item of items) {
+    if (cancelled()) return
     const payload = JSON.parse(item.payload)
     const table = entityTable(item.entity)
     const row = await queryOneSQL(`SELECT * FROM ${table} WHERE id = ?`, [item.localId])
@@ -228,7 +262,7 @@ async function processQueueNow() {
 }
 
 export function processQueue() {
-  return exclusive(processQueueNow)
+  return guarded(processQueueNow)
 }
 
 // ─── pullFromBackend — upserts backend data into SQLite ───────────────────────
@@ -241,7 +275,7 @@ export function processQueue() {
 //
 // Each batch of writes (accounts and categories, then every page of transactions) is one
 // SQLite transaction: thousands of rows land in seconds instead of minutes, and a run
-// stopped by a failed page never leaves a page half written.
+// stopped between pages (cancelSync, a failed page) never leaves a page half written.
 
 // Rows per page. Servers from before 2026-12 cap a page at 100 rows whatever is asked,
 // so a page of exactly 100 may not be the last one.
@@ -256,7 +290,7 @@ async function deleteIds(table, ids) {
   }
 }
 
-async function pullFromBackend() {
+async function pullFromBackend(cancelled = () => false) {
 
   // 1. Pull accounts
   const { data: accData, errorType: accErr } = await callAPI('/api/accounts', { method: 'GET' })
@@ -266,6 +300,7 @@ async function pullFromBackend() {
   //    also leaves local data untouched
   const { data: catData, errorType: catErr } = await callAPI('/api/categories/custom', { method: 'GET' })
   if (catErr || !Array.isArray(catData?.categories)) return false
+  if (cancelled()) return false
 
   await inTransaction(async () => {
     const remoteAccountIds = []
@@ -346,6 +381,7 @@ async function pullFromBackend() {
     const remoteTxIds = new Set()
     let page = 0
     while (true) {
+      if (cancelled()) return false
       const { data: txData, errorType: txErr } = await callAPI(
         `/api/transactions?accountId=${acc.id}&page=${page}&limit=${TX_PAGE}`,
         { method: 'GET' }
@@ -549,7 +585,7 @@ async function pushBatch(rows) {
   return true
 }
 
-async function pushLocalTransactions() {
+async function pushLocalTransactions(cancelled) {
   const localTransactions = await querySQL(
     "SELECT id FROM transactions WHERE syncStatus = 'local' ORDER BY date ASC, id ASC"
   )
@@ -565,16 +601,18 @@ async function pushLocalTransactions() {
     if (!body) continue // its account is not on the server yet
     rows.push({ id: tx.id, body })
     if (rows.length === BATCH_SIZE) {
-      if (!(await flush())) return false
+      if (cancelled() || !(await flush())) return false
     }
   }
+  if (cancelled()) return false
   return flush()
 }
 
 // Accounts and categories are few: one request each
-async function pushLocalOnly() {
+async function pushLocalOnly(cancelled = () => false) {
   const localAccounts = await querySQL("SELECT * FROM accounts WHERE syncStatus = 'local'")
   for (const acc of localAccounts) {
+    if (cancelled()) return false
     // The local balance already includes this account's transactions, and the server adds
     // each one again as it is uploaded. Send the balance from before them.
     const txs = await querySQL('SELECT type, amount FROM transactions WHERE accountId = ?', [acc.id])
@@ -587,13 +625,14 @@ async function pushLocalOnly() {
 
   const localCategories = await querySQL("SELECT * FROM custom_categories WHERE syncStatus = 'local'")
   for (const cat of localCategories) {
+    if (cancelled()) return false
     const ok = await pushRow('customCategory', cat.id, '/api/categories/custom', {
       name: cat.name, type: cat.type, icon: cat.icon,
     })
     if (!ok) return false
   }
 
-  return pushLocalTransactions()
+  return pushLocalTransactions(cancelled)
 }
 
 // ─── syncAll — the full sync ──────────────────────────────────────────────────
@@ -605,11 +644,17 @@ let fullSyncInFlight = null
 
 export function syncAll() {
   if (!fullSyncInFlight) {
-    fullSyncInFlight = exclusive(async () => {
-      await processQueueNow()
-      const pushed = await pushLocalOnly()
-      const pulled = await pullFromBackend()
-      return pushed && pulled
+    fullSyncInFlight = guarded(async (cancelled) => {
+      setSyncing(true)
+      try {
+        await processQueueNow(cancelled)
+        const pushed = await pushLocalOnly(cancelled)
+        if (cancelled()) return false
+        const pulled = await pullFromBackend(cancelled)
+        return pushed && pulled && !cancelled()
+      } finally {
+        setSyncing(false)
+      }
     }).finally(() => {
       fullSyncInFlight = null
     })
@@ -672,7 +717,9 @@ export async function countUnsynced() {
 }
 
 // Logging out: the data lives in the cloud, so the device keeps none of it.
+// A sync still running stops first (at its next request), so no upload or page is cut in half.
 export async function wipeLocalData() {
+  cancelSync()
   await exclusive(async () => {
     await runSQL('DELETE FROM sync_queue')
     await runSQL('DELETE FROM transactions')
@@ -685,6 +732,7 @@ export async function wipeLocalData() {
 // (everything that was synced or waiting to sync) and keep rows created without
 // a session, which pushLocalOnly then uploads to the new account.
 export async function dropOtherAccountData() {
+  cancelSync()
   await exclusive(async () => {
     await runSQL('DELETE FROM sync_queue')
     await runSQL("DELETE FROM accounts WHERE syncStatus != 'local'")
