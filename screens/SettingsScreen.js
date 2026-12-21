@@ -17,6 +17,7 @@ import Colors from '../constants/colors'
 import { es, en } from '../utils/languages'
 import { ExpensiaContext } from '../context/expensiaContext'
 import { useAuth } from '../context/authContext'
+import { loginErrorMessage } from '../services/apiService'
 import { MaterialCommunityIcons } from '@expo/vector-icons'
 
 const TAPS_REQUIRED = 20
@@ -102,7 +103,7 @@ const SettingsScreen = ({ navigation }) => {
             setLoginEmail('')
             setLoginPassword('')
         } catch (e) {
-            setLoginError('Correo o contraseña incorrectos')
+            setLoginError(loginErrorMessage(e))
         } finally {
             setLoginLoading(false)
         }

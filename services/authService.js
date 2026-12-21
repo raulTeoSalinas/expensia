@@ -34,6 +34,22 @@ export async function clearAuth() {
   await SecureStore.deleteItemAsync(KEYS.BACKEND_USER)
 }
 
+// ─── Session-ended notifications ─────────────────────────────────────────────
+// apiService clears tokens when the backend rejects the refresh token; the auth
+// context subscribes here so the UI logs out at that moment, not on next launch.
+
+const sessionEndedListeners = new Set()
+
+export function onSessionEnded(listener) {
+  sessionEndedListeners.add(listener)
+  return () => sessionEndedListeners.delete(listener)
+}
+
+export async function endSession() {
+  await clearAuth()
+  sessionEndedListeners.forEach((listener) => listener())
+}
+
 export async function isLoggedIn() {
   const token = await getAccessToken()
   return !!token

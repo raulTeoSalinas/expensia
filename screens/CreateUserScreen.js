@@ -18,6 +18,7 @@ import GradientText from "../components/TextGradient";
 // Third Party Libraries
 import { LinearGradient } from "expo-linear-gradient";
 import { useAuth } from '../context/authContext';
+import { loginErrorMessage } from '../services/apiService';
 
 const { width } = Dimensions.get('window')
 
@@ -72,7 +73,7 @@ const CreateUserScreen = ({ navigation }) => {
             setLoginEmail('');
             setLoginPassword('');
         } catch (e) {
-            setLoginError('Correo o contraseña incorrectos');
+            setLoginError(loginErrorMessage(e));
         } finally {
             setLoginLoading(false);
         }

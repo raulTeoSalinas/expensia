@@ -121,13 +121,23 @@ export async function processQueue() {
 // ─── pullFromBackend — upserts backend data into SQLite ───────────────────────
 // Called on login and whenever the app comes back to the foreground (AppState active).
 
+// IMPORTANT: abort on ANY error (network, 5xx, 4xx, expired session) before touching
+// SQLite. A failed response must never be read as "the server has no data": the
+// cleanup steps below would delete every synced account and, through
+// ON DELETE CASCADE, every transaction in it (including ones not yet uploaded).
 export async function pullFromBackend() {
 
   // 1. Pull accounts
   const { data: accData, errorType: accErr } = await callAPI('/api/accounts', { method: 'GET' })
-  if (accErr === ErrorType.NETWORK) return false
+  if (accErr || !Array.isArray(accData?.accounts)) return false
+
+  // 2. Fetch custom categories before writing anything, so a failure here
+  //    also leaves local data untouched
+  const { data: catData, errorType: catErr } = await callAPI('/api/categories/custom', { method: 'GET' })
+  if (catErr || !Array.isArray(catData?.categories)) return false
+
   const remoteAccountIds = []
-  for (const acc of accData?.accounts ?? []) {
+  for (const acc of accData.accounts) {
     remoteAccountIds.push(String(acc.id))
     const existing = await queryOneSQL('SELECT id FROM accounts WHERE backendId = ?', [acc.id])
     if (existing) {
@@ -153,11 +163,9 @@ export async function pullFromBackend() {
     await runSQL(`DELETE FROM accounts WHERE syncStatus = 'synced'`)
   }
 
-  // 2. Pull custom categories
-  const { data: catData, errorType: catErr } = await callAPI('/api/categories/custom', { method: 'GET' })
-  if (catErr === ErrorType.NETWORK) return false
+  // Upsert custom categories
   const remoteCategoryIds = []
-  for (const cat of catData?.categories ?? []) {
+  for (const cat of catData.categories) {
     remoteCategoryIds.push(String(cat.id))
     const existing = await queryOneSQL('SELECT id FROM custom_categories WHERE backendId = ?', [cat.id])
     if (existing) {
@@ -185,7 +193,7 @@ export async function pullFromBackend() {
 
   // 3. Pull transactions per account — avoids depending on idAccount in the response
   //    (deployed backend strips idAccount via formatter; ?accountId filter works in all versions)
-  for (const acc of accData?.accounts ?? []) {
+  for (const acc of accData.accounts) {
     const accRow = await queryOneSQL('SELECT id FROM accounts WHERE backendId = ?', [acc.id])
     if (!accRow) continue
 
@@ -197,8 +205,9 @@ export async function pullFromBackend() {
         `/api/transactions?accountId=${acc.id}&page=${page}&limit=${TX_LIMIT}`,
         { method: 'GET' }
       )
-      if (txErr === ErrorType.NETWORK) return false
-      const txList = txData?.transactions ?? []
+      // Abort before the per-account cleanup below if any page fails
+      if (txErr || !Array.isArray(txData?.transactions)) return false
+      const txList = txData.transactions
 
       for (const tx of txList) {
         remoteTxIds.push(String(tx.id))

@@ -32,6 +32,14 @@ export function AuthContextProvider({ children }) {
     restoreSession()
   }, [])
 
+  // The backend rejected the refresh token: reflect the logout in the UI right away
+  useEffect(() => {
+    return authService.onSessionEnded(() => {
+      setIsLoggedIn(false)
+      setBackendUser(null)
+    })
+  }, [])
+
   // Pull backend → SQLite whenever the app comes back to the foreground (logged-in only)
   useEffect(() => {
     if (!isLoggedIn) return
