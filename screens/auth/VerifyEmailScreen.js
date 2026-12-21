@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { View } from 'react-native'
 import { Stack, useLocalSearchParams } from 'expo-router'
 import Text from '@components/Text'
@@ -35,8 +35,14 @@ const VerifyEmailScreen = () => {
     return () => clearTimeout(id)
   }, [cooldown])
 
+  // A ref, not the state: the keyboard's code suggestion and a tap on Verify can arrive in the
+  // same frame, before `busy` re-renders, and the second request would spend the code again.
+  const submitting = useRef(false)
+  const resending = useRef(false)
+
   const submit = async (value = code) => {
-    if (busy || value.length !== CODE_LENGTH) return
+    if (submitting.current || value.length !== CODE_LENGTH) return
+    submitting.current = true
     setError(null)
     setBusy(true)
     try {
@@ -50,6 +56,7 @@ const VerifyEmailScreen = () => {
       setError(authErrorMessage(e, t))
       setCode('')
     } finally {
+      submitting.current = false
       setBusy(false)
     }
   }
@@ -63,14 +70,17 @@ const VerifyEmailScreen = () => {
   }
 
   const resend = async () => {
-    if (cooldown > 0) return
+    if (cooldown > 0 || resending.current) return
+    resending.current = true
     setError(null)
     setNotice(null)
+    // The wait starts with the tap, so the link is off while the request is out
+    setCooldown(RESEND_COOLDOWN_S)
     try {
       await resendVerification(language)
       setNotice(t.resent)
-      setCooldown(RESEND_COOLDOWN_S)
     } catch (e) {
+      setCooldown(0) // nothing was sent: it can be tried again right away
       // Confirmed meanwhile (another device, or the code arrived and was used): take the
       // verified account as it is now and finish as if the code had just been entered.
       if (e?.status === 409 && e.message === 'Email already verified') {
@@ -83,6 +93,8 @@ const VerifyEmailScreen = () => {
       }
       haptics.error()
       setError(authErrorMessage(e, t))
+    } finally {
+      resending.current = false
     }
   }
 
