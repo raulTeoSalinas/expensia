@@ -210,13 +210,16 @@ const SettingsScreen = () => {
   // Logging out and deleting all data end the same way: nothing left on the device, the
   // profile included, so the app goes back to the welcome screen (the root layout's guard).
   // With a session, both close it first; the account's data stays in the cloud.
+  // Each step on its own, so one that fails (a keychain error, notifications) doesn't leave
+  // the profile behind and the app stuck on an empty screen instead of the welcome.
   const resetDevice = async () => {
-    if (isLoggedIn) await logout()
-    try {
-      await disableDailyReminder()
-      await deleteUser()
-    } catch (error) {
-      console.log('Error resetting the device:', error)
+    const steps = [isLoggedIn ? logout : null, disableDailyReminder, deleteUser].filter(Boolean)
+    for (const step of steps) {
+      try {
+        await step()
+      } catch (error) {
+        console.log('Error resetting the device:', error)
+      }
     }
   }
 
