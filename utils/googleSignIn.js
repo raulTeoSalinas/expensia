@@ -1,11 +1,20 @@
-import { Platform } from 'react-native'
+import { Linking, Platform } from 'react-native'
 
 // The iOS OAuth client from Google Cloud ("….apps.googleusercontent.com"). The API must list
 // the same id in GOOGLE_CLIENT_IDS, since it is the audience of the tokens this client gets.
 const IOS_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID
 
-/** Whether to offer Google: only on iOS, and only in builds made with a client id (app.config.js). */
-export const googleSignInAvailable = Platform.OS === 'ios' && !!IOS_CLIENT_ID
+/**
+ * Whether to offer Google: only on iOS, with a client id, and only in a binary built with it.
+ * The client id is in the JS, which an update can bring to a build made before Google was set
+ * up; there Google's SDK would crash for lack of the URL scheme. A build made with it
+ * (app.config.js) registers the scheme and may query it, so iOS answers yes only there.
+ */
+export async function isGoogleSignInAvailable() {
+  if (Platform.OS !== 'ios' || !IOS_CLIENT_ID) return false
+  const scheme = `com.googleusercontent.apps.${IOS_CLIENT_ID.replace(/\.apps\.googleusercontent\.com$/, '')}`
+  return Linking.canOpenURL(`${scheme}://`).catch(() => false)
+}
 
 let configured = false
 

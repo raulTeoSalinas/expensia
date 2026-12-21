@@ -5,7 +5,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router'
 import { Button, Screen } from '@components/ui'
 import { useColors } from '@context/themeContext'
 import { authErrorMessage, login, signInWithApple, signInWithGoogle } from '../../services/apiService'
-import { getGoogleIdToken, googleSignInAvailable } from '@utils/googleSignIn'
+import { getGoogleIdToken, isGoogleSignInAvailable } from '@utils/googleSignIn'
 import { makeNonce } from '@utils/nonce'
 import { forgetAppleName, recallAppleName, rememberAppleName } from '../../services/authService'
 import haptics from '@utils/haptics'
@@ -24,6 +24,7 @@ const SignInScreen = () => {
   const passwordRef = useRef(null)
 
   const [appleAvailable, setAppleAvailable] = useState(false)
+  const [googleSignInAvailable, setGoogleAvailable] = useState(false)
   const [email, setEmail] = useState(typeof params.email === 'string' ? params.email : '')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(null) // 'apple' | 'google' | 'email' while a request is out
@@ -31,6 +32,7 @@ const SignInScreen = () => {
 
   useEffect(() => {
     AppleAuthentication.isAvailableAsync().then(setAppleAvailable).catch(() => {})
+    isGoogleSignInAvailable().then(setGoogleAvailable)
   }, [])
 
   // An account that never confirmed its email gets a session too: it goes on to the code step.
