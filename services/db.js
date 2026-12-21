@@ -56,6 +56,9 @@ export async function initDB() {
       payload TEXT NOT NULL,
       createdAt TEXT NOT NULL
     );
+
+    CREATE INDEX IF NOT EXISTS idx_transactions_account ON transactions(accountId);
+    CREATE INDEX IF NOT EXISTS idx_transactions_backend ON transactions(backendId);
   `)
   return db
 }
@@ -75,4 +78,10 @@ export async function querySQL(sql, params = []) {
 
 export async function queryOneSQL(sql, params = []) {
   return getDB().getFirstAsync(sql, params)
+}
+
+// Runs fn inside one SQLite transaction: its writes land together, or none do if it throws.
+// Much faster than committing each statement on its own when writing thousands of rows.
+export async function inTransaction(fn) {
+  return getDB().withTransactionAsync(fn)
 }
