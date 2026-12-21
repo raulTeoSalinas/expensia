@@ -1,965 +1,691 @@
-import { useEffect, useRef, useState } from 'react'
-import {
-    Alert,
-    Animated,
-    Easing,
-    Modal,
-    StatusBar,
-    StyleSheet,
-    Switch,
-    TouchableOpacity,
-    View,
-    Image,
-} from 'react-native'
+import { useEffect, useState } from 'react'
+import { Alert, Text as RNText, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { useNavigation, CommonActions } from '@react-navigation/native'
-import { MaterialCommunityIcons } from '@expo/vector-icons'
+import Animated, {
+  Easing,
+  FadeIn,
+  FadeInDown,
+  FadeOut,
+  LinearTransition,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+  ZoomIn,
+  ZoomOut,
+} from 'react-native-reanimated'
+import { router } from 'expo-router'
+import { StatusBar } from 'expo-status-bar'
 import Text from '@components/Text'
-import GradientText from '@components/TextGradient'
+import Wordmark from '@components/Wordmark'
 import ModalSelect from '@components/ModalSelect'
-import Colors from '@constants/colors'
-import { closeFabContainerStyle, closeFabIconStyle } from '@utils/closeFabLayout'
+import { Button, ColorTile, Glass, GlassIconButton, HapticPressable, Icon, LiquidOrb, screenBackground, Sheet, Toggle } from '@components/ui'
+import { stash } from '@utils/routeHandoff'
+import haptics from '@utils/haptics'
 import { useVoiceTransaction } from '@hooks/useVoiceTransaction'
 import { useImageTransaction } from '@hooks/useImageTransaction'
 import { useBankScreenshot } from '@hooks/useBankScreenshot'
 import { useAccounts } from '@hooks/queries'
-import { useTranslation } from '@hooks/useTranslation'
+import { useColors } from '@context/themeContext'
+import { useLanguage, useTranslation } from '@hooks/useTranslation'
+import Category from '@utils/category'
+import { accountColorMap, accountSpectrum, brandGradient, categoryColor, categoryInk, colors, creditSpectrum, inkOn, palette } from '@theme/colors'
+import { gutter, radius, space } from '@theme/tokens'
 
-// idle | recording | processing
-
-export default function IATransactionsScreen() {
-    const insets = useSafeAreaInsets()
-    const navigation = useNavigation()
-    const strings = useTranslation().iaTransactionsScreen
-    const { isRecording, isLoading: voiceIsLoading, meteringDb, startRecording, stopAndParse, cancelRecording } =
-        useVoiceTransaction()
-    const { isLoading: imageIsLoading, parseFromCamera, parseFromGallery, parseFromDocument } =
-        useImageTransaction()
-    const { isLoading: bankIsLoading, pickAndParse } = useBankScreenshot()
-    const { data: accounts = [] } = useAccounts()
-
-    const isLoading = voiceIsLoading || imageIsLoading || bankIsLoading
-
-    // ── Tabs: voice | receipt | bank ──────────────────────────────────────────
-    const [activeTab, setActiveTab] = useState('voice')
-    const [bankAccount, setBankAccount] = useState(null)
-    const [bankNegativeSign, setBankNegativeSign] = useState(false)
-    const [isBankHelpVisible, setIsBankHelpVisible] = useState(false)
-    const [isBankAccountModalVisible, setIsBankAccountModalVisible] = useState(false)
-
-    // Derived UI state for this screen
-    const screenState = isLoading
-        ? 'processing'
-        : isRecording
-        ? 'recording'
-        : 'idle'
-
-
-    // ── Rotating loading copy while processing ─────────────────────────────────
-    const randomIndex = (length, exclude) => {
-        if (length <= 1) return 0
-        let next = Math.floor(Math.random() * length)
-        while (next === exclude) {
-            next = Math.floor(Math.random() * length)
-        }
-        return next
-    }
-
-    const [loadingMsgIndex, setLoadingMsgIndex] = useState(() =>
-        randomIndex(strings.loadingMsgs.length, -1)
-    )
-    const loadingMsgOpacity = useRef(new Animated.Value(1)).current
-    const loadingMsgTranslateY = useRef(new Animated.Value(0)).current
-
-    useEffect(() => {
-        StatusBar.setBarStyle('light-content')
-        return () => {
-            StatusBar.setBarStyle('dark-content')
-        }
-    }, [])
-
-    useEffect(() => {
-        if (!isLoading) return
-        const id = setInterval(() => {
-            setLoadingMsgIndex((i) => randomIndex(strings.loadingMsgs.length, i))
-        }, 2200)
-        return () => clearInterval(id)
-    }, [isLoading, strings.loadingMsgs.length])
-
-    useEffect(() => {
-        if (!isLoading) return
-        loadingMsgOpacity.setValue(0)
-        loadingMsgTranslateY.setValue(6)
-        Animated.parallel([
-            Animated.timing(loadingMsgOpacity, {
-                toValue: 1,
-                duration: 380,
-                easing: Easing.out(Easing.quad),
-                useNativeDriver: true,
-            }),
-            Animated.timing(loadingMsgTranslateY, {
-                toValue: 0,
-                duration: 380,
-                easing: Easing.out(Easing.quad),
-                useNativeDriver: true,
-            }),
-        ]).start()
-    }, [isLoading, loadingMsgIndex, loadingMsgOpacity, loadingMsgTranslateY])
-
-    // ── Animations ───────────────────────────────────────────────────────────
-    // Main circle scale (reacts to input metering)
-    const circleScale = useRef(new Animated.Value(1)).current
-
-    // Inner ring — close glow, reacts to voice volume
-    const voiceRingScale = useRef(new Animated.Value(1)).current
-    const voiceRingOpacity = useRef(new Animated.Value(0)).current
-
-    // Outer ring — wider border ring, reacts to voice volume
-    const outerRingScale = useRef(new Animated.Value(1)).current
-    const outerRingOpacity = useRef(new Animated.Value(0)).current
-
-    // ── "Thinking" glow while processing ────────────────────────────────────
-    // Single Animated.Value oscillating 0→1→0 to avoid the one-frame glitch
-    // from Animated.loop with nested sequence + parallel.
-    // Initial value -1 = invisible (outside the useful inputRange)
-    const processingBreath = useRef(new Animated.Value(-1)).current
-    const processingLoopRef = useRef(null)
-    const processingActiveRef = useRef(false)
-
-    const runBreathCycle = () => {
-        if (!processingActiveRef.current) return
-        Animated.sequence([
-            Animated.timing(processingBreath, {
-                toValue: 1,
-                duration: 850,
-                easing: Easing.inOut(Easing.sin),
-                useNativeDriver: true,
-            }),
-            Animated.timing(processingBreath, {
-                toValue: 0,
-                duration: 850,
-                easing: Easing.inOut(Easing.sin),
-                useNativeDriver: true,
-            }),
-        ]).start(({ finished }) => {
-            if (finished) runBreathCycle()
-        })
-    }
-
-    useEffect(() => {
-        if (screenState === 'processing') {
-            processingActiveRef.current = true
-            processingBreath.setValue(0)
-            runBreathCycle()
-        } else {
-            processingActiveRef.current = false
-            processingBreath.stopAnimation()
-            Animated.timing(processingBreath, {
-                toValue: -1,
-                duration: 600,
-                easing: Easing.out(Easing.quad),
-                useNativeDriver: true,
-            }).start()
-        }
-        return () => {
-            processingActiveRef.current = false
-            processingBreath.stopAnimation()
-        }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [screenState])
-
-    // ── Rings and circle react to voice metering ─────────────────────────────
-    useEffect(() => {
-        if (!isRecording) {
-            // Collapse everything when not recording
-            Animated.parallel([
-                Animated.spring(circleScale, { toValue: 1, useNativeDriver: true }),
-                Animated.timing(voiceRingOpacity, { toValue: 0, duration: 300, useNativeDriver: true }),
-                Animated.spring(voiceRingScale, { toValue: 1, useNativeDriver: true }),
-                Animated.timing(outerRingOpacity, { toValue: 0, duration: 300, useNativeDriver: true }),
-                Animated.spring(outerRingScale, { toValue: 1, useNativeDriver: true }),
-            ]).start()
-            return
-        }
-
-        // meteringDb ranges -160 (silence) to 0 (max) — tighter band for stronger response
-        const normalized = Math.max(0, Math.min(1, (meteringDb + 50) / 50))
-
-        // Main circle: subtle pulse
-        Animated.spring(circleScale, {
-            toValue: 1 + normalized * 0.1,
-            speed: 60,
-            bounciness: 4,
-            useNativeDriver: true,
-        }).start()
-
-        // Inner ring: close glow, expands with voice
-        Animated.spring(voiceRingScale, {
-            toValue: 1 + normalized * 0.9,
-            speed: 50,
-            bounciness: 6,
-            useNativeDriver: true,
-        }).start()
-        Animated.timing(voiceRingOpacity, {
-            toValue: 0.15 + normalized * 0.45,
-            duration: 60,
-            useNativeDriver: true,
-        }).start()
-
-        // Outer ring: border ring, expands further with voice
-        Animated.spring(outerRingScale, {
-            toValue: 1 + normalized * 1.5,
-            speed: 40,
-            bounciness: 4,
-            useNativeDriver: true,
-        }).start()
-        Animated.timing(outerRingOpacity, {
-            toValue: normalized * 0.5,
-            duration: 60,
-            useNativeDriver: true,
-        }).start()
-    }, [meteringDb, isRecording])
-
-    // ── Handlers ──────────────────────────────────────────────────────────────
-    const navigateWithResult = (result) => {
-        navigation.dispatch(state => {
-            const routes = [
-                ...state.routes.filter(
-                    r => r.name !== 'TypeTransaction' && r.name !== 'IATransactions'
-                ),
-                {
-                    name: 'Transaction',
-                    params: {
-                        typeTrans:               result.type,
-                        prefillAmount:           result.amount != null ? String(result.amount) : undefined,
-                        prefillAccountId:        result.idAccount ?? undefined,
-                        prefillGlobalCategoryId: result.globalCategoryId ?? undefined,
-                        prefillCustomCategoryId: result.customCategoryId ?? undefined,
-                        prefillDescription:      result.description ?? undefined,
-                        prefillDate:             result.date ?? undefined,
-                        prefillTranscript:       result.transcript ?? undefined,
-                    },
-                },
-            ]
-            return CommonActions.reset({ ...state, routes, index: routes.length - 1 })
-        })
-    }
-
-    const handlePress = async () => {
-        if (screenState === 'processing') return
-
-        if (screenState === 'idle') {
-            try {
-                await startRecording()
-            } catch (e) {
-                Alert.alert('Error', e.message ?? strings.errorStartRecording)
-            }
-            return
-        }
-
-        if (screenState === 'recording') {
-            try {
-                const result = await stopAndParse()
-                console.log('[IATransactionsScreen] Backend response:', result)
-                if (!result) {
-                    Alert.alert(strings.errorProcessing, strings.alertNoResponse)
-                    return
-                }
-                navigateWithResult(result)
-            } catch (e) {
-                Alert.alert(strings.errorProcessing, e.message ?? strings.errorGeneric)
-            }
-        }
-    }
-
-    const mapPermissionError = (msg) => {
-        if (msg === 'camera_permission_denied') return strings.errorPermissionCamera
-        if (msg === 'gallery_permission_denied') return strings.errorPermissionGallery
-        return strings.errorGeneric
-    }
-
-    const handleCamera = async () => {
-        try {
-            const result = await parseFromCamera()
-            console.log('[IATransactionsScreen] Backend response:', result)
-            if (result) navigateWithResult(result)
-        } catch (e) {
-            Alert.alert(strings.errorProcessing, mapPermissionError(e.message))
-        }
-    }
-
-    const handleGallery = async () => {
-        try {
-            const result = await parseFromGallery()
-            console.log('[IATransactionsScreen] Backend response:', result)
-            if (result) navigateWithResult(result)
-        } catch (e) {
-            Alert.alert(strings.errorProcessing, mapPermissionError(e.message))
-        }
-    }
-
-    const handleDocument = async () => {
-        try {
-            const result = await parseFromDocument()
-            console.log('[IATransactionsScreen] Backend response:', result)
-            if (result) navigateWithResult(result)
-        } catch (e) {
-            Alert.alert(strings.errorProcessing, e.message ?? strings.errorGeneric)
-        }
-    }
-
-    const handleBank = async (source) => {
-        if (!bankAccount) return
-        try {
-            const result = await pickAndParse(source, bankNegativeSign)
-            console.log('[IATransactionsScreen] Bank parse response:', result)
-            if (!result) return
-            if (!result.transactions?.length) {
-                Alert.alert(strings.errorProcessing, strings.bankNoTransactions)
-                return
-            }
-            navigation.navigate('BatchReview', {
-                transactions: result.transactions,
-                accountId: bankAccount.id,
-                accountName: bankAccount.name,
-            })
-        } catch (e) {
-            Alert.alert(strings.errorProcessing, mapPermissionError(e.message))
-        }
-    }
-
-    // ── Central circle label ────────────────────────────────────────────
-    const circleLabel =
-        screenState === 'idle'
-            ? strings.hintIdle
-            : screenState === 'recording'
-            ? strings.hintRecording
-            : ''
-
-    return (
-        <View style={[styles.root, { paddingBottom: insets.bottom }]}>
-            {/* Close */}
-            <TouchableOpacity
-                activeOpacity={0.7}
-                style={closeFabContainerStyle(insets)}
-                onPress={() => navigation.goBack()}
-                hitSlop={12}
-            >
-                <Image
-                    style={closeFabIconStyle}
-                    source={require('../assets/images/icon-close.png')}
-                />
-            </TouchableOpacity>
-
-            {/* Title — Expens[IA] brand logo (same as TypeTransactionScreen) */}
-            <View style={[styles.header, { paddingTop: insets.top + 70 }]}>
-                <View style={styles.brandRow}>
-                    <Text weight="bold" color="white" style={styles.title}>Expens </Text>
-                    <View style={styles.iaContainer}>
-                        <GradientText style={styles.title} weight="bold">IA</GradientText>
-                    </View>
-                </View>
-                <Text style={styles.subtitle}>
-                    {screenState === 'processing'
-                        ? strings.subtitleProcessing
-                        : screenState === 'recording'
-                        ? strings.subtitleRecording
-                        : activeTab === 'receipt'
-                        ? strings.subtitleReceipt
-                        : activeTab === 'bank'
-                        ? strings.subtitleBank
-                        : strings.subtitleIdle}
-                </Text>
-            </View>
-
-            {/* Tab selector — native-style underline tabs */}
-            <View style={styles.tabsRow}>
-                {[
-                    { key: 'voice',   label: strings.tabVoice,   icon: 'microphone-outline' },
-                    { key: 'receipt', label: strings.tabReceipt, icon: 'receipt-text-outline' },
-                    { key: 'bank',    label: strings.tabBank,    icon: 'bank-outline' },
-                ].map((tab) => (
-                    <TouchableOpacity
-                        key={tab.key}
-                        style={[styles.tabItem, activeTab === tab.key && styles.tabItemActive]}
-                        onPress={() => setActiveTab(tab.key)}
-                        disabled={screenState !== 'idle'}
-                        activeOpacity={0.75}
-                    >
-                        <MaterialCommunityIcons
-                            name={tab.icon}
-                            size={18}
-                            color={activeTab === tab.key ? Colors.white : Colors.tabBarInactive}
-                        />
-                        <Text style={[styles.tabItemText, activeTab === tab.key && styles.tabItemTextActive]}>
-                            {tab.label}
-                        </Text>
-                    </TouchableOpacity>
-                ))}
-            </View>
-
-            {/* Per-tab description + usage example */}
-            {screenState === 'idle' && (
-                <View style={styles.tabDescCard}>
-                    <Text style={styles.tabDescText}>
-                        {activeTab === 'voice'
-                            ? strings.descVoice
-                            : activeTab === 'receipt'
-                            ? strings.descReceipt
-                            : strings.descBank}
-                    </Text>
-                    <Text style={styles.tabDescExample}>
-                        {activeTab === 'voice'
-                            ? strings.exampleVoice
-                            : activeTab === 'receipt'
-                            ? strings.exampleReceipt
-                            : strings.exampleBank}
-                    </Text>
-                </View>
-            )}
-
-            {/* Center area — animated rings (voice tab, or any tab while processing) */}
-            {(activeTab === 'voice' || screenState === 'processing') && (
-            <View style={styles.center}>
-                {/* Processing breath glow */}
-                <Animated.View
-                    style={[
-                        styles.processingGlow,
-                        {
-                            opacity: processingBreath.interpolate({
-                                inputRange: [-1, 0, 1],
-                                outputRange: [0, 0.55, 0.15],
-                            }),
-                            transform: [{
-                                scale: processingBreath.interpolate({
-                                    inputRange: [-1, 0, 1],
-                                    outputRange: [1, 1, 1.22],
-                                }),
-                            }],
-                        },
-                    ]}
-                />
-
-                {/* Outer border ring — expands with voice volume */}
-                <Animated.View
-                    style={[
-                        styles.outerRing,
-                        {
-                            opacity: outerRingOpacity,
-                            transform: [{ scale: outerRingScale }],
-                        },
-                    ]}
-                    pointerEvents="none"
-                />
-
-                {/* Inner glow ring — expands with voice volume */}
-                <Animated.View
-                    style={[
-                        styles.voiceRing,
-                        {
-                            opacity: voiceRingOpacity,
-                            transform: [{ scale: voiceRingScale }],
-                        },
-                    ]}
-                    pointerEvents="none"
-                />
-
-                {/* Main tap target */}
-                <TouchableOpacity
-                    activeOpacity={0.85}
-                    onPress={handlePress}
-                    disabled={screenState === 'processing'}
-                >
-                    <Animated.View
-                        style={[
-                            styles.circle,
-                            screenState === 'recording' && styles.circleRecording,
-                            screenState === 'processing' && styles.circleProcessing,
-                            { transform: [{ scale: circleScale }] },
-                        ]}
-                    >
-                        <MaterialCommunityIcons
-                            name={
-                                screenState === 'recording'
-                                    ? 'stop'
-                                    : screenState === 'processing'
-                                    ? 'dots-horizontal'
-                                    : 'microphone'
-                            }
-                            size={48}
-                            color={Colors.white}
-                        />
-                    </Animated.View>
-                </TouchableOpacity>
-            </View>
-            )}
-
-            {/* Hint label — voice tab only, just below the circle */}
-            {activeTab === 'voice' && screenState !== 'processing' && (
-                <View style={styles.hintRow}>
-                    <Text style={styles.hintMsg}>{circleLabel}</Text>
-                    {screenState === 'recording' && (
-                        <TouchableOpacity
-                            style={styles.retryBtn}
-                            activeOpacity={0.7}
-                            onPress={async () => {
-                                await cancelRecording()
-                            }}
-                        >
-                            <Text style={styles.retryBtnText}>↺  {strings.retryBtn}</Text>
-                        </TouchableOpacity>
-                    )}
-                </View>
-            )}
-
-            {/* Receipt tab — camera / gallery / PDF sources */}
-            {activeTab === 'receipt' && screenState === 'idle' && (
-                <View style={styles.tabPanel}>
-                    <View style={styles.sourceBar}>
-                        <TouchableOpacity style={styles.sourceBtn} onPress={handleCamera} activeOpacity={0.75}>
-                            <MaterialCommunityIcons name="camera-outline" size={32} color={Colors.light} />
-                            <Text style={styles.sourceBtnLabel}>{strings.sourceCamera}</Text>
-                        </TouchableOpacity>
-                        <View style={styles.sourceDivider} />
-                        <TouchableOpacity style={styles.sourceBtn} onPress={handleGallery} activeOpacity={0.75}>
-                            <MaterialCommunityIcons name="image-outline" size={32} color={Colors.light} />
-                            <Text style={styles.sourceBtnLabel}>{strings.sourceGallery}</Text>
-                        </TouchableOpacity>
-                        <View style={styles.sourceDivider} />
-                        <TouchableOpacity style={styles.sourceBtn} onPress={handleDocument} activeOpacity={0.75}>
-                            <MaterialCommunityIcons name="file-pdf-box" size={32} color={Colors.light} />
-                            <Text style={styles.sourceBtnLabel}>{strings.sourceDocument}</Text>
-                        </TouchableOpacity>
-                    </View>
-                </View>
-            )}
-
-            {/* Bank tab — account + negative-sign toggle + screenshot sources */}
-            {activeTab === 'bank' && screenState === 'idle' && (
-                <View style={styles.tabPanel}>
-                    {/* Account selector */}
-                    <Text style={styles.bankLabel}>{strings.bankSelectAccount}</Text>
-                    <TouchableOpacity
-                        style={styles.bankAccountInput}
-                        activeOpacity={0.75}
-                        onPress={() => setIsBankAccountModalVisible(true)}
-                    >
-                        <MaterialCommunityIcons
-                            name={bankAccount?.icon || 'bank'}
-                            size={20}
-                            color={Colors.light}
-                        />
-                        <Text style={styles.bankAccountText} numberOfLines={1}>
-                            {bankAccount?.name ?? strings.bankSelectAccountPlaceholder}
-                        </Text>
-                        <MaterialCommunityIcons name="chevron-down" size={20} color={Colors.light} />
-                    </TouchableOpacity>
-
-                    {/* Negative sign toggle */}
-                    <View style={styles.bankToggleRow}>
-                        <Text style={styles.bankToggleText}>{strings.bankNegativeToggle}</Text>
-                        <TouchableOpacity
-                            onPress={() => setIsBankHelpVisible(true)}
-                            hitSlop={8}
-                            style={styles.bankHelpBtn}
-                        >
-                            <Text style={styles.bankHelpBtnText}>?</Text>
-                        </TouchableOpacity>
-                        <Switch
-                            value={bankNegativeSign}
-                            onValueChange={setBankNegativeSign}
-                            trackColor={{ false: Colors.knobTrack, true: Colors.secondary }}
-                            thumbColor={Colors.white}
-                        />
-                    </View>
-
-                    {/* Screenshot source buttons */}
-                    <View style={[styles.sourceBar, !bankAccount && styles.sourceBarDisabled]}>
-                        <TouchableOpacity
-                            style={styles.sourceBtn}
-                            onPress={() => handleBank('camera')}
-                            activeOpacity={0.75}
-                            disabled={!bankAccount}
-                        >
-                            <MaterialCommunityIcons name="camera-outline" size={32} color={Colors.light} />
-                            <Text style={styles.sourceBtnLabel}>{strings.bankTakePhoto}</Text>
-                        </TouchableOpacity>
-                        <View style={styles.sourceDivider} />
-                        <TouchableOpacity
-                            style={styles.sourceBtn}
-                            onPress={() => handleBank('gallery')}
-                            activeOpacity={0.75}
-                            disabled={!bankAccount}
-                        >
-                            <MaterialCommunityIcons name="tray-arrow-up" size={32} color={Colors.light} />
-                            <Text style={styles.sourceBtnLabel}>{strings.bankUpload}</Text>
-                        </TouchableOpacity>
-                    </View>
-                </View>
-            )}
-
-            {/* Footer: loading copy while processing / bottom padding */}
-            <View style={styles.footer}>
-                {screenState === 'processing' && (
-                    <Animated.View
-                        style={{
-                            opacity: loadingMsgOpacity,
-                            transform: [{ translateY: loadingMsgTranslateY }],
-                        }}
-                    >
-                        <Text style={styles.loadingMsg}>
-                            {strings.loadingMsgs[loadingMsgIndex]}
-                        </Text>
-                    </Animated.View>
-                )}
-            </View>
-
-            {/* Bank negative-sign help modal */}
-            <Modal
-                visible={isBankHelpVisible}
-                transparent
-                animationType="fade"
-                onRequestClose={() => setIsBankHelpVisible(false)}
-            >
-                <View style={styles.helpOverlay}>
-                    <View style={styles.helpCard}>
-                        <Text weight="bold" size="l" style={styles.helpTitle}>{strings.bankHelpTitle}</Text>
-                        <Text style={styles.helpBody}>{strings.bankHelpBody}</Text>
-
-                        <TouchableOpacity
-                            activeOpacity={0.8}
-                            style={styles.helpCloseBtn}
-                            onPress={() => setIsBankHelpVisible(false)}
-                        >
-                            <Text style={styles.helpCloseBtnText}>{strings.helpCloseBtn}</Text>
-                        </TouchableOpacity>
-                    </View>
-                </View>
-            </Modal>
-
-            {/* Bank account picker */}
-            <ModalSelect
-                modalVisible={isBankAccountModalVisible}
-                setModalVisible={setIsBankAccountModalVisible}
-                data={accounts}
-                selectedValue={bankAccount ?? {}}
-                handleSelectedModal={(acc) => {
-                    setBankAccount(acc)
-                    // Default: debit accounts usually mark expenses with "-" (toggle ON);
-                    // credit cards usually mark payments with "-" (toggle OFF)
-                    setBankNegativeSign(!acc.isCC)
-                }}
-            />
-        </View>
-    )
+const ORB = 132
+const TABS = ['voice', 'receipt', 'bank']
+const TAB_ICONS = {
+  voice: { name: 'mic.fill', md: 'mic' },
+  receipt: { name: 'receipt.fill', md: 'receipt_long' },
+  bank: { name: 'building.columns.fill', md: 'account_balance' },
 }
 
-// ─── Styles ──────────────────────────────────────────────────────────────────
-const CIRCLE_SIZE = 140
+// ─── Mode switcher ───────────────────────────────────────────────────────────
+// The native segmented control can't show an icon and a label in the same segment, so this one
+// is drawn by hand: a glass track with a sliding pill under the active mode.
 
-const styles = StyleSheet.create({
-    root: {
-        flex: 1,
-        backgroundColor: Colors.primary,
-    },
-    header: {
-        alignItems: 'center',
-        paddingHorizontal: 24,
-    },
-    title: {
-        fontSize: 22,
-        fontWeight: '700',
-        color: Colors.white,
-        letterSpacing: 0.4,
-    },
-    brandRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    iaContainer: {
-        backgroundColor: Colors.primary,
-        justifyContent: 'center',
-        alignItems: 'center',
-        paddingHorizontal: 5,
-        paddingVertical: 2,
-        borderRadius: 4,
-        borderWidth: 1,
-        borderColor: Colors.white,
-    },
-    subtitle: {
-        marginTop: 6,
-        fontSize: 14,
-        color: Colors.light,
-        opacity: 0.75,
-    },
-    center: {
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingTop: 70,
-        paddingBottom: 55,
-    },
-    processingGlow: {
-        position: 'absolute',
-        width: CIRCLE_SIZE + 96,
-        height: CIRCLE_SIZE + 96,
-        borderRadius: (CIRCLE_SIZE + 96) / 2,
-        backgroundColor: Colors.secondary,
-    },
-    voiceRing: {
-        position: 'absolute',
-        width: CIRCLE_SIZE,
-        height: CIRCLE_SIZE,
-        borderRadius: CIRCLE_SIZE / 2,
-        backgroundColor: Colors.accent,
-    },
-    outerRing: {
-        position: 'absolute',
-        width: CIRCLE_SIZE + 50,
-        height: CIRCLE_SIZE + 50,
-        borderRadius: (CIRCLE_SIZE + 50) / 2,
-        borderWidth: 2,
-        borderColor: Colors.accent,
-    },
-    circle: {
-        width: CIRCLE_SIZE,
-        height: CIRCLE_SIZE,
-        borderRadius: CIRCLE_SIZE / 2,
-        backgroundColor: Colors.secondary,
-        alignItems: 'center',
-        justifyContent: 'center',
-        shadowColor: Colors.secondary,
-        shadowOffset: { width: 0, height: 0 },
-        shadowOpacity: 0.7,
-        shadowRadius: 24,
-        elevation: 12,
-    },
-    circleRecording: {
-        backgroundColor: Colors.accent,
-        shadowColor: Colors.accent,
-    },
-    circleProcessing: {
-        backgroundColor: Colors.primary,
-        borderWidth: 2,
-        borderColor: Colors.secondary,
-        shadowColor: Colors.secondary,
-    },
-    hintRow: {
-        paddingTop: 14,
-        paddingBottom: 8,
-        paddingHorizontal: 32,
-        alignItems: 'center',
-        justifyContent: 'center',
-        minHeight: 44,
-    },
-    orSeparator: {
-        color: Colors.light,
-        fontSize: 12,
-        opacity: 0.45,
-        textAlign: 'center',
-        marginBottom: 10,
-        paddingHorizontal: 32,
-    },
-    footer: {
-        flex: 1,
-        paddingBottom: 40,
-        paddingHorizontal: 32,
-        alignItems: 'center',
-        justifyContent: 'flex-start',
-        paddingTop: 10,
-    },
-    loadingMsg: {
-        color: Colors.light,
-        fontSize: 15,
-        textAlign: 'center',
-        fontStyle: 'italic',
-        opacity: 0.9,
-    },
-    hintMsg: {
-        color: Colors.light,
-        fontSize: 14,
-        textAlign: 'center',
-        opacity: 0.6,
-    },
-    retryBtn: {
-        marginTop: 16,
-        paddingVertical: 10,
-        paddingHorizontal: 24,
-        borderRadius: 20,
-        borderWidth: 1,
-        borderColor: Colors.light + '55',
-        backgroundColor: Colors.light + '12',
-    },
-    retryBtnText: {
-        color: Colors.light,
-        fontSize: 14,
-        opacity: 0.85,
-    },
-    helpOverlay: {
-        flex: 1,
-        backgroundColor: Colors.overlay,
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingHorizontal: 24,
-    },
-    helpCard: {
-        width: '100%',
-        maxWidth: 420,
-        borderRadius: 20,
-        padding: 20,
-        backgroundColor: '#10123c',
-        borderWidth: 1,
-        borderColor: Colors.light + '22',
-    },
-    helpTitle: {
-        color: Colors.white,
-        fontSize: 18,
-        fontWeight: '700',
-        marginBottom: 10,
-    },
-    helpBody: {
-        color: Colors.light,
-        fontSize: 14,
-        lineHeight: 21,
-        opacity: 0.9,
-    },
-    helpCloseBtn: {
-        marginTop: 18,
-        alignSelf: 'flex-end',
-        paddingVertical: 10,
-        paddingHorizontal: 16,
-        borderRadius: 14,
-        backgroundColor: Colors.secondary,
-    },
-    helpCloseBtnText: {
-        color: Colors.white,
-        fontSize: 14,
-        fontWeight: '600',
-    },
-    sourceBar: {
-        flexDirection: 'row',
-        marginHorizontal: 32,
-        marginBottom: 12,
-        borderRadius: 14,
-        borderWidth: 1,
-        borderColor: Colors.light + '22',
-        overflow: 'hidden',
-    },
-    sourceBtn: {
-        flex: 1,
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingVertical: 12,
-        gap: 4,
-    },
-    sourceBtnLabel: {
-        color: Colors.light,
-        fontSize: 11,
-        opacity: 0.75,
-    },
-    sourceDivider: {
-        width: StyleSheet.hairlineWidth,
-        backgroundColor: Colors.light + '44',
-    },
-    tabsRow: {
-        flexDirection: 'row',
-        marginTop: 16,
-        marginHorizontal: 24,
-        borderBottomWidth: StyleSheet.hairlineWidth,
-        borderBottomColor: Colors.light + '33',
-    },
-    tabItem: {
-        flex: 1,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 6,
-        paddingVertical: 12,
-        borderBottomWidth: 3,
-        borderBottomColor: 'transparent',
-    },
-    tabItemActive: {
-        borderBottomColor: Colors.accent,
-    },
-    tabItemText: {
-        color: Colors.tabBarInactive,
-        fontSize: 14,
-    },
-    tabItemTextActive: {
-        color: Colors.white,
-        fontFamily: 'Poppins-SemiBold',
-    },
-    tabPanel: {
-        marginTop: 28,
-        paddingHorizontal: 32,
-        gap: 14,
-    },
-    tabDescCard: {
-        marginTop: 16,
-        marginHorizontal: 28,
-        gap: 8,
-    },
-    tabDescText: {
-        color: Colors.light,
-        fontSize: 15,
-        lineHeight: 22,
-        opacity: 0.85,
-        textAlign: 'center',
-    },
-    tabDescExample: {
-        color: Colors.turquoise,
-        fontSize: 14,
-        fontStyle: 'italic',
-        textAlign: 'center',
-    },
-    sourceBarDisabled: {
-        opacity: 0.35,
-    },
-    bankLabel: {
-        color: Colors.light,
-        fontSize: 14,
-        opacity: 0.8,
-    },
-    bankAccountInput: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 10,
-        borderWidth: 1,
-        borderColor: Colors.light + '44',
-        borderRadius: 14,
-        paddingHorizontal: 14,
-        paddingVertical: 13,
-        backgroundColor: Colors.light + '0d',
-    },
-    bankAccountText: {
-        flex: 1,
-        color: Colors.light,
-        fontSize: 15,
-    },
-    bankToggleRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-        marginTop: 4,
-    },
-    bankToggleText: {
-        flex: 1,
-        color: Colors.light,
-        fontSize: 13,
-        opacity: 0.9,
-    },
-    bankHelpBtn: {
-        width: 26,
-        height: 26,
-        borderRadius: 13,
-        borderWidth: 1,
-        borderColor: Colors.light + '66',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    bankHelpBtnText: {
-        color: Colors.light,
-        fontSize: 14,
-        fontWeight: '700',
-    },
-})
+const SWITCH_H = 44
+const SWITCH_PAD = 4
+
+function ModeSwitcher({ tabs, labels, active, onChange }) {
+  const colors = useColors()
+  const [width, setWidth] = useState(0)
+  const segment = width ? (width - SWITCH_PAD * 2) / tabs.length : 0
+  const index = tabs.indexOf(active)
+  const x = useSharedValue(0)
+
+  useEffect(() => {
+    x.value = withTiming(index * segment, { duration: 240, easing: Easing.out(Easing.cubic) })
+  }, [index, segment, x])
+
+  const pillStyle = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }))
+
+  return (
+    <Glass
+      radius={radius.capsule}
+      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
+      style={{ height: SWITCH_H, padding: SWITCH_PAD, flexDirection: 'row' }}
+      accessibilityRole="tablist"
+    >
+      {segment ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            {
+              position: 'absolute',
+              top: SWITCH_PAD,
+              left: SWITCH_PAD,
+              width: segment,
+              height: SWITCH_H - SWITCH_PAD * 2,
+              borderRadius: radius.capsule,
+              backgroundColor: colors.surfacePressed,
+              borderWidth: 1,
+              borderColor: colors.border,
+            },
+            pillStyle,
+          ]}
+        />
+      ) : null}
+      {tabs.map((tab, i) => {
+        const selected = tab === active
+        return (
+          <HapticPressable
+            key={tab}
+            haptic="none"
+            pressScale={0.96}
+            onPress={() => {
+              if (selected) return
+              haptics.selection()
+              onChange(tab)
+            }}
+            accessibilityRole="tab"
+            accessibilityState={{ selected }}
+            accessibilityLabel={labels[i]}
+            style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+          >
+            <Icon {...TAB_ICONS[tab]} size={15} weight="semibold" color={selected ? colors.tint : colors.secondaryLabel} />
+            <Text variant="subhead" weight={selected ? 'bold' : 'medium'} color={selected ? 'label' : 'secondaryLabel'} numberOfLines={1}>
+              {labels[i]}
+            </Text>
+          </HapticPressable>
+        )
+      })}
+    </Glass>
+  )
+}
+
+// ─── Voice orb ───────────────────────────────────────────────────────────────
+
+function VoiceOrb({ state, meteringDb, onPress }) {
+  const colors = useColors()
+  const level = useSharedValue(0) // 0..1 voice volume
+
+  useEffect(() => {
+    if (state !== 'recording') {
+      level.value = withTiming(0, { duration: 220, easing: Easing.out(Easing.cubic) })
+      return
+    }
+    // meteringDb ranges -160 (silence) to 0 (max); use a tighter band for a stronger response
+    const normalized = Math.max(0, Math.min(1, (meteringDb + 50) / 50))
+    level.value = withTiming(normalized, { duration: 120, easing: Easing.out(Easing.quad) })
+  }, [meteringDb, state, level])
+
+  // A coral ring ripples out with the voice while recording
+  const ring = useAnimatedStyle(() => ({
+    opacity: level.value * 0.6,
+    transform: [{ scale: 1.1 + level.value * 0.9 }],
+  }))
+
+  const recording = state === 'recording'
+  const processing = state === 'processing'
+
+  return (
+    // The ring grows past this box on purpose (nothing clips it); the box only reserves layout space
+    <View style={{ width: ORB * 1.7, height: ORB * 1.7, alignItems: 'center', justifyContent: 'center' }}>
+      <Animated.View
+        pointerEvents="none"
+        style={[{ position: 'absolute', width: ORB, height: ORB, borderRadius: ORB / 2, borderWidth: 2, borderColor: colors.expense }, ring]}
+      />
+      {/* One orb in every state, so idle -> listening -> thinking is a single continuous creature.
+          While processing it's not tappable; pointerEvents (not `disabled`) keeps it from dimming. */}
+      <Animated.View entering={ZoomIn.duration(320).easing(Easing.out(Easing.cubic))} exiting={ZoomOut.duration(220)} pointerEvents={processing ? 'none' : 'auto'}>
+        <HapticPressable haptic="none" pressScale={0.92} onPress={onPress} accessibilityRole="button" accessibilityLabel={recording ? 'Stop' : 'Record'}>
+          <LiquidOrb size={ORB} active={recording} level={level}>
+            {processing ? null : (
+              // A glyph-shaped shadow (the wrapper has no background, so iOS traces the icon itself)
+              // keeps the white mic legible over the lime and pale patches of the liquid
+              <Animated.View
+                key={recording ? 'stop' : 'mic'}
+                entering={FadeIn.duration(180)}
+                exiting={FadeOut.duration(140)}
+                style={{ alignItems: 'center', justifyContent: 'center' }}
+              >
+                {/* Soft dark pocket behind the glyph, fading out well before the orb's edge */}
+                <View
+                  pointerEvents="none"
+                  style={{ position: 'absolute', width: ORB * 0.62, height: ORB * 0.62, borderRadius: ORB, experimental_backgroundImage: `radial-gradient(circle at center, ${colors.orbGlyphHalo[0]} 0%, ${colors.orbGlyphHalo[1]} 70%)` }}
+                />
+                <View style={{ shadowColor: colors.orbGlyphShadow, shadowOpacity: 1, shadowRadius: 5, shadowOffset: { width: 0, height: 1 } }}>
+                <Icon name={recording ? 'stop.fill' : 'mic.fill'} md={recording ? 'stop' : 'mic'} size={recording ? 38 : 44} color={palette.white} weight="bold" />
+                </View>
+              </Animated.View>
+            )}
+          </LiquidOrb>
+        </HapticPressable>
+      </Animated.View>
+    </View>
+  )
+}
+
+// ─── Source tiles (camera / gallery / pdf) ──────────────────────────────────
+
+// A lime key with a coral bevel: the lower lip reads as depth, the light top edge as a catch light.
+const KEY = 52
+
+function SourceTile({ icon, md, label, onPress, disabled }) {
+  const colors = useColors()
+  return (
+    <HapticPressable haptic="light" pressScale={0.94} onPress={onPress} disabled={disabled} style={{ flex: 1 }}>
+      {/* Warm 1px rim around the glass, brighter along the top edge. */}
+      <View style={{ borderRadius: radius.l + 1, borderCurve: 'continuous', borderWidth: 1, borderColor: colors.bevelEdge, borderTopColor: colors.bevelEdgeTop }}>
+      <Glass radius={radius.l} interactive style={{ alignItems: 'center', justifyContent: 'center', gap: space.s, paddingVertical: space.xl }}>
+        <View
+          style={{
+            width: KEY,
+            height: KEY,
+            borderRadius: KEY * 0.3,
+            borderCurve: 'continuous',
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: colors.tintFill,
+            experimental_backgroundImage: brandGradient,
+            boxShadow: `inset 0 -4px 0 ${colors.bevelLip}, inset 0 2px 0 ${colors.bevelHighlight}, 0 6px 16px ${colors.bevelGlow}`,
+          }}
+        >
+          <Icon name={icon} md={md} size={23} color={colors.onTint} style={{ marginTop: -2 }} />
+        </View>
+        <Text variant="caption2" color="secondaryLabel" style={{ textAlign: 'center', textTransform: 'uppercase', letterSpacing: 1.4 }}>{label}</Text>
+      </Glass>
+      </View>
+    </HapticPressable>
+  )
+}
+
+// ─── Mode previews ───────────────────────────────────────────────────────────
+// A small "what goes in → what comes out" for the receipt and bank modes, drawn with the app's
+// own pieces so it reads as the real result. Amounts are fixed examples, never the user's data.
+
+const MONO = process.env.EXPO_OS === 'ios' ? 'Menlo' : 'monospace'
+const mono = (extra) => ({ fontFamily: MONO, fontSize: 11.5, lineHeight: 17, color: colors.secondaryLabel, ...extra })
+
+function PreviewPane({ label, children }) {
+  const colors = useColors()
+  return (
+    <View style={{ flex: 1, gap: space.s, padding: space.m, borderRadius: radius.l, borderCurve: 'continuous', backgroundColor: colors.surface }}>
+      <Text variant="caption2" color="tertiaryLabel" numberOfLines={1} style={{ letterSpacing: 1.4, textTransform: 'uppercase' }}>{label}</Text>
+      {children}
+    </View>
+  )
+}
+
+function PreviewArrow() {
+  const colors = useColors()
+  return (
+    <View style={{ justifyContent: 'center' }}>
+      <View style={{ width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.tintWash }}>
+        <Icon name="arrow.right" md="arrow_forward" size={12} color={colors.tint} weight="bold" />
+      </View>
+    </View>
+  )
+}
+
+const ROW = 32 // bank rows on both sides share a height so each line lines up with its result
+
+function MonoRow({ left, right, strong, tall }) {
+  const colors = useColors()
+  const style = mono(strong ? { color: colors.label, fontWeight: '700' } : undefined)
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.xs, minHeight: tall ? ROW : undefined }}>
+      <RNText style={style} numberOfLines={1}>{left}</RNText>
+      <RNText style={style}>{right}</RNText>
+    </View>
+  )
+}
+
+function useCat(id) {
+  useColors()
+  const lang = useLanguage()
+  const cat = Category.find((c) => c.id === id)
+  return { ...cat, name: lang === 'en' ? cat.nameEN : cat.nameES, color: categoryColor(cat), ink: categoryInk(cat) }
+}
+
+function PreviewChip({ icon, md, children }) {
+  const colors = useColors()
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 2, paddingHorizontal: space.s, borderRadius: radius.capsule, backgroundColor: colors.surfaceStrong }}>
+      <Icon name={icon} md={md} size={10} color={colors.secondaryLabel} />
+      <Text variant="caption2" color="secondaryLabel" numberOfLines={1}>{children}</Text>
+    </View>
+  )
+}
+
+// Category on top, amount under it: the pane is too narrow to fit both on one line.
+function ResultRow({ cat, amount, income }) {
+  const colors = useColors()
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s, minHeight: ROW }}>
+      <ColorTile color={cat.color} size={24} icon={cat.icon} iconSize={13} ink={cat.ink} />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text variant="caption2" color="secondaryLabel" numberOfLines={1}>{cat.name}</Text>
+        <Text variant="caption" weight="bold" style={{ color: income ? colors.income : colors.expense, fontVariant: ['tabular-nums'] }}>{amount}</Text>
+      </View>
+    </View>
+  )
+}
+
+function ReceiptPreview({ p }) {
+  const colors = useColors()
+  const groceries = useCat('groceries')
+  return (
+    <View style={{ flexDirection: 'row', gap: space.s }}>
+      <PreviewPane label={p.receiptIn}>
+        <View style={{ gap: 1 }}>
+          <RNText style={mono({ color: colors.label, fontWeight: '700' })}>OXXO</RNText>
+          <MonoRow left={p.milk} right="32.00" />
+          <MonoRow left={p.bread} right="54.50" />
+          {/* A one-sided dashed border doesn't render on iOS, so the tear line is drawn as text. */}
+          <RNText style={mono({ color: colors.tertiaryLabel, lineHeight: 12 })} numberOfLines={1} ellipsizeMode="clip">{'- '.repeat(40)}</RNText>
+          <MonoRow left={p.total} right="86.50" strong />
+        </View>
+      </PreviewPane>
+      <PreviewArrow />
+      <PreviewPane label={p.out}>
+        <View style={{ flex: 1, justifyContent: 'center', gap: space.s }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s }}>
+            <ColorTile color={groceries.color} size={30} icon={groceries.icon} iconSize={15} ink={groceries.ink} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text variant="footnote" weight="bold" numberOfLines={1}>Oxxo</Text>
+              <Text variant="footnote" weight="bold" style={{ color: colors.expense, fontVariant: ['tabular-nums'] }}>-$86.50</Text>
+            </View>
+          </View>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }}>
+            <PreviewChip icon="square.grid.2x2" md="category">{groceries.name}</PreviewChip>
+            <PreviewChip icon="calendar" md="event">{p.today}</PreviewChip>
+          </View>
+        </View>
+      </PreviewPane>
+    </View>
+  )
+}
+
+function BankPreview({ p }) {
+  const groceries = useCat('groceries')
+  const salary = useCat('salary')
+  const transport = useCat('transport')
+  return (
+    <View style={{ flexDirection: 'row', gap: space.s }}>
+      <PreviewPane label={p.bankIn}>
+        <View style={{ gap: 5 }}>
+          <MonoRow tall left="OXXO" right="-86.50" />
+          <MonoRow tall left={p.payroll} right="12,000.00" />
+          <MonoRow tall left="UBER" right="-142.00" />
+        </View>
+      </PreviewPane>
+      <PreviewArrow />
+      <PreviewPane label={p.outMany}>
+        <View style={{ gap: 5 }}>
+          <ResultRow cat={groceries} amount="-$86.50" />
+          <ResultRow cat={salary} amount="+$12,000.00" income />
+          <ResultRow cat={transport} amount="-$142.00" />
+        </View>
+      </PreviewPane>
+    </View>
+  )
+}
+
+// ─── Bank sign help ──────────────────────────────────────────────────────────
+// What "-" means on a statement, as two side-by-side cases instead of one long alert.
+
+function SignCase({ tile, title, body, examples, action, on }) {
+  const colors = useColors()
+  return (
+    <View style={{ gap: space.m, padding: space.l, borderRadius: radius.xl, borderCurve: 'continuous', backgroundColor: colors.surface }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.m }}>
+        {tile}
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text variant="headline">{title}</Text>
+          <Text variant="subhead" color="secondaryLabel">{body}</Text>
+        </View>
+      </View>
+      <View>
+        {examples.map(([amount, meaning, dot]) => (
+          <View key={amount} style={{ flexDirection: 'row', alignItems: 'center', minHeight: 40, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.separator }}>
+            <Text variant="body" weight="medium" style={{ flex: 1, fontVariant: ['tabular-nums'] }}>{amount}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <View style={{ width: 7, height: 7, borderRadius: 2, backgroundColor: dot }} />
+              <Text variant="subhead" color="secondaryLabel">{meaning}</Text>
+            </View>
+          </View>
+        ))}
+      </View>
+      <View style={{ alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 6, paddingHorizontal: space.m, borderRadius: radius.capsule, backgroundColor: on ? colors.tintWash : colors.surfaceStrong }}>
+        <Icon name="switch.2" md={on ? 'toggle_on' : 'toggle_off'} size={13} color={on ? colors.tint : colors.secondaryLabel} />
+        <Text variant="footnote" weight="bold" style={{ color: on ? colors.tint : colors.secondaryLabel }}>{action}</Text>
+      </View>
+    </View>
+  )
+}
+
+function BankSignHelp({ visible, onClose, strings }) {
+  const colors = useColors()
+  const h = strings.bankHelp
+  return (
+    <Sheet visible={visible} onClose={onClose} title={strings.bankHelpTitle} footer={<Button title={strings.helpCloseBtn} onPress={onClose} />}>
+      <Text variant="subhead" color="secondaryLabel">{h.intro}</Text>
+      <SignCase
+        on
+        tile={<ColorTile color={accountSpectrum[0]} size={40} icon="bank" iconSize={19} />}
+        title={h.debitTitle}
+        body={h.debitBody}
+        examples={[
+          ['$ -450.00', h.expense, colors.expenseFill],
+          ['$ 1,200.00', h.income, colors.incomeFill],
+        ]}
+        action={h.debitAction}
+      />
+      <SignCase
+        tile={<ColorTile color={creditSpectrum[0]} size={40} icon="credit-card" iconSize={19} ink={colors.onTint} />}
+        title={h.creditTitle}
+        body={h.creditBody}
+        examples={[
+          ['$ 450.00', h.expense, colors.expenseFill],
+          ['$ -32,557.24', h.payment, creditSpectrum[0]],
+        ]}
+        action={h.creditAction}
+      />
+    </Sheet>
+  )
+}
+
+// ─── Screen ──────────────────────────────────────────────────────────────────
+
+export default function IATransactionsScreen() {
+  const colors = useColors()
+  const insets = useSafeAreaInsets()
+  const strings = useTranslation().iaTransactionsScreen
+  const { isRecording, isLoading: voiceIsLoading, meteringDb, startRecording, stopAndParse, cancelRecording } = useVoiceTransaction()
+  const { isLoading: imageIsLoading, parseFromCamera, parseFromGallery, parseFromDocument } = useImageTransaction()
+  const { isLoading: bankIsLoading, pickAndParse } = useBankScreenshot()
+  const { data: accounts = [] } = useAccounts()
+
+  const isLoading = voiceIsLoading || imageIsLoading || bankIsLoading
+  const screenState = isLoading ? 'processing' : isRecording ? 'recording' : 'idle'
+
+  const [activeTab, setActiveTab] = useState('voice')
+  const [bankAccount, setBankAccount] = useState(null)
+  const [bankNegativeSign, setBankNegativeSign] = useState(false)
+  const [isBankAccountModalVisible, setIsBankAccountModalVisible] = useState(false)
+  const [isBankHelpVisible, setIsBankHelpVisible] = useState(false)
+
+  // Rotating loading copy while processing
+  const [loadingMsgIndex, setLoadingMsgIndex] = useState(() => Math.floor(Math.random() * strings.loadingMsgs.length))
+  useEffect(() => {
+    if (!isLoading) return
+    const id = setInterval(() => {
+      setLoadingMsgIndex((i) => {
+        const n = strings.loadingMsgs.length
+        if (n <= 1) return 0
+        let next = i
+        while (next === i) next = Math.floor(Math.random() * n)
+        return next
+      })
+    }, 2200)
+    return () => clearInterval(id)
+  }, [isLoading, strings.loadingMsgs.length])
+
+  // ── Handlers ──────────────────────────────────────────────────────────────
+  const navigateWithResult = (result) => {
+    const params = {
+      typeTrans: result.type,
+      prefillAmount: result.amount != null ? String(result.amount) : undefined,
+      prefillAccountId: result.idAccount ?? undefined,
+      prefillGlobalCategoryId: result.globalCategoryId ?? undefined,
+      prefillCustomCategoryId: result.customCategoryId ?? undefined,
+      prefillDescription: result.description ?? undefined,
+      prefillDate: result.date ?? undefined,
+      prefillTranscript: result.transcript ?? undefined,
+    }
+    Object.keys(params).forEach((k) => params[k] === undefined && delete params[k])
+    haptics.success()
+    router.replace({ pathname: '/transaction', params })
+  }
+
+  const fail = (title, message) => {
+    haptics.error()
+    Alert.alert(title, message)
+  }
+
+  const handleOrbPress = async () => {
+    if (screenState === 'processing') return
+
+    if (screenState === 'idle') {
+      try {
+        haptics.medium()
+        await startRecording()
+      } catch (e) {
+        fail('Error', e.message ?? strings.errorStartRecording)
+      }
+      return
+    }
+
+    try {
+      haptics.rigid()
+      const result = await stopAndParse()
+      if (!result) {
+        fail(strings.errorProcessing, strings.alertNoResponse)
+        return
+      }
+      navigateWithResult(result)
+    } catch (e) {
+      fail(strings.errorProcessing, e.message ?? strings.errorGeneric)
+    }
+  }
+
+  const mapPermissionError = (msg) => {
+    if (msg === 'camera_permission_denied') return strings.errorPermissionCamera
+    if (msg === 'gallery_permission_denied') return strings.errorPermissionGallery
+    if (msg === 'pdf_locked') return strings.bankPdfLocked
+    if (msg === 'pdf_too_long') return strings.bankPdfTooLong
+    if (msg === 'pdf_too_big') return strings.bankPdfTooBig
+    if (msg === 'pdf_unreadable') return strings.bankPdfUnreadable
+    return strings.errorGeneric
+  }
+
+  const runImage = (parse, mapError = mapPermissionError) => async () => {
+    try {
+      const result = await parse()
+      if (result) navigateWithResult(result)
+    } catch (e) {
+      fail(strings.errorProcessing, mapError(e.message))
+    }
+  }
+
+  const handleBank = async (source) => {
+    if (!bankAccount) return
+    try {
+      const result = await pickAndParse(source, bankNegativeSign)
+      if (!result) return
+      if (!result.transactions?.length) {
+        fail(strings.errorProcessing, strings.bankNoTransactions)
+        return
+      }
+      haptics.success()
+      router.push({
+        pathname: '/batch-review',
+        params: { transactionsKey: stash(result.transactions), accountId: String(bankAccount.id), accountName: bankAccount.name },
+      })
+    } catch (e) {
+      fail(strings.errorProcessing, mapPermissionError(e.message))
+    }
+  }
+
+  const subtitle =
+    screenState === 'processing'
+      ? strings.subtitleProcessing
+      : screenState === 'recording'
+      ? strings.subtitleRecording
+      : activeTab === 'receipt'
+      ? strings.subtitleReceipt
+      : activeTab === 'bank'
+      ? strings.subtitleBank
+      : strings.subtitleIdle
+
+  const miniOrb = screenState === 'idle' && activeTab !== 'voice'
+  const description = activeTab === 'voice' ? strings.descVoice : activeTab === 'receipt' ? strings.descReceipt : strings.descBank
+  const example = activeTab === 'voice' ? strings.exampleVoice : activeTab === 'receipt' ? strings.exampleReceipt : strings.exampleBank
+
+  return (
+    <View style={[{ flex: 1, paddingTop: insets.top + space.s, paddingBottom: insets.bottom + space.l }, screenBackground()]}>
+      <StatusBar style={colors.scheme === 'light' ? 'dark' : 'light'} />
+
+      {/* Top bar */}
+      <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: gutter }}>
+        <GlassIconButton icon="xmark" md="close" accessibilityLabel="Close" onPress={() => router.back()} />
+      </View>
+
+      {/* Brand header */}
+      <View style={{ alignItems: 'center', gap: space.s, paddingHorizontal: gutter, paddingTop: space.m }}>
+        {/* Off the voice tab the orb shrinks up beside the name, so ExpensAI stays present without
+            competing with the capture buttons. Only one orb is ever on screen. */}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s }}>
+          {miniOrb ? (
+            <Animated.View entering={ZoomIn.duration(320).easing(Easing.out(Easing.cubic))} exiting={ZoomOut.duration(200)}>
+              <LiquidOrb size={36} />
+            </Animated.View>
+          ) : null}
+          <Animated.View layout={LinearTransition.duration(280).easing(Easing.out(Easing.cubic))}>
+            <Wordmark ai size={30} />
+          </Animated.View>
+        </View>
+        <Animated.View key={subtitle} entering={FadeIn.duration(220)}>
+          <Text variant="subhead" color="secondaryLabel" style={{ textAlign: 'center' }}>{subtitle}</Text>
+        </Animated.View>
+      </View>
+
+      {/* Mode selector */}
+      <View style={{ paddingHorizontal: gutter, paddingTop: space.xl, opacity: screenState === 'idle' ? 1 : 0.4 }} pointerEvents={screenState === 'idle' ? 'auto' : 'none'}>
+        <ModeSwitcher
+          tabs={TABS}
+          labels={[strings.tabVoice, strings.tabReceipt, strings.tabBank]}
+          active={activeTab}
+          onChange={setActiveTab}
+        />
+      </View>
+
+      {/* Mode description */}
+      {screenState === 'idle' ? (
+        <Animated.View key={activeTab} entering={FadeInDown.duration(260)} style={{ paddingHorizontal: gutter + space.s, paddingTop: space.l, gap: 6 }}>
+          <Text variant="callout" color="secondaryLabel" style={{ textAlign: 'center' }}>{description}</Text>
+          {/* Voice keeps a spoken example; receipt and bank show what goes in and what comes out. */}
+          {activeTab === 'voice' ? (
+            <Text variant="subhead" style={{ textAlign: 'center', color: colors.highlight, fontStyle: 'italic' }}>{example}</Text>
+          ) : (
+            <View style={{ paddingTop: space.m, marginHorizontal: -space.s }}>
+              {activeTab === 'receipt' ? <ReceiptPreview p={strings.preview} /> : <BankPreview p={strings.preview} />}
+            </View>
+          )}
+        </Animated.View>
+      ) : null}
+
+      {/* Body */}
+      <View style={{ flex: 1, justifyContent: 'center' }}>
+        {activeTab === 'voice' || screenState === 'processing' ? (
+          <View style={{ alignItems: 'center', gap: space.l }}>
+            <VoiceOrb state={screenState} meteringDb={meteringDb} onPress={handleOrbPress} />
+            {screenState === 'processing' ? (
+              <Animated.View key={loadingMsgIndex} entering={FadeInDown.duration(320)} exiting={FadeOut.duration(150)} style={{ paddingHorizontal: gutter * 2, minHeight: 44 }}>
+                <Text variant="callout" style={{ textAlign: 'center', fontStyle: 'italic' }}>{strings.loadingMsgs[loadingMsgIndex]}</Text>
+              </Animated.View>
+            ) : (
+              <View style={{ alignItems: 'center', gap: space.m, minHeight: 44 }}>
+                <Text variant="subhead" color="tertiaryLabel" style={{ textAlign: 'center' }}>
+                  {screenState === 'recording' ? strings.hintRecording : strings.hintIdle}
+                </Text>
+                {screenState === 'recording' ? (
+                  <Animated.View entering={FadeIn}>
+                    <HapticPressable haptic="light" onPress={() => cancelRecording()}>
+                      <Glass radius={radius.capsule} interactive style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 10, paddingHorizontal: space.l }}>
+                        <Icon name="arrow.counterclockwise" md="restart_alt" size={14} color={colors.label} />
+                        <Text variant="subhead" weight="medium">{strings.retryBtn}</Text>
+                      </Glass>
+                    </HapticPressable>
+                  </Animated.View>
+                ) : null}
+              </View>
+            )}
+          </View>
+        ) : null}
+
+        {activeTab === 'receipt' && screenState === 'idle' ? (
+          <Animated.View entering={FadeInDown.duration(260).easing(Easing.out(Easing.cubic))} style={{ flexDirection: 'row', gap: space.m, paddingHorizontal: gutter }}>
+            <SourceTile icon="camera.fill" md="photo_camera" label={strings.sourceCamera} onPress={runImage(parseFromCamera)} />
+            <SourceTile icon="photo.on.rectangle" md="image" label={strings.sourceGallery} onPress={runImage(parseFromGallery)} />
+            <SourceTile icon="doc.richtext" md="picture_as_pdf" label={strings.sourceDocument} onPress={runImage(parseFromDocument, (m) => m ?? strings.errorGeneric)} />
+          </Animated.View>
+        ) : null}
+
+        {activeTab === 'bank' && screenState === 'idle' ? (
+          <Animated.View entering={FadeInDown.duration(260).easing(Easing.out(Easing.cubic))} style={{ paddingHorizontal: gutter, gap: space.m }}>
+            <Glass radius={radius.xxl} style={{ paddingHorizontal: space.xl }}>
+              <HapticPressable haptic="light" pressScale={0.98} onPress={() => setIsBankAccountModalVisible(true)} style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, paddingVertical: space.m }}>
+                {bankAccount ? (
+                  <ColorTile color={accountColorMap(accounts).get(bankAccount.id) ?? colors.surfaceStrong} size={36} icon={bankAccount.icon || 'bank'} iconSize={17} ink={colors.onTint} />
+                ) : (
+                  <ColorTile color={colors.surfaceStrong} size={36}>
+                    <Icon name="building.columns" md="account_balance" size={17} color={colors.secondaryLabel} />
+                  </ColorTile>
+                )}
+                <View style={{ flex: 1, gap: 1 }}>
+                  <Text variant="caption" color="secondaryLabel">{strings.bankSelectAccount}</Text>
+                  <Text variant="body" weight="medium" numberOfLines={1} color={bankAccount ? 'label' : 'tertiaryLabel'}>
+                    {bankAccount?.name ?? strings.bankSelectAccountPlaceholder}
+                  </Text>
+                </View>
+                <Icon name="chevron.up.chevron.down" md="unfold_more" size={14} color={colors.tertiaryLabel} />
+              </HapticPressable>
+              <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: colors.separator, marginLeft: 48 }} />
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, paddingVertical: space.m }}>
+                <ColorTile color={colors.warning} size={36}>
+                  <Icon name="minus.forwardslash.plus" md="exposure" size={16} color={inkOn(colors.warning)} />
+                </ColorTile>
+                <Text variant="subhead" style={{ flex: 1 }}>{strings.bankNegativeToggle}</Text>
+                <HapticPressable haptic="light" hitSlop={8} onPress={() => setIsBankHelpVisible(true)}>
+                  <Icon name="questionmark.circle" md="help" size={20} color={colors.secondaryLabel} />
+                </HapticPressable>
+                <Toggle value={bankNegativeSign} onValueChange={setBankNegativeSign} accessibilityLabel={strings.bankNegativeToggle} />
+              </View>
+            </Glass>
+
+            <View style={{ flexDirection: 'row', gap: space.m, opacity: bankAccount ? 1 : 0.4 }}>
+              <SourceTile icon="camera.fill" md="photo_camera" label={strings.bankTakePhoto} onPress={() => handleBank('camera')} disabled={!bankAccount} />
+              <SourceTile icon="photo.on.rectangle" md="image" label={strings.bankUpload} onPress={() => handleBank('gallery')} disabled={!bankAccount} />
+              <SourceTile icon="doc.richtext" md="picture_as_pdf" label={strings.bankPdf} onPress={() => handleBank('pdf')} disabled={!bankAccount} />
+            </View>
+          </Animated.View>
+        ) : null}
+      </View>
+
+      <ModalSelect
+        modalVisible={isBankAccountModalVisible}
+        setModalVisible={setIsBankAccountModalVisible}
+        data={accounts}
+        selectedValue={bankAccount ?? {}}
+        handleSelectedModal={(acc) => {
+          setBankAccount(acc)
+          // Debit accounts usually mark expenses with "-" (toggle ON); credit cards mark payments with "-" (OFF)
+          setBankNegativeSign(!acc.isCC)
+        }}
+      />
+      <BankSignHelp visible={isBankHelpVisible} onClose={() => setIsBankHelpVisible(false)} strings={strings} />
+    </View>
+  )
+}

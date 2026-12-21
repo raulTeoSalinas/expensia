@@ -13,6 +13,7 @@ module.exports = function(api) {
             '@context': './context',
             '@utils': './utils',
             '@constants': './constants',
+            '@theme': './theme',
           },
           extensions: ['.js', '.jsx', '.ts', '.tsx', '.json'],
         },

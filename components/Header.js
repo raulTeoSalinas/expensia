@@ -1,5 +1,6 @@
 // React / React-Native
 import {
+import { router } from 'expo-router'
     View,
     TouchableOpacity,
     Image,
@@ -8,7 +9,7 @@ import {
 } from 'react-native';
 import Text from '@components/Text';
 // Navigation
-import { useNavigation } from "@react-navigation/native";
+import { useNavigation } from "expo-router/react-navigation";
 // Components
 import GradientText from './TextGradient';
 // Utils
@@ -20,7 +21,7 @@ const Header = ({ darkText, gradientText, addBtn, onTitlePress }) => {
     const navigation = useNavigation();
 
     const handleFloatBtnNavigate = () => {
-        navigation.navigate("TypeTransaction")
+        router.push('/new-transaction')
     }
 
     return (

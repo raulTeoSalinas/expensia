@@ -1,0 +1,62 @@
+import { router } from 'expo-router'
+import { NativeTabs } from 'expo-router/native-tabs'
+import { font } from '@theme/tokens'
+import { useAuth } from '@context/authContext'
+import { useTranslation } from '@hooks/useTranslation'
+import haptics from '@utils/haptics'
+import { useColors } from '@context/themeContext'
+
+export default function TabsLayout() {
+  const strings = useTranslation()
+  const { isLoggedIn } = useAuth()
+  const colors = useColors()
+
+  return (
+    <NativeTabs
+      tintColor={colors.label}
+      iconColor={{ default: colors.tertiaryLabel, selected: colors.label }}
+      minimizeBehavior="onScrollDown"
+      labelStyle={{ ...font('500') }}
+      screenListeners={{ tabPress: () => haptics.selection() }}
+    >
+      <NativeTabs.Trigger name="(summary)">
+        <NativeTabs.Trigger.Icon sf={{ default: 'chart.pie', selected: 'chart.pie.fill' }} md="donut_large" />
+        <NativeTabs.Trigger.Label>{strings.appJS.summary}</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="transactions">
+        <NativeTabs.Trigger.Icon sf="list.bullet.rectangle.portrait" md="receipt_long" />
+        <NativeTabs.Trigger.Label>{strings.appJS.transactions}</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="wallet">
+        <NativeTabs.Trigger.Icon sf={{ default: 'wallet.bifold', selected: 'wallet.bifold.fill' }} md="account_balance_wallet" />
+        <NativeTabs.Trigger.Label>{strings.appJS.wallet}</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="chat" hidden={!isLoggedIn}>
+        {/* The brand's e as a template image, so it takes the same gray/white as the other tab icons. */}
+        <NativeTabs.Trigger.Icon src={require('../../assets/images/tab-chat.png')} renderingMode="template" />
+        <NativeTabs.Trigger.Label>{strings.appJS.chat}</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
+      {/* "+" on its own surface at the bottom right. Disabled so it never becomes the selected tab;
+          the press still fires tabPress, which opens the new-transaction chooser. */}
+      <NativeTabs.Trigger
+        name="create"
+        prominent
+        disabled
+        listeners={{
+          tabPress: () => {
+            haptics.medium()
+            router.push('/new-transaction')
+          },
+        }}
+      >
+        {/* Brand plus kept in its own color ('original'), since the tab bar tints every other icon gray/white.
+            Lime on the dark bar, olive on the light one, where lime washes out. */}
+        <NativeTabs.Trigger.Icon
+          src={colors.scheme === 'light' ? require('../../assets/images/tab-create-light.png') : require('../../assets/images/tab-create.png')}
+          renderingMode="original"
+        />
+        <NativeTabs.Trigger.Label>{strings.mainScreen.addTransaction}</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
+    </NativeTabs>
+  )
+}

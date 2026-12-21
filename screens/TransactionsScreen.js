@@ -1,214 +1,172 @@
-import { useState, useContext } from 'react'
-import {
-    StyleSheet,
-    SafeAreaView,
-    View,
-    TextInput,
-    Dimensions,
-    FlatList,
-    ActivityIndicator,
-    TouchableOpacity,
-} from 'react-native'
+import { use, useMemo, useState } from 'react'
+import { ActivityIndicator, SectionList, View } from 'react-native'
+import { Stack } from 'expo-router'
+import SegmentedControl from '@expo/ui/community/segmented-control'
 import Text from '@components/Text'
-import Colors from '../constants/colors'
-import { es, en } from '../utils/languages'
-import TransactionCard from '../components/TransactionCard'
-import Header from '../components/Header'
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons'
-import { ExpensiaContext } from '../context/expensiaContext'
-import {
-    useTransactions,
-    useTransactionSearch,
-    useFilteredTransactions,
-    useAccounts,
-} from '../hooks/queries'
-import { useCustomCategories } from '../hooks/queries'
-import FilterSheet, { DEFAULT_FILTERS, countActiveFilters } from '../components/FilterSheet'
+import SettingsButton from '@components/SettingsButton'
+import TransactionCard from '@components/TransactionCard'
+import FilterSheet, { DEFAULT_FILTERS, countActiveFilters } from '@components/FilterSheet'
+import { Icon, Money, screenBackground } from '@components/ui'
+import { useLanguage, useTranslation } from '@hooks/useTranslation'
+import { useAccounts, useCustomCategories, useFilteredTransactions, useTransactionSearch, useTransactions } from '@hooks/queries'
+import { formatDayHeader, groupByDay } from '@utils/dates'
+import haptics from '@utils/haptics'
+import { useColors } from '@context/themeContext'
+import { ExpensiaContext } from '@context/expensiaContext'
+import { gutter, space } from '@theme/tokens'
 
-const { width } = Dimensions.get('window')
+const TYPES = ['all', 'i', 'e']
+
+function positionOf(index, length) {
+  if (length === 1) return 'single'
+  if (index === 0) return 'first'
+  if (index === length - 1) return 'last'
+  return 'middle'
+}
 
 const TransactionsScreen = () => {
-    const { user } = useContext(ExpensiaContext)
-    const strings = user?.language === 'en' ? en : es
+  const colors = useColors()
+  const strings = useTranslation()
+  const lang = useLanguage()
+  const { user, togglePrivacy } = use(ExpensiaContext)
 
-    const [txtSearch, setTxtSearch] = useState('')
-    const [filters, setFilters] = useState(DEFAULT_FILTERS)
-    const [filterVisible, setFilterVisible] = useState(false)
+  const [search, setSearch] = useState('')
+  const [filters, setFilters] = useState(DEFAULT_FILTERS)
+  const [filterVisible, setFilterVisible] = useState(false)
 
-    const { data: customCats = [] } = useCustomCategories()
-    const { data: accounts = [] } = useAccounts()
+  const { data: customCats = [] } = useCustomCategories()
+  const { data: accounts = [] } = useAccounts()
 
-    const isSearching = txtSearch.length > 0
-    const activeCount = countActiveFilters(filters)
-    const hasFilters = activeCount > 0
+  // Blank text doesn't search (see useTransactionSearch), so it keeps the normal list
+  const isSearching = search.trim().length > 0
+  const activeCount = countActiveFilters({ ...filters, type: 'all' })
+  const hasFilters = countActiveFilters(filters) > 0
 
-    // Infinite scroll — base list, no extra filters
-    const {
-        data: pages,
-        fetchNextPage,
-        hasNextPage,
-        isFetchingNextPage,
-    } = useTransactions({ type: filters.type })
+  const { data: pages, fetchNextPage, hasNextPage, isFetchingNextPage, isPending } = useTransactions({ type: filters.type })
+  const { data: filteredResults = [] } = useFilteredTransactions(filters, { enabled: !isSearching && hasFilters })
+  const { data: searchResults = [] } = useTransactionSearch(search, filters)
 
-    // Filtered list — when extra filters beyond type are active
-    const { data: filteredResults = [] } = useFilteredTransactions(filters, {
-        enabled: !isSearching && hasFilters,
-    })
+  const transactions = isSearching ? searchResults : hasFilters ? filteredResults : (pages?.pages.flat() ?? [])
 
-    // Search
-    const { data: searchResults = [] } = useTransactionSearch(txtSearch, filters)
+  const sections = useMemo(() => {
+    if (filters.sortBy && filters.sortBy !== 'date') return transactions.length ? [{ date: null, data: transactions }] : []
+    return groupByDay(transactions)
+  }, [transactions, filters.sortBy])
 
-    const transactions = isSearching
-        ? searchResults
-        : hasFilters
-            ? filteredResults
-            : (pages?.pages.flat() ?? [])
+  // The list is the screen's root view so the native large title and search bar collapse with it
+  // (wrapped in another View, the header never finds the scroll view and stays expanded on top).
+  return (
+    <>
+      <Stack.Screen.Title large>{strings.transactionsScreen.title}</Stack.Screen.Title>
+      <SettingsButton />
+      <Stack.SearchBar
+        placeholder={strings.transactionsScreen.searchPlaceHolder}
+        onChangeText={(e) => setSearch(e.nativeEvent.text)}
+        onCancelButtonPress={() => setSearch('')}
+        hideWhenScrolling={false}
+        barTintColor={colors.surface}
+        textColor={colors.label}
+        tintColor={colors.tint}
+      />
+      <Stack.Toolbar placement="right">
+        <Stack.Toolbar.Button
+          icon={activeCount > 0 ? 'line.3.horizontal.decrease.circle.fill' : 'line.3.horizontal.decrease'}
+          selected={activeCount > 0}
+          accessibilityLabel={strings.transactionsScreen.filters}
+          onPress={() => {
+            haptics.light()
+            setFilterVisible(true)
+          }}
+        />
+        {/* Hide-amounts eye, same as Summary and Wallet, at the far right, on its own glass rather than
+            sharing the filter button's capsule */}
+        <Stack.Toolbar.Button
+          separateBackground
+          icon={user?.isPrivacyEnabled ? 'eye.slash' : 'eye'}
+          accessibilityLabel={strings.mainScreen.privacy}
+          onPress={() => {
+            haptics.selection()
+            togglePrivacy()
+          }}
+        />
+      </Stack.Toolbar>
 
-    const renderItem = ({ item }) => (
-        <TransactionCard
+      <SectionList
+        style={[{ flex: 1 }, screenBackground()]}
+        sections={sections}
+        extraData={colors.scheme}
+        keyExtractor={(item) => String(item.id)}
+        contentInsetAdjustmentBehavior="automatic"
+        keyboardDismissMode="on-drag"
+        stickySectionHeadersEnabled={false}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingHorizontal: gutter, paddingBottom: space.xxxl * 2 }}
+        ListHeaderComponent={
+          <SegmentedControl
+            values={[strings.transactionsScreen.selectTypeAll, strings.transactionsScreen.selectTypeIncome, strings.transactionsScreen.selectTypeExpenses]}
+            selectedIndex={TYPES.indexOf(filters.type)}
+            onChange={(e) => {
+              haptics.selection()
+              setFilters((f) => ({ ...f, type: TYPES[e.nativeEvent.selectedSegmentIndex] }))
+            }}
+            style={{ height: 34, marginTop: space.s, marginBottom: space.xs }}
+          />
+        }
+        renderSectionHeader={({ section }) => {
+          if (!section.date) return <View style={{ height: space.l }} />
+          const net = section.data.reduce((s, t) => s + (t.type === 'i' ? Math.abs(t.amount) : -Math.abs(t.amount)), 0)
+          return (
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', paddingTop: space.xl, paddingBottom: space.s, paddingHorizontal: space.xs }}>
+              <Text variant="caption2" color="secondaryLabel" style={{ textTransform: 'uppercase', letterSpacing: 1.6 }}>{formatDayHeader(section.date, lang)}</Text>
+              <Money amount={net} variant="amountS" tone={net < 0 ? 'expense' : 'income'} signed style={{ fontSize: 13 }} />
+            </View>
+          )
+        }}
+        renderItem={({ item, index, section }) => (
+          <TransactionCard
             id={item.id}
             type={item.type}
             amount={item.amount}
-            date={item.date}
             description={item.description}
-            accountId={item.accountId}
             accountName={item.accountName}
-            accountIcon={item.accountIcon}
             globalCategoryId={item.globalCategoryId}
             customCategoryId={item.customCategoryId}
             customCategoryName={item.customCategoryName}
             customCategoryIcon={item.customCategoryIcon}
             syncStatus={item.syncStatus}
-        />
-    )
+            position={positionOf(index, section.data.length)}
+          />
+        )}
+        onEndReached={() => {
+          if (!isSearching && !hasFilters && hasNextPage) fetchNextPage()
+        }}
+        onEndReachedThreshold={0.4}
+        ListEmptyComponent={
+          isPending ? null : (
+            <View style={{ alignItems: 'center', gap: space.s, paddingTop: space.xxxl * 2, paddingHorizontal: space.xxl }}>
+              <Icon name="tray" md="inbox" size={44} color={colors.tertiaryLabel} weight="light" />
+              <Text variant="headline">{strings.transactionsScreen.emptyListTxt}</Text>
+              {!isSearching && !hasFilters ? (
+                <Text variant="subhead" color="secondaryLabel" style={{ textAlign: 'center' }}>{strings.transactionsScreen.emptyHint}</Text>
+              ) : null}
+            </View>
+          )
+        }
+        ListFooterComponent={isFetchingNextPage ? <ActivityIndicator color={colors.secondaryLabel} style={{ marginVertical: space.l }} /> : null}
+      />
 
-    return (
-        <SafeAreaView style={styles.mainContainer}>
-                <Header
-                    darkText={strings.transactionsScreen.headerDarkTxt}
-                    gradientText={strings.transactionsScreen.headerGradientTxt}
-                    addBtn
-                />
-
-                <View style={{ alignItems: 'center' }}>
-                    <View style={styles.searchRow}>
-                        <View style={styles.txtSearchContainer}>
-                            <TextInput
-                                style={styles.txtSearch}
-                                onChangeText={setTxtSearch}
-                                value={txtSearch}
-                                inputMode="text"
-                                returnKeyType="done"
-                                placeholder={strings.transactionsScreen.searchPlaceHolder}
-                                blurOnSubmit
-                            />
-                            <Ionicons name="search" size={24} color="black" style={{ marginRight: 15 }} />
-                        </View>
-                        <TouchableOpacity style={[styles.filterBtn, activeCount > 0 && styles.filterBtnActive]} onPress={() => setFilterVisible(true)}>
-                            <MaterialCommunityIcons name="tune-variant" size={22} color={activeCount > 0 ? Colors.white : Colors.primary} />
-                            {activeCount > 0 && (
-                                <View style={styles.badge}>
-                                    <Text style={styles.badgeTxt}>{activeCount}</Text>
-                                </View>
-                            )}
-                        </TouchableOpacity>
-                    </View>
-                </View>
-
-                <FlatList
-                    data={transactions}
-                    keyExtractor={item => item.id}
-                    contentContainerStyle={{ alignItems: 'center', paddingTop: 10 }}
-                    renderItem={renderItem}
-                    onEndReached={() => { if (!isSearching && !hasFilters && hasNextPage) fetchNextPage() }}
-                    onEndReachedThreshold={0.3}
-                    ListEmptyComponent={() => (
-                        <View>
-                            <Text>{strings.transactionsScreen.emptyListTxt}</Text>
-                        </View>
-                    )}
-                    ListFooterComponent={() =>
-                        isFetchingNextPage
-                            ? <ActivityIndicator size="small" color={Colors.secondary} style={{ marginVertical: 16 }} />
-                            : null
-                    }
-                />
-
-                <FilterSheet
-                    visible={filterVisible}
-                    onClose={() => setFilterVisible(false)}
-                    filters={filters}
-                    onApply={setFilters}
-                    customCats={customCats}
-                    accounts={accounts}
-                    strings={strings.filterSheet}
-                    language={user?.language ?? 'es'}
-                />
-        </SafeAreaView>
-    )
+      <FilterSheet
+        visible={filterVisible}
+        onClose={() => setFilterVisible(false)}
+        filters={filters}
+        onApply={setFilters}
+        customCats={customCats}
+        accounts={accounts}
+        strings={strings.filterSheet}
+        language={lang}
+      />
+    </>
+  )
 }
 
 export default TransactionsScreen
-
-const styles = StyleSheet.create({
-    mainContainer: {
-        flex: 1,
-        backgroundColor: Colors.light,
-    },
-    searchRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 8,
-        width: width - 40,
-        marginBottom: 6,
-    },
-    txtSearch: {
-        height: 40,
-        paddingHorizontal: 15,
-        fontFamily: 'Poppins-Light',
-        fontSize: 15,
-        width: '90%',
-        color: Colors.primary,
-    },
-    txtSearchContainer: {
-        flex: 1,
-        backgroundColor: Colors.white,
-        borderColor: Colors.secondary,
-        borderWidth: 0.5,
-        flexDirection: 'row',
-        alignItems: 'center',
-        borderRadius: 10,
-        justifyContent: 'space-between',
-    },
-    filterBtn: {
-        width: 40,
-        height: 40,
-        borderRadius: 10,
-        backgroundColor: Colors.white,
-        borderWidth: 0.5,
-        borderColor: Colors.secondary,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    filterBtnActive: {
-        backgroundColor: Colors.primary,
-        borderColor: Colors.primary,
-    },
-    badge: {
-        position: 'absolute',
-        top: -4,
-        right: -4,
-        backgroundColor: Colors.secondary,
-        borderRadius: 8,
-        minWidth: 16,
-        height: 16,
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingHorizontal: 3,
-    },
-    badgeTxt: {
-        fontSize: 10,
-        color: Colors.white,
-        fontFamily: 'Poppins-Bold',
-    },
-})

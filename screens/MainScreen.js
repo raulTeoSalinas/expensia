@@ -1,260 +1,324 @@
-import { useState, useContext, useCallback } from 'react'
-import { StyleSheet, View, TouchableOpacity } from 'react-native'
+import { use, useEffect, useState } from 'react'
+import { StyleSheet, View } from 'react-native'
+import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated'
+import AsyncStorage from '@react-native-async-storage/async-storage'
+import { router, Stack } from 'expo-router'
 import Text from '@components/Text'
-import { Calendar, LocaleConfig } from 'react-native-calendars'
-import { calendarES, calendarEN, theme } from '../utils/calendarSettings'
-import Colors from '../constants/colors'
-import formatNumberWithCommas from '../utils/formatNumberWithCommas'
-import getCurrentDate from '../utils/getCurrentDay'
-import { es, en } from '../utils/languages'
-import Row from '../components/Row'
-import MonthSummary from '../components/MonthSummary'
-import ScreenContainer from '../components/ScreenContainer'
-import Header from '../components/Header'
-import PieChartCategory from '../components/PieChartCategory'
-import MonthYearPickerModal from '../components/MonthYearPickerModal'
-import CalendarTappableMonthTitle from '../components/CalendarTappableMonthTitle'
-import { ExpensiaContext } from '../context/expensiaContext'
-import { MaterialCommunityIcons } from '@expo/vector-icons'
-import { useMonthYearPicker } from '@hooks/useMonthYearPicker'
-import {
-  useAccounts,
-  useMonthSummary,
-  useCalendarDots,
-  useMonthCategoryBreakdown,
-} from '../hooks/queries'
+import SettingsButton from '@components/SettingsButton'
+import SyncStatusIcon from '@components/SyncStatusIcon'
+import { Figure, HapticPressable, Icon, Kicker, MappedIcon, Money, MoneyHero, Panel, Screen } from '@components/ui'
+import MonthCalendar from '@components/summary/MonthCalendar'
+import MonthPickerSheet from '@components/summary/MonthPickerSheet'
+import CategoryBreakdown from '@components/summary/CategoryBreakdown'
+import { ExpensiaContext } from '@context/expensiaContext'
+import { useLanguage, useTranslation } from '@hooks/useTranslation'
+import { useAccounts, useCalendarDots, useMonthCategoryBreakdown, useMonthSummary } from '@hooks/queries'
+import { calendarEN, calendarES } from '@utils/calendarSettings'
+import getCurrentDate from '@utils/getCurrentDay'
+import haptics from '@utils/haptics'
+import { accountColorMap, accountInk, colors } from '@theme/colors'
+import { useColors } from '@context/themeContext'
+import { space } from '@theme/tokens'
 
-const MainScreen = ({ navigation }) => {
-  const { user, togglePrivacy } = useContext(ExpensiaContext)
-  const strings = user?.language === 'en' ? en : es
-  const languageCalendar = user?.language === 'en' ? calendarEN : calendarES
+// Home shows the accounts that matter most; the rest expand in place (choice is remembered)
+const TOP_ACCOUNTS = 4
+const EXPANDED_KEY = 'home.accountsExpanded'
+const byWeight = (a, b) => Math.abs(b.amount) - Math.abs(a.amount)
+// Credit cards go last, like the original home list
+const byType = (a, b) => (a.isCC === b.isCC ? 0 : a.isCC ? 1 : -1)
 
-  const [monthOnDisplay, setMonthOnDisplay] = useState(getCurrentDate().slice(0, 7))
-  const [calendarLocaleKey, setCalendarLocaleKey] = useState(0)
+function useRememberedToggle(key) {
+  const [on, setOn] = useState(false)
+  useEffect(() => {
+    AsyncStorage.getItem(key)
+      .then((v) => v === '1' && setOn(true))
+      .catch(() => {})
+  }, [key])
+  const toggle = () =>
+    setOn((prev) => {
+      AsyncStorage.setItem(key, prev ? '0' : '1').catch(() => {})
+      return !prev
+    })
+  return [on, toggle]
+}
 
-  // Queries
-  const { data: accounts = [] } = useAccounts()
-  const { data: summary = { income: 0, expenses: 0 } } = useMonthSummary(monthOnDisplay)
-  const { data: markedDates = {} } = useCalendarDots(monthOnDisplay)
-  const { data: breakdown = { typeI: {}, typeE: {} } } = useMonthCategoryBreakdown(monthOnDisplay)
+// Built per render so the separator follows the current theme
+const hairline = () => ({ borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.separator })
 
-  // Month picker
-  const handleMonthYearPicked = useCallback(({ year, month }) => {
-    const m = String(month).padStart(2, '0')
-    setMonthOnDisplay(`${year}-${m}`)
-  }, [])
-
-  const {
-    monthPickerVisible,
-    calendarRemountKey,
-    pickerAnchor,
-    openMonthYearPicker,
-    confirmMonthYear,
-    closeMonthPicker,
-  } = useMonthYearPicker({
-    getInitialAnchor: () => {
-      const d = getCurrentDate()
-      return { year: parseInt(d.slice(0, 4), 10), month: parseInt(d.slice(5, 7), 10) }
-    },
-    onConfirm: handleMonthYearPicked,
-  })
-
-  // Update calendar locale when language changes
-  LocaleConfig.locales['default'] = languageCalendar
-  LocaleConfig.defaultLocale = 'default'
-
-  const calendarRenderHeader = useCallback(
-    (monthXDate) => (
-      <CalendarTappableMonthTitle
-        month={monthXDate}
-        onPress={openMonthYearPicker}
-        accessibilityLabel={strings.monthYearPicker.title}
-      />
-    ),
-    [openMonthYearPicker, strings.monthYearPicker.title]
+function AccountRow({ account, color }) {
+  const colors = useColors()
+  const negative = account.amount < 0
+  return (
+    <View style={[{ flexDirection: 'row', alignItems: 'center', gap: space.m, minHeight: 56 }, hairline()]}>
+      <View style={{ width: 30, height: 30, borderRadius: 9, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center', backgroundColor: color }}>
+        <MappedIcon name={account.icon} size={16} color={accountInk(account, color)} />
+      </View>
+      <Text variant="body" numberOfLines={1} style={{ flex: 1 }}>
+        {account.name}
+      </Text>
+      <SyncStatusIcon syncStatus={account.syncStatus} />
+      <Money amount={account.amount} variant="amountS" style={{ fontSize: 16 }} color={negative ? colors.expense : colors.label} />
+    </View>
   )
+}
 
-  const sortedAccounts = [...accounts].sort((a, b) => {
-    if (a.isCC && !b.isCC) return 1
-    if (!a.isCC && b.isCC) return -1
-    return 0
-  })
+/** Where the liquid money sits: one slice per funded account, in that account's color. */
+function CompositionBar({ accounts, colorOf }) {
+  // What adds up to the total: balances on the left, then what's owed (cards and overdrawn
+  // accounts) after a wider gap, each segment sized by its absolute amount.
+  const assets = accounts.filter((a) => a.amount >= 0.005)
+  const owed = accounts.filter((a) => a.amount <= -0.005)
+  if (assets.length + owed.length === 0) return null
+  const segment = (a) => (
+    <Animated.View key={a.id} layout={LinearTransition.duration(260)} style={{ flex: Math.abs(a.amount), borderRadius: 3, backgroundColor: colorOf.get(a.id) }} />
+  )
+  const group = (list) => (
+    <Animated.View layout={LinearTransition.duration(260)} style={{ flex: list.reduce((s, a) => s + Math.abs(a.amount), 0), flexDirection: 'row', gap: 3 }}>
+      {list.map(segment)}
+    </Animated.View>
+  )
+  return (
+    <Animated.View layout={LinearTransition.duration(260)} style={{ flexDirection: 'row', gap: space.s, height: 6 }}>
+      {assets.length ? group(assets) : null}
+      {owed.length ? group(owed) : null}
+    </Animated.View>
+  )
+}
 
-  const liquidTotal = accounts.filter(a => !a.isCC).reduce((s, a) => s + a.amount, 0)
-  const ccDebt = accounts.filter(a => a.isCC).reduce((s, a) => s + a.amount, 0)
-  const netLiquidity = liquidTotal + ccDebt
+/** Net liquidity set large, a split bar of where it sits, the main accounts, then liquid vs card debt. */
+function HeroSection({ accounts, strings }) {
+  const colors = useColors()
+  const liquid = accounts.filter((a) => !a.isCC).reduce((s, a) => s + a.amount, 0)
+  const debt = accounts.filter((a) => a.isCC).reduce((s, a) => s + a.amount, 0)
+  const net = liquid + debt
+  const [expanded, toggleExpanded] = useRememberedToggle(EXPANDED_KEY)
+  const colorOf = accountColorMap(accounts)
+  const openWallet = () => router.navigate('/wallet')
+
+  // $0 accounts never show on the home list (they're still in Cartera)
+  const funded = accounts.filter((a) => Math.abs(a.amount) >= 0.005)
+  const top = new Set(
+    [...funded]
+      .sort(byWeight)
+      .slice(0, TOP_ACCOUNTS)
+      .map((a) => a.id)
+  )
+  const visible = funded.filter((a) => expanded || top.has(a.id)).sort(byType)
+  const hiddenCount = funded.length - TOP_ACCOUNTS
 
   return (
-    <ScreenContainer>
-      <Header darkText={strings.mainScreen.headerDarkTxt} gradientText={user?.name} addBtn />
+    <Panel>
+      <View style={{ gap: space.s }}>
+        <Kicker label={strings.mainScreen.netLabel} action={strings.mainScreen.seeAll} onAction={openWallet} />
+        <HapticPressable haptic="light" pressScale={0.985} onPress={openWallet} accessibilityRole="button">
+          <MoneyHero amount={net} size={52} color={net < 0 ? colors.expense : colors.label} />
+        </HapticPressable>
+      </View>
 
-      <View style={styles.cardTotals}>
-        {sortedAccounts.map(account => (
-          <Row
-            key={account.id}
-            description={account.name}
-            value={!user?.isPrivacyEnabled ? `$${formatNumberWithCommas(account.amount)}` : '•••••'}
-            icon={account.icon}
-            syncStatus={account.syncStatus}
-          />
+      <CompositionBar accounts={accounts} colorOf={colorOf} />
+
+      <Animated.View layout={LinearTransition.duration(260)}>
+        {visible.map((a) => (
+          <Animated.View key={a.id} entering={FadeIn.duration(220)} exiting={FadeOut.duration(150)} layout={LinearTransition.duration(260)}>
+            <HapticPressable haptic="light" pressScale={0.985} onPress={openWallet}>
+              <AccountRow account={a} color={colorOf.get(a.id)} />
+            </HapticPressable>
+          </Animated.View>
         ))}
+        {hiddenCount > 0 ? (
+          <Animated.View layout={LinearTransition.duration(260)}>
+            <HapticPressable haptic="selection" pressScale={0.97} onPress={toggleExpanded} hitSlop={6}>
+              <View style={[{ flexDirection: 'row', alignItems: 'center', gap: space.m, minHeight: 48 }, hairline()]}>
+                <View style={{ width: 30, alignItems: 'center' }}>
+                  <Icon name={expanded ? 'chevron.up' : 'ellipsis'} md={expanded ? 'expand_less' : 'more_horiz'} size={15} color={colors.tint} weight="bold" />
+                </View>
+                <Text variant="subhead" color="tint" weight="medium">
+                  {expanded ? strings.mainScreen.showFewerAccounts : strings.mainScreen.showAllAccounts(funded.length)}
+                </Text>
+              </View>
+            </HapticPressable>
+          </Animated.View>
+        ) : null}
+      </Animated.View>
+
+      <Animated.View layout={LinearTransition.duration(260)} style={[{ flexDirection: 'row', gap: space.xl, paddingTop: space.l }, hairline()]}>
+        <Figure label={strings.mainScreen.liquidLabel}>
+          <Money amount={liquid} variant="amountL" style={{ fontSize: 22 }} />
+        </Figure>
+        {debt < 0 ? (
+          <Figure label={strings.mainScreen.debtLabel}>
+            <Money amount={-Math.abs(debt)} variant="amountL" style={{ fontSize: 22 }} color={colors.expense} />
+          </Figure>
+        ) : null}
+      </Animated.View>
+    </Panel>
+  )
+}
+
+/** 'YYYY-MM' of the month before. */
+const previousMonth = (month) => {
+  const [y, m] = month.split('-').map(Number)
+  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`
+}
+
+/**
+ * Change against the previous month, e.g. "↓ 12% vs. junio". Green when it went the good way
+ * (more income, less spending), coral otherwise. Hidden when last month had nothing to compare.
+ */
+function MonthDelta({ current, previous, goodWhenUp, prevName }) {
+  const colors = useColors()
+  if (!(previous > 0)) return null
+  const pct = Math.round(((current - previous) / previous) * 100)
+  const up = pct > 0
+  const color = pct === 0 ? colors.tertiaryLabel : up === goodWhenUp ? colors.income : colors.expense
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+      {pct !== 0 ? (
+        <Icon name={up ? 'arrow.up.right' : 'arrow.down.right'} md={up ? 'trending_up' : 'trending_down'} size={10} color={color} weight="bold" />
+      ) : null}
+      <Text variant="caption" numberOfLines={1} style={{ color, fontVariant: ['tabular-nums'] }}>
+        {Math.abs(pct)}% vs. {prevName}
+      </Text>
+    </View>
+  )
+}
+
+/** Income and expenses for the month, one split bar between them, and the balance said in words. */
+function MonthTotals({ summary, previous, prevName, strings }) {
+  const colors = useColors()
+  const t = strings.mainScreen
+  const { income, expenses } = summary
+  const balance = income - expenses
+  const total = income + expenses
+  const empty = total <= 0
+
+  return (
+    <View style={{ gap: space.l }}>
+      <View style={{ flexDirection: 'row', gap: space.xl }}>
+        <Figure label={t.incomeShort} dot={colors.incomeFill}>
+          <Money amount={income} variant="amountL" style={{ fontSize: 30 }} />
+          {empty ? null : <MonthDelta current={income} previous={previous?.income} goodWhenUp prevName={prevName} />}
+        </Figure>
+        <Figure label={t.expensesShort} dot={colors.expenseFill}>
+          <Money amount={expenses} variant="amountL" style={{ fontSize: 30 }} />
+          {empty ? null : <MonthDelta current={expenses} previous={previous?.expenses} goodWhenUp={false} prevName={prevName} />}
+        </Figure>
       </View>
 
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginHorizontal: 30 }}>
-        <TouchableOpacity onPress={() => navigation.navigate('Wallet')} style={{ flexDirection: 'row', alignItems: 'center' }}>
-          <MaterialCommunityIcons name="bank-transfer" size={28} color={Colors.secondary} />
-          <Text weight="bold">{strings.mainScreen.transferBtn}</Text>
-        </TouchableOpacity>
-        <TouchableOpacity onPress={togglePrivacy} style={{ flexDirection: 'row', alignItems: 'center' }}>
-          <MaterialCommunityIcons name={!user?.isPrivacyEnabled ? 'eye' : 'eye-off'} size={24} color={Colors.secondary} />
-          <Text weight="bold">{strings.mainScreen.hideBtn}</Text>
-        </TouchableOpacity>
+      <View style={{ flexDirection: 'row', height: 6, gap: 3 }}>
+        {empty ? (
+          <View style={{ flex: 1, borderRadius: 3, backgroundColor: colors.surfaceStrong }} />
+        ) : (
+          <>
+            {income > 0 ? <Animated.View layout={LinearTransition.duration(300)} style={{ flex: income, borderRadius: 3, backgroundColor: colors.incomeFill }} /> : null}
+            {expenses > 0 ? <Animated.View layout={LinearTransition.duration(300)} style={{ flex: expenses, borderRadius: 3, backgroundColor: colors.expenseFill }} /> : null}
+          </>
+        )}
       </View>
 
-      {accounts.length > 0 && (
-        <View style={styles.cardNetSummary}>
-          <View style={styles.netRow}>
-            <Text style={styles.netLabel}>{strings.mainScreen.liquidLabel}</Text>
-            <Text weight="bold" style={styles.netValuePositive}>
-              {user?.isPrivacyEnabled ? '•••••' : `$${formatNumberWithCommas(liquidTotal)}`}
-            </Text>
-          </View>
-          {ccDebt < 0 && (
-            <View style={styles.netRow}>
-              <Text style={styles.netLabel}>{strings.mainScreen.debtLabel}</Text>
-              <Text weight="bold" style={styles.netValueNegative}>
-                {user?.isPrivacyEnabled ? '•••••' : `-$${formatNumberWithCommas(Math.abs(ccDebt))}`}
-              </Text>
-            </View>
-          )}
-          <View style={[styles.netRow, styles.netRowTotal]}>
-            <Text weight="bold" style={styles.netLabelTotal}>{strings.mainScreen.netLabel}</Text>
-            <Text weight="bold" style={netLiquidity >= 0 ? styles.netValuePositive : styles.netValueNegative}>
-              {user?.isPrivacyEnabled ? '•••••' : `${netLiquidity < 0 ? '-' : ''}$${formatNumberWithCommas(Math.abs(netLiquidity))}`}
-            </Text>
-          </View>
+      {empty ? (
+        <Text variant="subhead" color="secondaryLabel">
+          {t.emptyMonth}
+        </Text>
+      ) : (
+        <View style={{ flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap' }}>
+          <Text variant="body" color="secondaryLabel">
+            {balance < 0 ? t.deficitPrefix : t.surplusPrefix}
+          </Text>
+          <Money amount={Math.abs(balance)} variant="amount" color={balance < 0 ? colors.expense : colors.income} />
+          <Text variant="body" color="secondaryLabel">
+            {balance < 0 ? t.deficitSuffix : t.surplusSuffix}
+          </Text>
         </View>
       )}
+    </View>
+  )
+}
 
-      <MonthSummary income={summary.income} expenses={summary.expenses} />
+const MainScreen = () => {
+  const { user, togglePrivacy } = use(ExpensiaContext)
+  const strings = useTranslation()
+  const lang = useLanguage()
+  const calendarLocale = lang === 'en' ? calendarEN : calendarES
 
-      <Calendar
-        key={`${user?.language}-${calendarRemountKey}`}
-        current={`${monthOnDisplay}-01`}
-        monthFormat="MMMM yyyy"
-        renderHeader={calendarRenderHeader}
-        onDayPress={day => navigation.navigate('DayTransaction', { dateString: day.dateString })}
-        markingType="multi-dot"
-        markedDates={markedDates}
-        onMonthChange={date => setMonthOnDisplay(date.dateString.slice(0, 7))}
-        theme={theme}
+  const [month, setMonth] = useState(getCurrentDate().slice(0, 7))
+  const [pickerVisible, setPickerVisible] = useState(false)
+
+  const { data: accounts = [] } = useAccounts()
+  const { data: summary = { income: 0, expenses: 0 } } = useMonthSummary(month)
+  // A month in progress is compared against the same days of the month before (1st to today),
+  // so the comparison isn't skewed by the days that haven't happened yet.
+  const today = getCurrentDate()
+  const throughDay = month === today.slice(0, 7) ? Number(today.slice(8)) : undefined
+  const prevMonth = previousMonth(month)
+  const { data: prevSummary } = useMonthSummary(prevMonth, throughDay)
+  const prevIndex = Number(prevMonth.slice(5)) - 1
+  const prevMonthName = (() => {
+    if (!throughDay) {
+      const name = calendarLocale.monthNames[prevIndex]
+      return lang === 'en' ? name : name.toLowerCase()
+    }
+    const lastDay = Math.min(throughDay, new Date(Number(prevMonth.slice(0, 4)), prevIndex + 1, 0).getDate())
+    const short = calendarLocale.monthNamesShort[prevIndex]
+    return lang === 'en' ? `${short} 1–${lastDay}` : `1–${lastDay} ${short.toLowerCase()}`
+  })()
+  const { data: markedDates = {} } = useCalendarDots(month)
+  const { data: breakdown = { typeI: {}, typeE: {} } } = useMonthCategoryBreakdown(month)
+
+  const firstName = (user?.name ?? '').split(' ')[0]
+
+  return (
+    <Screen contentStyle={{ gap: space.l }}>
+      <Stack.Screen.Title large>{`${strings.mainScreen.headerDarkTxt.trim()} ${firstName}`}</Stack.Screen.Title>
+      <SettingsButton />
+      <Stack.Toolbar placement="right">
+        <Stack.Toolbar.Button
+          icon={user?.isPrivacyEnabled ? 'eye.slash' : 'eye'}
+          accessibilityLabel={strings.mainScreen.privacy}
+          onPress={() => {
+            haptics.selection()
+            togglePrivacy()
+          }}
+        />
+      </Stack.Toolbar>
+
+      {accounts.length > 0 ? <HeroSection accounts={accounts} strings={strings} /> : null}
+
+      <Panel gap={space.xl}>
+        <Kicker
+          label={month === today.slice(0, 7) ? strings.mainScreen.monthTitle : `${calendarLocale.monthNames[Number(month.slice(5)) - 1]} ${month.slice(0, 4)}`}
+        />
+        <MonthTotals summary={summary} previous={prevSummary} prevName={prevMonthName} strings={strings} />
+        <MonthCalendar
+          month={month}
+          markedDates={markedDates}
+          monthNames={calendarLocale.monthNames}
+          dayNamesShort={calendarLocale.dayNamesShort}
+          onMonthChange={setMonth}
+          onTitlePress={() => setPickerVisible(true)}
+          onDayPress={(date) => router.push(`/day/${date}`)}
+        />
+      </Panel>
+
+      {Object.keys(breakdown.typeE).length + Object.keys(breakdown.typeI).length > 0 ? (
+        <Panel>
+          <Kicker label={strings.mainScreen.categoriesTitle} />
+          <CategoryBreakdown key={month} breakdown={breakdown} month={month} />
+        </Panel>
+      ) : null}
+
+      <MonthPickerSheet
+        visible={pickerVisible}
+        month={month}
+        monthNames={calendarLocale.monthNames}
+        onClose={() => setPickerVisible(false)}
+        onConfirm={(m) => {
+          setMonth(m)
+          setPickerVisible(false)
+        }}
       />
-
-      <MonthYearPickerModal
-        visible={monthPickerVisible}
-        onRequestClose={closeMonthPicker}
-        onConfirm={confirmMonthYear}
-        monthNames={languageCalendar.monthNames}
-        initialYear={pickerAnchor.year}
-        initialMonth={pickerAnchor.month}
-      />
-
-      <View style={styles.markedContainer}>
-        <View style={styles.containerLabelMarked}>
-          <View style={[styles.squareMarked, { backgroundColor: Colors.secondary }]} />
-          <Text color="primary">{strings.transactionsScreen.selectTypeIncome}</Text>
-        </View>
-        <View style={styles.containerLabelMarked}>
-          <View style={[styles.squareMarked, { backgroundColor: Colors.accent }]} />
-          <Text color="primary">{strings.transactionsScreen.selectTypeExpenses}</Text>
-        </View>
-      </View>
-
-      <View style={styles.pieChartContainer}>
-        {Object.values(breakdown.typeE).length > 0 && (
-          <PieChartCategory key={`pie-e-${monthOnDisplay}`} type="e" data={breakdown.typeE} month={monthOnDisplay} />
-        )}
-        {Object.values(breakdown.typeI).length > 0 && (
-          <PieChartCategory key={`pie-i-${monthOnDisplay}`} type="i" data={breakdown.typeI} month={monthOnDisplay} />
-        )}
-      </View>
-    </ScreenContainer>
+    </Screen>
   )
 }
 
 export default MainScreen
-
-const styles = StyleSheet.create({
-  cardTotals: {
-    marginHorizontal: 20,
-    paddingVertical: 15,
-    paddingHorizontal: 20,
-    borderWidth: 1,
-    borderRadius: 20,
-    backgroundColor: Colors.primary,
-    borderColor: Colors.white,
-    shadowColor: Colors.shadow,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.2,
-    shadowRadius: 7.49,
-    elevation: 12,
-  },
-  cardNetSummary: {
-    marginHorizontal: 20,
-    marginTop: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 20,
-    borderRadius: 16,
-    backgroundColor: Colors.white,
-    borderWidth: 1,
-    borderColor: Colors.sheetBorder,
-  },
-  netRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 4,
-  },
-  netRowTotal: {
-    marginTop: 6,
-    paddingTop: 8,
-    borderTopWidth: 1,
-    borderTopColor: Colors.sheetBorder,
-  },
-  netLabel: {
-    fontSize: 13,
-    color: Colors.primary,
-  },
-  netLabelTotal: {
-    fontSize: 14,
-    color: Colors.primary,
-  },
-  netValuePositive: {
-    fontSize: 13,
-    color: Colors.secondary,
-  },
-  netValueNegative: {
-    fontSize: 13,
-    color: Colors.accent,
-  },
-  markedContainer: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    marginTop: '2%',
-    marginBottom: '5%',
-  },
-  containerLabelMarked: {
-    flexDirection: 'row',
-    alignItems: 'center'
-  },
-  squareMarked: {
-    width: 6,
-    height: 6,
-    borderRadius: 2,
-    marginRight: '5%'
-  },
-  pieChartContainer: {
-    marginHorizontal: 20,
-    marginBottom: '5%',
-  },
-})

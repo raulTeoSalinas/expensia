@@ -1,7 +1,7 @@
 import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { querySQL, queryOneSQL } from '../services/db'
 import Colors from '../constants/colors'
-import { TRANSFER_CATEGORY_IDS } from '../utils/category'
+import Category, { TRANSFER_CATEGORY_IDS } from '../utils/category'
 
 const TRANSFER_EXCLUSION = `AND (globalCategoryId IS NULL OR globalCategoryId NOT IN (${TRANSFER_CATEGORY_IDS.map(() => '?').join(',')}))`
 
@@ -79,6 +79,20 @@ export function normalizeText(str) {
     .trim()
 }
 
+// For LIKE ... ESCAPE '\\': makes %, _ and \\ in user text literal
+function escapeLike(str) {
+  return str.replace(/[\\%_]/g, (ch) => `\\${ch}`)
+}
+
+// Typed amount → the digits SQLite prints for it. Amounts are REAL, so 1250.50 prints as "1250.5" and
+// 100.00 as "100.0": drop thousands separators, the currency sign and trailing zeros after the point.
+// Returns null when the text isn't a number (needs at least one digit, at most one point).
+function searchableAmount(text) {
+  const raw = text.replace(/[$\s,]/g, '')
+  if (!/^\d*\.?\d*$/.test(raw) || !/\d/.test(raw)) return null
+  return raw.includes('.') ? raw.replace(/0+$/, '').replace(/\.$/, '') || null : raw
+}
+
 function accentStripSQL(col) {
   const pairs = [
     ['á','a'],['Á','a'],['é','e'],['É','e'],['í','i'],['Í','i'],
@@ -101,8 +115,29 @@ export function useTransactionSearch(text, filters = {}) {
   const conditions = []
   const params = []
 
-  conditions.push(`(${accentStripSQL('t.description')} LIKE ? OR CAST(t.amount AS TEXT) LIKE ?)`)
-  params.push(`%${normalized}%`, `%${text}%`)
+  // One box searches everything a row shows: its description, category (built-in names in
+  // either language, or the custom one's name), account, and amount ("1,250", "$1250.5" and
+  // "1250.50" all work). % and _ are escaped so they match themselves, not anything.
+  const like = `%${escapeLike(normalized)}%`
+  const amountText = searchableAmount(text)
+  const builtInIds = normalized
+    ? Category.filter((c) => normalizeText(c.nameES).includes(normalized) || normalizeText(c.nameEN).includes(normalized)).map((c) => c.id)
+    : []
+  const anyOf = [
+    `${accentStripSQL('t.description')} LIKE ? ESCAPE '\\'`,
+    `${accentStripSQL('c.name')} LIKE ? ESCAPE '\\'`,
+    `${accentStripSQL('a.name')} LIKE ? ESCAPE '\\'`,
+  ]
+  params.push(like, like, like)
+  if (amountText) {
+    anyOf.push('CAST(ABS(t.amount) AS TEXT) LIKE ?')
+    params.push(`%${amountText}%`)
+  }
+  if (builtInIds.length) {
+    anyOf.push(`t.globalCategoryId IN (${builtInIds.map(() => '?').join(', ')})`)
+    params.push(...builtInIds)
+  }
+  conditions.push(`(${anyOf.join(' OR ')})`)
 
   if (type === 'e' || type === 'i') { conditions.push('t.type = ?'); params.push(type) }
   if (categoryId) {
@@ -127,7 +162,8 @@ export function useTransactionSearch(text, filters = {}) {
        LIMIT 200`,
       params
     ),
-    enabled: text.length > 0,
+    // A blank query would match every row
+    enabled: normalized.length > 0,
     staleTime: 0,
   })
 }
@@ -220,14 +256,21 @@ export function usePieChartCategoryTransactions(month, type, categoryId, categor
 
 // ─── Month summary (income + expenses totals) ──────────────────────────────────
 
-export function useMonthSummary(month) {
+/**
+ * Income and expense totals for `month` ('YYYY-MM'). With `throughDay`, only days 1..throughDay
+ * count, so a month in progress can be compared against the same stretch of another month.
+ */
+export function useMonthSummary(month, throughDay) {
   return useQuery({
-    queryKey: QK.monthSummary(month),
+    queryKey: [...QK.monthSummary(month), throughDay ?? 'all'],
     queryFn: async () => {
       const [year, monthNum] = month.split('-').map(Number)
-      const next = monthNum === 12
-        ? `${year + 1}-01-01`
-        : `${year}-${String(monthNum + 1).padStart(2, '0')}-01`
+      const daysInMonth = new Date(year, monthNum, 0).getDate()
+      const next = throughDay && throughDay < daysInMonth
+        ? `${month}-${String(throughDay + 1).padStart(2, '0')}`
+        : monthNum === 12
+          ? `${year + 1}-01-01`
+          : `${year}-${String(monthNum + 1).padStart(2, '0')}-01`
       const start = `${month}-01`
 
       const rows = await querySQL(

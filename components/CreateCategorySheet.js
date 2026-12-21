@@ -1,27 +1,24 @@
-import { useRef, useState, useEffect, useMemo, useContext } from 'react'
-import { View, TextInput, TouchableOpacity, ScrollView, StyleSheet } from 'react-native'
-import Text from '@components/Text'
-import { MaterialCommunityIcons } from '@expo/vector-icons'
-import { BottomSheetModal, TouchableOpacity as BSTouch } from '@gorhom/bottom-sheet'
-import containerComponent from '@utils/bottomSheetContainer'
-import Colors from '../constants/colors'
-import { getCategoryIconRows } from '../constants/categoryIcons'
-import { ExpensiaContext } from '../context/expensiaContext'
-import { es, en } from '../utils/languages'
+import { use, useEffect, useState } from 'react'
+import { View } from 'react-native'
+import SegmentedControl from '@expo/ui/community/segmented-control'
+import { Button, FieldLabel, HapticPressable, MappedIcon, Sheet, TextField } from '@components/ui'
+import { ExpensiaContext } from '@context/expensiaContext'
+import { useColors } from '@context/themeContext'
+import { useTranslation } from '@hooks/useTranslation'
+import { CATEGORY_ICON_OPTIONS } from '@constants/categoryIcons'
+import haptics from '@utils/haptics'
+import { radius, space } from '@theme/tokens'
 
 export default function CreateCategorySheet({
   visible,
   onClose,
   onSaved,
-  initialType,      // 'e' | 'i' | null — pre-selects type (hides toggle if set)
-  editingCategory,  // null = create mode  |  {id, name, type, icon} = edit mode
+  initialType, // 'e' | 'i' | null — pre-selects type (hides toggle if set)
+  editingCategory, // null = create mode | {id, name, type, icon} = edit mode
 }) {
-  const { user, addCustomCategory, editCustomCategory } = useContext(ExpensiaContext)
-  const strings = user?.language === 'en' ? en : es
-  const t = strings.createCategorySheet
-
-  const sheetRef = useRef(null)
-  const snapPoints = useMemo(() => ['75%', '92%'], [])
+  const colors = useColors()
+  const { addCustomCategory, editCustomCategory } = use(ExpensiaContext)
+  const t = useTranslation().createCategorySheet
 
   const [name, setName] = useState('')
   const [type, setType] = useState('e')
@@ -34,23 +31,29 @@ export default function CreateCategorySheet({
       setType(editingCategory?.type ?? initialType ?? 'e')
       setIcon(editingCategory?.icon ?? null)
       setSaving(false)
-      sheetRef.current?.present()
-    } else {
-      sheetRef.current?.close()
     }
   }, [visible])
 
+  const isEditing = !!editingCategory
+  const showTypeToggle = !isEditing && !initialType
+  const canSave = name.trim().length > 0 && icon !== null
+  const tone = type === 'i' ? colors.income : colors.expense
+
   const handleSave = async () => {
-    if (!name.trim() || !icon) return
+    if (!canSave) {
+      haptics.error()
+      return
+    }
     setSaving(true)
     try {
       let category
-      if (editingCategory) {
+      if (isEditing) {
         await editCustomCategory(editingCategory.id, name.trim(), icon)
         category = { ...editingCategory, name: name.trim(), icon }
       } else {
         category = await addCustomCategory(name.trim(), type, icon)
       }
+      haptics.success()
       onSaved?.(category)
       onClose()
     } finally {
@@ -58,200 +61,68 @@ export default function CreateCategorySheet({
     }
   }
 
-  const iconRows = getCategoryIconRows()
-  const isEditing = !!editingCategory
-  // Hide type toggle if we already know the type (coming from transaction screen)
-  const showTypeToggle = !isEditing && !initialType
-  const canSave = name.trim().length > 0 && icon !== null
-
   return (
-    <BottomSheetModal
-      ref={sheetRef}
-      index={1}
-      snapPoints={snapPoints}
-      enableDynamicSizing={false}
-      enableDismissOnClose
-      containerComponent={containerComponent}
-      onDismiss={onClose}
-      handleIndicatorStyle={{ backgroundColor: Colors.sheetHandle }}
-      handleComponent={() => (
-        <View style={{ justifyContent: 'center', alignItems: 'center' }}>
-          <View style={{ width: 40, height: 4, backgroundColor: Colors.sheetHandle, marginTop: 10, borderRadius: 2 }} />
-        </View>
-      )}
-      backgroundStyle={styles.sheetBackground}
+    <Sheet
+      visible={visible}
+      onClose={onClose}
+      title={isEditing ? t.editTitle : t.createTitle}
+      snapPoints={['85%']}
+      footer={<Button title={saving ? t.saving : t.saveBtn} loading={saving} disabled={!canSave} onPress={handleSave} />}
     >
-      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-        {/* Header */}
-        <View style={styles.sheetHeader}>
-          <View style={{ width: 24 }} />
-          <Text weight="bold" color="primary" style={styles.sheetTitle}>
-            {isEditing ? t.editTitle : t.createTitle}
-          </Text>
-          <BSTouch onPress={onClose}>
-            <MaterialCommunityIcons name="close" size={24} color={Colors.sheetHandle} />
-          </BSTouch>
+      <TextField
+        inSheet
+        value={name}
+        onChangeText={setName}
+        placeholder={t.namePlaceholder}
+        maxLength={40}
+        returnKeyType="done"
+        leading={icon ? <MappedIcon name={icon} size={20} color={tone} /> : null}
+      />
+
+      {showTypeToggle ? (
+        <View style={{ gap: space.m }}>
+          <FieldLabel>{t.typeLabel}</FieldLabel>
+          <SegmentedControl
+            values={[t.typeExpense, t.typeIncome]}
+            selectedIndex={type === 'e' ? 0 : 1}
+            onChange={(e) => {
+              haptics.selection()
+              setType(e.nativeEvent.selectedSegmentIndex === 0 ? 'e' : 'i')
+            }}
+            style={{ height: 34 }}
+          />
         </View>
+      ) : null}
 
-        {/* Name */}
-        <Text weight="bold" color="primary" style={styles.label}>{t.nameLabel}</Text>
-        <TextInput
-          style={styles.input}
-          value={name}
-          onChangeText={setName}
-          placeholder={t.namePlaceholder}
-          placeholderTextColor={Colors.placeholder}
-          maxLength={40}
-          returnKeyType="done"
-        />
-
-        {/* Type toggle — only when creating without a forced type */}
-        {showTypeToggle && (
-          <>
-            <Text weight="bold" color="primary" style={styles.label}>{t.typeLabel}</Text>
-            <View style={styles.typeRow}>
-              <TouchableOpacity
-                style={[styles.typeBtn, type === 'e' && styles.typeBtnActive]}
-                onPress={() => setType('e')}
-              >
-                <Text weight="bold" color={type === 'e' ? 'light' : 'primary'}>{t.typeExpense}</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.typeBtn, type === 'i' && styles.typeBtnActive]}
-                onPress={() => setType('i')}
-              >
-                <Text weight="bold" color={type === 'i' ? 'light' : 'primary'}>{t.typeIncome}</Text>
-              </TouchableOpacity>
-            </View>
-          </>
-        )}
-
-        {/* Icon picker */}
-        <Text weight="bold" color="primary" style={styles.label}>{t.iconLabel}</Text>
-        <View style={styles.iconGrid}>
-          {iconRows.map((row, rowIdx) => (
-            <View key={rowIdx} style={styles.iconRow}>
-              {row.map((iconName) => (
-                <TouchableOpacity
-                  key={iconName}
-                  style={[styles.iconCell, icon === iconName && styles.iconCellSelected]}
-                  onPress={() => setIcon(iconName)}
+      <View style={{ gap: space.m }}>
+        <FieldLabel>{t.iconLabel}</FieldLabel>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -4 }}>
+          {CATEGORY_ICON_OPTIONS.map((name) => {
+            const active = icon === name
+            return (
+              <View key={name} style={{ width: '16.666%', padding: 4 }}>
+                <HapticPressable
+                  haptic="selection"
+                  pressScale={0.88}
+                  onPress={() => setIcon(name)}
+                  style={{
+                    aspectRatio: 1,
+                    borderRadius: radius.m,
+                    borderCurve: 'continuous',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: active ? `${tone}38` : colors.surface,
+                    borderWidth: 1.5,
+                    borderColor: active ? tone : 'transparent',
+                  }}
                 >
-                  <MaterialCommunityIcons
-                    name={iconName}
-                    size={24}
-                    color={icon === iconName ? Colors.secondary : Colors.primary}
-                  />
-                </TouchableOpacity>
-              ))}
-            </View>
-          ))}
+                  <MappedIcon name={name} size={20} color={active ? colors.label : colors.secondaryLabel} />
+                </HapticPressable>
+              </View>
+            )
+          })}
         </View>
-
-        {/* Save button */}
-        <TouchableOpacity
-          style={[styles.saveBtn, (!canSave || saving) && styles.saveBtnDisabled]}
-          onPress={handleSave}
-          disabled={!canSave || saving}
-        >
-          <Text color="light" style={styles.saveTxt}>
-            {saving ? t.saving : t.saveBtn}
-          </Text>
-        </TouchableOpacity>
-      </ScrollView>
-    </BottomSheetModal>
+      </View>
+    </Sheet>
   )
 }
-
-const styles = StyleSheet.create({
-  sheetBackground: {
-    backgroundColor: Colors.sheetBackground,
-    borderWidth: 1,
-    borderColor: Colors.sheetBorder,
-    borderRadius: 40,
-  },
-  container: {
-    paddingHorizontal: 24,
-    paddingBottom: 40,
-  },
-  sheetHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 20,
-    marginTop: 8,
-  },
-  sheetTitle: {
-    fontSize: 18,
-    flex: 1,
-    textAlign: 'center',
-  },
-  label: {
-    marginBottom: 8,
-    marginTop: 16,
-  },
-  input: {
-    backgroundColor: Colors.white,
-    height: 44,
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    fontFamily: 'Poppins-Light',
-    fontSize: 15,
-    borderWidth: 0.5,
-    borderColor: Colors.sheetBorder,
-    color: Colors.primary,
-  },
-  typeRow: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  typeBtn: {
-    flex: 1,
-    paddingVertical: 10,
-    borderRadius: 10,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: Colors.sheetBorder,
-    backgroundColor: Colors.white,
-  },
-  typeBtnActive: {
-    backgroundColor: Colors.secondary,
-    borderColor: Colors.secondary,
-  },
-  iconGrid: {
-    gap: 4,
-  },
-  iconRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: 4,
-  },
-  iconCell: {
-    width: 44,
-    height: 44,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Colors.white,
-    borderWidth: 1,
-    borderColor: Colors.sheetBorder,
-  },
-  iconCellSelected: {
-    borderColor: Colors.secondary,
-    borderWidth: 2,
-    backgroundColor: '#2706f914',
-  },
-  saveBtn: {
-    marginTop: 28,
-    backgroundColor: Colors.secondary,
-    paddingVertical: 12,
-    borderRadius: 10,
-    alignItems: 'center',
-  },
-  saveBtnDisabled: {
-    backgroundColor: Colors.sheetHandle,
-  },
-  saveTxt: {
-    textAlign: 'center',
-  },
-})
