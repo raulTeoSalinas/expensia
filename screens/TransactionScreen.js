@@ -8,6 +8,7 @@ import ModalSelect from '@components/ModalSelect'
 import ModalSelectCategory from '@components/ModalSelectCategory'
 import ModalDate from '@components/ModalDate'
 import ModalDelete from '@components/ModalDelete'
+import SyncStatusRow from '@components/SyncStatusRow'
 import {
     AmountInput,
     HapticPressable,
@@ -434,6 +435,10 @@ const TransactionScreen = () => {
                 </View>
                 <Rule />
             </View>
+
+            {idTransactionClicked && existingTx ? (
+                <SyncStatusRow entity="transaction" localId={existingTx.id} syncStatus={existingTx.syncStatus} />
+            ) : null}
 
             {idTransactionClicked ? (
                 <HapticPressable

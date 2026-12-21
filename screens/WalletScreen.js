@@ -5,6 +5,7 @@ import Text from '@components/Text'
 import SettingsButton from '@components/SettingsButton'
 import ModalSelect from '@components/ModalSelect'
 import ModalDelete from '@components/ModalDelete'
+import SyncStatusRow from '@components/SyncStatusRow'
 import SyncStatusIcon from '@components/SyncStatusIcon'
 import {
   AmountInput,
@@ -342,6 +343,11 @@ const WalletScreen = () => {
             })}
           </View>
         </View>
+
+        {/* Read from the live list so the status updates after a retry */}
+        {editing ? (
+          <SyncStatusRow entity="account" localId={editing.id} syncStatus={accounts.find(a => a.id === editing.id)?.syncStatus} />
+        ) : null}
       </Sheet>
 
       <ModalDelete

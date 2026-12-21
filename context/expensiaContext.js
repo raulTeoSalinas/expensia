@@ -32,8 +32,9 @@ function showToast(errorType, isLoggedIn, logoutFn, t) {
   } else if (errorType === ErrorType.CLIENT) {
     Toast.show({ type: 'error', text1: t.serverErrorTitle, text2: t.serverErrorSub })
   } else if (errorType === ErrorType.SESSION_EXPIRED) {
+    // The API layer already ended the session. Don't call logout: it wipes the
+    // device, and this change is still queued for when the user logs back in.
     Toast.show({ type: 'error', text1: t.sessionExpiredTitle, text2: t.sessionExpiredSub })
-    logoutFn?.()
   }
 }
 
@@ -454,7 +455,7 @@ const ExpensiaContextProvider = ({ children }) => {
         const errorType = await syncOne('transaction', 'DELETE', id, {}, online)
 
         // Only delete locally after a successful sync or when queued for later
-        if (errorType === null || errorType === ErrorType.NETWORK || errorType === ErrorType.SERVER) {
+        if (errorType === null || errorType === ErrorType.NETWORK || errorType === ErrorType.SERVER || errorType === ErrorType.SESSION_EXPIRED) {
           await runSQL('DELETE FROM transactions WHERE id = ?', [id])
         } else {
           // CLIENT error: revert the account balance change

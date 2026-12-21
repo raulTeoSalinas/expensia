@@ -13,6 +13,7 @@ import { useAuth } from '@context/authContext'
 import { useColors, useTheme } from '@context/themeContext'
 import { useTranslation } from '@hooks/useTranslation'
 import { loginErrorMessage } from '../services/apiService'
+import { countUnsynced, syncAll } from '../services/syncService'
 import haptics from '@utils/haptics'
 import { DEFAULT_REMINDER, disableDailyReminder, enableDailyReminder, getReminderTime } from '@utils/reminders'
 import { es, en } from '@utils/languages'
@@ -93,6 +94,7 @@ const SettingsScreen = () => {
   const [deleteTxVisible, setDeleteTxVisible] = useState(false)
   const [deleteAllVisible, setDeleteAllVisible] = useState(false)
   const [logoutVisible, setLogoutVisible] = useState(false)
+  const [unsyncedCount, setUnsyncedCount] = useState(0)
 
   const [loginVisible, setLoginVisible] = useState(false)
   const [email, setEmail] = useState('')
@@ -191,6 +193,19 @@ const SettingsScreen = () => {
     updateUserName(txtName.trim())
     haptics.success()
     setNameVisible(false)
+  }
+
+  // Logging out removes the account's data from the device, so first try to upload
+  // what is still waiting and warn about whatever could not go up.
+  const openLogout = () => {
+    setUnsyncedCount(0)
+    setLogoutVisible(true)
+    countUnsynced()
+      .then(setUnsyncedCount)
+      .then(() => syncAll())
+      .then(() => countUnsynced())
+      .then(setUnsyncedCount)
+      .catch(() => {})
   }
 
   const handleLogin = async () => {
@@ -340,7 +355,7 @@ const SettingsScreen = () => {
             title={t.logout}
             subtitle={backendUser?.email}
             haptic="none"
-            onPress={() => setLogoutVisible(true)}
+            onPress={openLogout}
           />
         </Group>
       ) : null}
@@ -501,7 +516,7 @@ const SettingsScreen = () => {
         modalVisible={logoutVisible}
         setModalVisible={setLogoutVisible}
         title={t.logoutModalTitle}
-        description={t.logoutModalDesc}
+        description={unsyncedCount > 0 ? `${t.logoutModalUnsynced(unsyncedCount)} ${t.logoutModalDesc}` : t.logoutModalDesc}
         confirmButtonLabel={t.logout}
         onPressDelete={() => logout()}
       />

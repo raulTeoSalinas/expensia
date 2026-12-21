@@ -4,6 +4,8 @@ const KEYS = {
   ACCESS_TOKEN: 'expensia_access_token',
   REFRESH_TOKEN: 'expensia_refresh_token',
   BACKEND_USER: 'expensia_backend_user',
+  // Whose synced data is on this device. Kept after a session expires, cleared on logout.
+  DATA_OWNER: 'expensia_data_owner',
 }
 
 export async function saveTokens(accessToken, refreshToken) {
@@ -32,6 +34,18 @@ export async function clearAuth() {
   await SecureStore.deleteItemAsync(KEYS.ACCESS_TOKEN)
   await SecureStore.deleteItemAsync(KEYS.REFRESH_TOKEN)
   await SecureStore.deleteItemAsync(KEYS.BACKEND_USER)
+}
+
+export async function getDataOwner() {
+  return SecureStore.getItemAsync(KEYS.DATA_OWNER)
+}
+
+export async function setDataOwner(userId) {
+  await SecureStore.setItemAsync(KEYS.DATA_OWNER, String(userId))
+}
+
+export async function clearDataOwner() {
+  await SecureStore.deleteItemAsync(KEYS.DATA_OWNER)
 }
 
 // ─── Session-ended notifications ─────────────────────────────────────────────
