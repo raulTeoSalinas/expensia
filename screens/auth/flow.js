@@ -69,7 +69,9 @@ export const AuthField = forwardRef(function AuthField({ index, label, error, la
             setFocused(false)
             input.onBlur?.(e)
           }}
-          style={{ color: colors.label, fontSize: 19, lineHeight: 26, padding: 0, minHeight: 28, ...font('400') }}
+          // letterSpacing 0 on purpose: iOS reuses native inputs, and one that was the code
+          // field kept its wide spacing in the placeholder ("y o u @ e m a i l").
+          style={{ color: colors.label, fontSize: 19, lineHeight: 26, letterSpacing: 0, padding: 0, minHeight: 28, ...font('400') }}
         />
         {below}
       </View>
