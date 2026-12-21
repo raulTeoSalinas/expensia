@@ -125,6 +125,9 @@ const CreateUserScreen = () => {
                 style={{
                   ...font('400'),
                   fontSize: 28,
+                  // Without a line height iOS sizes the placeholder for a shorter line than
+                  // Poppins draws, and clips the top of "Your name"
+                  lineHeight: 40,
                   letterSpacing: -0.6,
                   color: colors.label,
                   paddingTop: space.xs,

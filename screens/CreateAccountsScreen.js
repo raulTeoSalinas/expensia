@@ -360,6 +360,7 @@ export function AccountSheet({ visible, onClose, onSave, onDelete, account, prev
             textAlign: 'center',
             ...font('600'),
             fontSize: 26,
+            lineHeight: 37, // or iOS clips the top of the placeholder (see CreateUserScreen)
             letterSpacing: -0.6,
             color: colors.label,
             paddingBottom: space.s,

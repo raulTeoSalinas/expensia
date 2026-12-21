@@ -211,7 +211,7 @@ const BatchReviewScreen = () => {
                       placeholder={strings.amountPlaceholder}
                       placeholderTextColor={colors.quaternaryLabel}
                       selectionColor={tone}
-                      style={{ flex: 1, ...font('600'), fontSize: 26, letterSpacing: -0.5, fontVariant: ['tabular-nums'], color: valid ? colors.label : colors.danger, paddingVertical: 2 }}
+                      style={{ flex: 1, ...font('600'), fontSize: 26, lineHeight: 37, letterSpacing: -0.5, fontVariant: ['tabular-nums'], color: valid ? colors.label : colors.danger, paddingVertical: 2 }}
                     />
                   </View>
                   <HapticPressable haptic="none" hitSlop={10} onPress={() => removeRow(row.localKey)} accessibilityLabel="Delete">

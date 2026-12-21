@@ -110,6 +110,7 @@ export function CodeField({ label, error, value, ...input }) {
         style={{
           ...font('400'),
           fontSize: 28,
+          lineHeight: 40, // or iOS clips the top of the placeholder (see CreateUserScreen)
           letterSpacing: 10,
           fontVariant: ['tabular-nums'],
           color: colors.label,
