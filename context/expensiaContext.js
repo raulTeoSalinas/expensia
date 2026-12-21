@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useMemo } from 'react'
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { initDB, runSQL, querySQL, queryOneSQL } from '../services/db'
 import { syncOne } from '../services/syncService'
@@ -45,7 +45,12 @@ const ExpensiaContextProvider = ({ children }) => {
   const [user, setUser] = useState(null)
   const [dbReady, setDbReady] = useState(false)
 
-  const toastT = useMemo(() => (user?.language === 'en' ? en : es).toast, [user?.language])
+  // Toasts read the language when they show, not from the last render: the onboarding creates
+  // the user and then its accounts in one go, before any render has the new user, so the
+  // first "Saved" came out in Spanish whatever language was picked.
+  const languageRef = useRef(user?.language)
+  if (user?.language) languageRef.current = user.language
+  const toastT = () => (languageRef.current === 'en' ? en : es).toast
 
   // ─── Invalidation ─────────────────────────────────────────────────────────
 
@@ -141,6 +146,7 @@ const ExpensiaContextProvider = ({ children }) => {
       [id, name, language]
     )
     const newUser = { id, name, language, isPrivacyEnabled: 0 }
+    languageRef.current = language
     setUser(newUser)
     qc.setQueryData(QK.user, newUser)
     return newUser
@@ -155,6 +161,7 @@ const ExpensiaContextProvider = ({ children }) => {
 
   async function editUserLanguage(language) {
     await runSQL('UPDATE users SET language = ? WHERE id = ?', [language, user.id])
+    languageRef.current = language
     const updated = { ...user, language }
     setUser(updated)
     qc.setQueryData(QK.user, updated)
@@ -198,13 +205,13 @@ const ExpensiaContextProvider = ({ children }) => {
         const online = await getIsOnline()
         const errorType = await syncOne('account', 'CREATE', id, { name, icon, isCC: !!isCC, amount: initialAmount }, online)
         invalidateAccountQueries()
-        showToast(errorType, isLoggedIn, logout, toastT)
+        showToast(errorType, isLoggedIn, logout, toastT())
       } else {
-        showToast(null, false, logout, toastT)
+        showToast(null, false, logout, toastT())
       }
       return id
     } catch {
-      showToast('LOCAL_ERROR', isLoggedIn, logout, toastT)
+      showToast('LOCAL_ERROR', isLoggedIn, logout, toastT())
       throw new Error('Failed to save account')
     }
   }
@@ -217,12 +224,12 @@ const ExpensiaContextProvider = ({ children }) => {
       if (isLoggedIn) {
         const online = await getIsOnline()
         const errorType = await syncOne('account', 'UPDATE', id, { name, icon }, online)
-        showToast(errorType, isLoggedIn, logout, toastT)
+        showToast(errorType, isLoggedIn, logout, toastT())
       } else {
-        showToast(null, false, logout, toastT)
+        showToast(null, false, logout, toastT())
       }
     } catch {
-      showToast('LOCAL_ERROR', isLoggedIn, logout, toastT)
+      showToast('LOCAL_ERROR', isLoggedIn, logout, toastT())
       throw new Error('Failed to update account')
     }
   }
@@ -232,15 +239,15 @@ const ExpensiaContextProvider = ({ children }) => {
       if (isLoggedIn) {
         const online = await getIsOnline()
         const errorType = await syncOne('account', 'DELETE', id, {}, online)
-        showToast(errorType, isLoggedIn, logout, toastT)
+        showToast(errorType, isLoggedIn, logout, toastT())
       } else {
-        showToast(null, false, logout, toastT)
+        showToast(null, false, logout, toastT())
       }
       await runSQL('DELETE FROM accounts WHERE id = ?', [id])
       invalidateAccountQueries()
       invalidateTransactionQueries()
     } catch {
-      showToast('LOCAL_ERROR', isLoggedIn, logout, toastT)
+      showToast('LOCAL_ERROR', isLoggedIn, logout, toastT())
       throw new Error('Failed to delete account')
     }
   }
@@ -290,12 +297,12 @@ const ExpensiaContextProvider = ({ children }) => {
           idAccount: toRow?.backendId ?? null, idCustomCategory: null, idGlobalCategory: 'transfer_in',
         }, online)
         invalidateTransactionQueries()
-        showToast(errorType, isLoggedIn, logout, toastT)
+        showToast(errorType, isLoggedIn, logout, toastT())
       } else {
-        showToast(null, false, logout, toastT)
+        showToast(null, false, logout, toastT())
       }
     } catch (e) {
-      showToast('LOCAL_ERROR', isLoggedIn, logout, toastT)
+      showToast('LOCAL_ERROR', isLoggedIn, logout, toastT())
       throw new Error('Failed to save transfer')
     }
   }
@@ -326,13 +333,13 @@ const ExpensiaContextProvider = ({ children }) => {
           idGlobalCategory: globalCategoryId ?? null,
         }, online)
         invalidateTransactionQueries()
-        showToast(errorType, isLoggedIn, logout, toastT)
+        showToast(errorType, isLoggedIn, logout, toastT())
       } else {
-        showToast(null, false, logout, toastT)
+        showToast(null, false, logout, toastT())
       }
       return id
     } catch (e) {
-      showToast('LOCAL_ERROR', isLoggedIn, logout, toastT)
+      showToast('LOCAL_ERROR', isLoggedIn, logout, toastT())
       throw new Error('Failed to save transaction')
     }
   }
@@ -380,9 +387,9 @@ const ExpensiaContextProvider = ({ children }) => {
           if (errorType) lastErrorType = errorType
         }
         invalidateTransactionQueries()
-        showToast(lastErrorType, isLoggedIn, logout, toastT)
+        showToast(lastErrorType, isLoggedIn, logout, toastT())
       } else {
-        showToast(null, false, logout, toastT)
+        showToast(null, false, logout, toastT())
       }
       return inserted.length
     } catch (e) {
@@ -399,7 +406,7 @@ const ExpensiaContextProvider = ({ children }) => {
         invalidateTransactionQueries()
         invalidateAccountQueries()
       }
-      showToast('LOCAL_ERROR', isLoggedIn, logout, toastT)
+      showToast('LOCAL_ERROR', isLoggedIn, logout, toastT())
       throw new Error(`Failed to save bulk transactions (saved ${inserted.length}/${items.length})`)
     }
   }
@@ -433,12 +440,12 @@ const ExpensiaContextProvider = ({ children }) => {
           idCustomCategory: catRow?.backendId ?? null,
           idGlobalCategory: globalCategoryId ?? null,
         }, online)
-        showToast(errorType, isLoggedIn, logout, toastT)
+        showToast(errorType, isLoggedIn, logout, toastT())
       } else {
-        showToast(null, false, logout, toastT)
+        showToast(null, false, logout, toastT())
       }
     } catch {
-      showToast('LOCAL_ERROR', isLoggedIn, logout, toastT)
+      showToast('LOCAL_ERROR', isLoggedIn, logout, toastT())
       throw new Error('Failed to update transaction')
     }
   }
@@ -465,15 +472,15 @@ const ExpensiaContextProvider = ({ children }) => {
 
         invalidateTransactionQueries()
         invalidateAccountQueries()
-        showToast(errorType, isLoggedIn, logout, toastT)
+        showToast(errorType, isLoggedIn, logout, toastT())
       } else {
         await runSQL('DELETE FROM transactions WHERE id = ?', [id])
         invalidateTransactionQueries()
         invalidateAccountQueries()
-        showToast(null, false, logout, toastT)
+        showToast(null, false, logout, toastT())
       }
     } catch {
-      showToast('LOCAL_ERROR', isLoggedIn, logout, toastT)
+      showToast('LOCAL_ERROR', isLoggedIn, logout, toastT())
       throw new Error('Failed to delete transaction')
     }
   }
@@ -492,13 +499,13 @@ const ExpensiaContextProvider = ({ children }) => {
       if (isLoggedIn) {
         const online = await getIsOnline()
         const errorType = await syncOne('customCategory', 'CREATE', id, { name, type, icon }, online)
-        showToast(errorType, isLoggedIn, logout, toastT)
+        showToast(errorType, isLoggedIn, logout, toastT())
       } else {
-        showToast(null, false, logout, toastT)
+        showToast(null, false, logout, toastT())
       }
       return { id, name, type, icon }
     } catch {
-      showToast('LOCAL_ERROR', isLoggedIn, logout, toastT)
+      showToast('LOCAL_ERROR', isLoggedIn, logout, toastT())
       throw new Error('Failed to save category')
     }
   }
@@ -511,12 +518,12 @@ const ExpensiaContextProvider = ({ children }) => {
       if (isLoggedIn) {
         const online = await getIsOnline()
         const errorType = await syncOne('customCategory', 'UPDATE', id, { name, icon }, online)
-        showToast(errorType, isLoggedIn, logout, toastT)
+        showToast(errorType, isLoggedIn, logout, toastT())
       } else {
-        showToast(null, false, logout, toastT)
+        showToast(null, false, logout, toastT())
       }
     } catch {
-      showToast('LOCAL_ERROR', isLoggedIn, logout, toastT)
+      showToast('LOCAL_ERROR', isLoggedIn, logout, toastT())
       throw new Error('Failed to update category')
     }
   }
@@ -526,14 +533,14 @@ const ExpensiaContextProvider = ({ children }) => {
       if (isLoggedIn) {
         const online = await getIsOnline()
         const errorType = await syncOne('customCategory', 'DELETE', id, {}, online)
-        showToast(errorType, isLoggedIn, logout, toastT)
+        showToast(errorType, isLoggedIn, logout, toastT())
       } else {
-        showToast(null, false, logout, toastT)
+        showToast(null, false, logout, toastT())
       }
       await runSQL('DELETE FROM custom_categories WHERE id = ?', [id])
       qc.invalidateQueries({ queryKey: QK.customCategories })
     } catch {
-      showToast('LOCAL_ERROR', isLoggedIn, logout, toastT)
+      showToast('LOCAL_ERROR', isLoggedIn, logout, toastT())
       throw new Error('Failed to delete category')
     }
   }
