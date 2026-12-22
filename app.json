@@ -20,6 +20,12 @@
         "CFBundleLocalizations": [
           "en",
           "es"
+        ],
+        "NSSupportsLiveActivities": true
+      },
+      "entitlements": {
+        "com.apple.security.application-groups": [
+          "group.com.raul-salinas.expensia"
         ]
       }
     },
@@ -74,14 +80,18 @@
           "color": "#c6f432"
         }
       ],
-      "expo-router"
+      "expo-router",
+      "@bacons/apple-targets",
+      "./plugins/withMainTargetSwift",
+      "expo-iap"
     ],
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#061b20"
       },
-      "softwareKeyboardLayoutMode": "resize"
+      "softwareKeyboardLayoutMode": "resize",
+      "package": "com.raulsalinas.expensia"
     },
     "web": {
       "favicon": "./assets/favicon.png"

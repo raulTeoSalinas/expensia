@@ -2,6 +2,7 @@ import { use, useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, TextInput, View } from 'react-native'
 import { router, Stack, useLocalSearchParams } from 'expo-router'
 import * as SecureStore from 'expo-secure-store'
+import { useQueryClient } from '@tanstack/react-query'
 import Text from '@components/Text'
 import { LogoMark } from '@components/Wordmark'
 import ModalSelect from '@components/ModalSelect'
@@ -23,7 +24,8 @@ import { es, en } from '@utils/languages'
 import { formatDayHeader } from '@utils/dates'
 import haptics from '@utils/haptics'
 import { ExpensiaContext } from '@context/expensiaContext'
-import { useAccounts, useTransaction, useCustomCategories } from '@hooks/queries'
+import { QK, useAccounts, useTransaction, useCustomCategories } from '@hooks/queries'
+import { deletePendingPayment } from '../services/applePayCapture'
 import Category, { PICKABLE_CATEGORIES } from '@utils/category'
 import { sortAccountsByName } from '@utils/sortAccountsByName'
 import { sortCategoriesByDisplayName } from '@utils/sortCategoriesByDisplayName'
@@ -95,6 +97,7 @@ const TransactionScreen = () => {
     const { addTransaction, editTransaction, removeTransaction, user } = use(ExpensiaContext)
     const { data: accounts = [] } = useAccounts()
     const { data: customCats = [], isSuccess: customCatsReady } = useCustomCategories()
+    const qc = useQueryClient()
 
     // Guard to apply AI prefill exactly once (prevents re-applying when queries refresh)
     const prefillAppliedRef = useRef(false)
@@ -113,9 +116,14 @@ const TransactionScreen = () => {
     const prefillDescription     = route.params?.prefillDescription     ?? null
     const prefillDate            = route.params?.prefillDate            ?? null
     const prefillTranscript      = route.params?.prefillTranscript      ?? null
+    // An Apple Pay payment from the "por completar" inbox: it carries local ids, not backend ones,
+    // and saving it takes it out of the inbox
+    const pendingId              = route.params?.pendingId              ?? null
+    const prefillLocalAccountId  = route.params?.prefillLocalAccountId  ?? null
+    const prefillLocalCustomCategoryId = route.params?.prefillLocalCustomCategoryId ?? null
     const isFromIA               = prefillTranscript != null
     // True for both voice (has transcript) and image/PDF (no transcript but has other prefill data)
-    const hasAIPrefill           = isFromIA || prefillAmount != null || prefillGlobalCategoryId != null || prefillCustomCategoryId != null
+    const hasAIPrefill           = isFromIA || pendingId != null || prefillAmount != null || prefillGlobalCategoryId != null || prefillCustomCategoryId != null
 
     // Load last-used account IDs from SecureStore once on mount
     useEffect(() => {
@@ -166,7 +174,7 @@ const TransactionScreen = () => {
         if (prefillAppliedRef.current) return
         if (!accounts.length) return  // wait for accounts
         // If the AI suggested a custom category, wait until customCats has finished loading
-        if (prefillCustomCategoryId && !customCatsReady) return
+        if ((prefillCustomCategoryId || prefillLocalCustomCategoryId) && !customCatsReady) return
 
         prefillAppliedRef.current = true
 
@@ -180,17 +188,18 @@ const TransactionScreen = () => {
             // card payment hint (below) offers the payment instead
             const cat = PICKABLE_CATEGORIES.find((c) => c.id === prefillGlobalCategoryId)
             if (cat) setSelectedCategory(cat)
-        } else if (prefillCustomCategoryId) {
-            const cat = customCats.find((c) => c.backendId === prefillCustomCategoryId)
+        } else if (prefillCustomCategoryId || prefillLocalCustomCategoryId) {
+            const cat = customCats.find((c) => (prefillLocalCustomCategoryId ? c.id === prefillLocalCustomCategoryId : c.backendId === prefillCustomCategoryId))
             if (cat) setSelectedCategory({ id: cat.id, nameEN: cat.name, nameES: cat.name, type: cat.type, icon: cat.icon, color: cat.color ?? null, isCustom: true })
         }
 
-        if (prefillAccountId) {
-            const acc = accounts.find((a) => a.backendId === prefillAccountId)
+        if (prefillAccountId || prefillLocalAccountId) {
+            const acc = accounts.find((a) => (prefillLocalAccountId ? a.id === prefillLocalAccountId : a.backendId === prefillAccountId))
             if (acc) setSelectedValue(acc)
         }
     }, [accounts, customCats, customCatsReady, hasAIPrefill, idTransactionClicked,
-        prefillAmount, prefillGlobalCategoryId, prefillCustomCategoryId, prefillAccountId])
+        prefillAmount, prefillGlobalCategoryId, prefillCustomCategoryId, prefillAccountId,
+        prefillLocalAccountId, prefillLocalCustomCategoryId])
 
     // Default category for new non-AI transactions (first global alphabetically).
     useEffect(() => {
@@ -260,7 +269,7 @@ const TransactionScreen = () => {
     // AI prefill account is set in the unified AI prefill effect above and always wins.
     useEffect(() => {
         if (!accounts.length || idTransactionClicked) return
-        if (hasAIPrefill && prefillAccountId) return  // AI prefill effect handles this
+        if (hasAIPrefill && (prefillAccountId || prefillLocalAccountId)) return  // AI prefill effect handles this
         if (!lastUsedLoaded) return  // wait for SecureStore read to avoid flickering
 
         setSelectedValue((prev) => {
@@ -278,7 +287,7 @@ const TransactionScreen = () => {
             if (!accounts.some((a) => a.id === prev.id)) return first
             return prev
         })
-    }, [accounts, idTransactionClicked, hasAIPrefill, prefillAccountId, typeTrans, lastUsedLoaded])
+    }, [accounts, idTransactionClicked, hasAIPrefill, prefillAccountId, prefillLocalAccountId, typeTrans, lastUsedLoaded])
 
     const handleChangeText = (value) => {
         setTxtEmptyLoad(true)
@@ -333,6 +342,10 @@ const TransactionScreen = () => {
                     LAST_ACCOUNT_KEYS[typeTrans],
                     String(selectedValue.id)
                 ).catch(() => {})
+            }
+            if (pendingId) {
+                await deletePendingPayment(pendingId).catch(() => {})
+                qc.invalidateQueries({ queryKey: QK.pendingPayments })
             }
             haptics.success()
             router.back()

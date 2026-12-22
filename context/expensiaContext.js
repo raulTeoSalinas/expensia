@@ -10,6 +10,7 @@ import Toast from 'react-native-toast-message'
 import { es, en } from '../utils/languages'
 import { getAuthLanguage } from '@utils/authLanguage'
 import { findTransferPartner } from '@utils/transfers'
+import { clearCapture } from '../modules/expensia-capture'
 
 export const ExpensiaContext = createContext(null)
 
@@ -186,6 +187,8 @@ const ExpensiaContextProvider = ({ children }) => {
     await runSQL('DELETE FROM custom_categories')
     await runSQL('DELETE FROM sync_queue')
     await runSQL('DELETE FROM sync_tombstones')
+    await runSQL('DELETE FROM pending_payments')
+    clearCapture()
     setUser(null)
     qc.clear()
   }

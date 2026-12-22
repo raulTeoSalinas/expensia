@@ -1,5 +1,6 @@
 import { runSQL, querySQL, queryOneSQL, inTransaction } from './db'
 import { callAPI, ErrorType } from './apiService'
+import { clearCapture } from '../modules/expensia-capture'
 
 function generateId() {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
@@ -1273,7 +1274,10 @@ export async function wipeLocalData() {
     await runSQL('DELETE FROM transactions')
     await runSQL('DELETE FROM custom_categories')
     await runSQL('DELETE FROM accounts')
+    await runSQL('DELETE FROM pending_payments')
   })
+  // Apple Pay payments not yet imported, and the account names the Shortcuts action matches with
+  clearCapture()
 }
 
 // Another account logs in on this device: drop what belongs to the previous one

@@ -1,0 +1,171 @@
+import { Platform } from 'react-native'
+import { router } from 'expo-router'
+import Category from '@utils/category'
+import { categoryColor } from '@theme/colors'
+import { symbolFor } from '@utils/symbols'
+import { accountKeys, matchAccount } from '@utils/cardMatch'
+import { endActivities, isCaptureAvailable, readPending, removePending, setCaptureContext } from '../modules/expensia-capture'
+import { querySQL, queryOneSQL, runSQL } from './db'
+
+// Apple Pay payments captured by the "Registrar pago con Apple Pay" Shortcuts action (Wallet's
+// Transaction automation). The action saves each one in the App Group and shows a Live Activity
+// with category buttons; the app imports them when it opens:
+//   - an account and a category → a normal transaction (addTransaction, so it syncs as any other)
+//   - otherwise → pending_payments, the local "por completar" inbox, finished in the form
+// No server change: the inbox never leaves the device.
+
+export const captureSupported = () => Platform.OS === 'ios' && isCaptureAvailable()
+
+// Shown on the activity when the user has few expenses of their own yet
+const DEFAULT_CATEGORIES = ['food', 'groceries', 'transport', 'entertainment']
+const BUTTONS = 4
+// Recent habits: the last 90 days of expenses
+const WINDOW_DAYS = 90
+
+const isoDaysAgo = (days) => {
+  const d = new Date()
+  d.setDate(d.getDate() - days)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+const globalOption = (cat, lang) => ({
+  id: cat.id,
+  kind: 'global',
+  name: lang === 'en' ? cat.nameEN : cat.nameES,
+  symbol: symbolFor(cat.icon)?.sf ?? 'tag.fill',
+  color: categoryColor(cat),
+})
+
+const customOption = (row) => ({
+  id: row.id,
+  kind: 'custom',
+  name: row.name,
+  symbol: symbolFor(row.icon)?.sf ?? 'tag.fill',
+  color: categoryColor({ id: row.id, type: 'e', isCustom: true, color: row.color }),
+})
+
+/** The user's most used expense categories (then the defaults), as the activity's buttons. */
+async function topCategories(lang) {
+  const rows = await querySQL(
+    `SELECT globalCategoryId, customCategoryId, COUNT(*) AS n FROM transactions
+     WHERE type = 'e' AND date >= ?
+       AND (globalCategoryId IS NULL OR globalCategoryId NOT IN ('transfer_out', 'transfer_in'))
+     GROUP BY globalCategoryId, customCategoryId ORDER BY n DESC LIMIT 12`,
+    [isoDaysAgo(WINDOW_DAYS)]
+  )
+  const customs = await querySQL("SELECT * FROM custom_categories WHERE type = 'e'")
+  const options = []
+  const add = (option) => {
+    if (option && options.length < BUTTONS && !options.some((o) => o.kind === option.kind && o.id === option.id)) options.push(option)
+  }
+  for (const r of rows) {
+    if (r.customCategoryId) {
+      const row = customs.find((c) => c.id === r.customCategoryId)
+      add(row ? customOption(row) : null)
+    } else if (r.globalCategoryId) {
+      const cat = Category.find((c) => c.id === r.globalCategoryId && c.type === 'e' && !c.isTransfer)
+      add(cat ? globalOption(cat, lang) : null)
+    }
+  }
+  for (const id of DEFAULT_CATEGORIES) add(globalOption(Category.find((c) => c.id === id), lang))
+  return options
+}
+
+/** Writes the category buttons and the accounts to the App Group, for the action and the activity. */
+export async function writeCaptureContext(lang) {
+  if (!captureSupported()) return
+  const accounts = await querySQL('SELECT id, name, icon FROM accounts')
+  setCaptureContext({
+    categories: await topCategories(lang),
+    accounts: accounts.map((a) => ({ id: String(a.id), name: a.name, keys: accountKeys(a) })),
+    lang: lang === 'en' ? 'en' : 'es',
+  })
+}
+
+let running = null
+
+/**
+ * Imports the payments the action captured. Returns how many went to the inbox. Runs one at a
+ * time; a call while another runs waits for it.
+ */
+export function importCapturedPayments({ addTransaction }) {
+  if (!captureSupported()) return Promise.resolve(0)
+  running ??= importNow({ addTransaction }).finally(() => {
+    running = null
+  })
+  return running
+}
+
+async function importNow({ addTransaction }) {
+  const captured = readPending()
+  if (!captured.length) {
+    endActivities([], 3600)
+    return 0
+  }
+  const accounts = await querySQL('SELECT * FROM accounts')
+  const done = []
+  let toInbox = 0
+  for (const p of captured) {
+    const amount = Number(p.amount)
+    if (!p.id || !(amount > 0)) {
+      done.push(p.id)
+      continue
+    }
+    const account = accounts.find((a) => String(a.id) === String(p.accountId)) ?? matchAccount(p.card, accounts)
+    let globalCategoryId = null
+    let customCategoryId = null
+    if (p.categoryKind === 'custom' && p.categoryId) {
+      const row = await queryOneSQL('SELECT id FROM custom_categories WHERE id = ?', [p.categoryId])
+      customCategoryId = row?.id ?? null
+    } else if (p.categoryId && Category.some((c) => c.id === p.categoryId && c.type === 'e' && !c.isTransfer)) {
+      globalCategoryId = p.categoryId
+    }
+    try {
+      if (account && (globalCategoryId || customCategoryId)) {
+        await addTransaction({
+          type: 'e',
+          amount: String(amount),
+          accountId: account.id,
+          date: p.date,
+          globalCategoryId,
+          customCategoryId,
+          description: p.merchant ?? '',
+        })
+      } else {
+        await runSQL(
+          `INSERT OR IGNORE INTO pending_payments
+             (id, amount, merchant, cardName, accountId, globalCategoryId, customCategoryId, date, createdAt)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [p.id, amount, p.merchant ?? null, p.card ?? null, account?.id ?? null, globalCategoryId, customCategoryId,
+           p.date, new Date((Number(p.createdAt) || Date.now() / 1000) * 1000).toISOString()]
+        )
+        toInbox++
+      }
+      done.push(p.id)
+    } catch {
+      // Stays in the App Group: the next opening tries again
+    }
+  }
+  removePending(done)
+  // Its activity would otherwise keep offering buttons for a payment that's already here
+  endActivities(done, 3600)
+  return toInbox
+}
+
+export const deletePendingPayment = (id) => runSQL('DELETE FROM pending_payments WHERE id = ?', [id])
+
+/** Opens the expense form with an inbox payment, which saving takes out of the inbox. */
+export function openPendingPayment(p, { replace = false } = {}) {
+  const params = {
+    typeTrans: 'e',
+    pendingId: p.id,
+    prefillAmount: String(p.amount),
+    prefillDescription: p.merchant ?? '',
+    prefillDate: p.date,
+    ...(p.accountId ? { prefillLocalAccountId: String(p.accountId) } : {}),
+    ...(p.globalCategoryId ? { prefillGlobalCategoryId: p.globalCategoryId } : {}),
+    ...(p.customCategoryId ? { prefillLocalCustomCategoryId: String(p.customCategoryId) } : {}),
+  }
+  const go = replace ? router.replace : router.push
+  go({ pathname: '/transaction', params })
+}

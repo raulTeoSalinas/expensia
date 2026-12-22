@@ -15,6 +15,7 @@ import { queryClient } from '@utils/queryClient'
 import { AuthContextProvider, useAuth } from '@context/authContext'
 import { ThemeProvider as AppThemeProvider, useColors } from '@context/themeContext'
 import ExpensiaContextProvider, { ExpensiaContext } from '@context/expensiaContext'
+import useApplePayCapture from '@hooks/useApplePayCapture'
 import { useNetworkStatus } from '@hooks/useNetworkStatus'
 import { syncAll } from '../services/syncService'
 import { configureNotifications, migrateDailyReminder } from '@utils/reminders'
@@ -122,6 +123,8 @@ function RootStack() {
   useNetworkStatus(handleReconnect)
   // No screen opens over a keyboard left up by the one below it
   useCloseKeyboardOnNavigate()
+  // Apple Pay payments captured by the Shortcuts action while the app was closed
+  useApplePayCapture()
 
   // Wait for the stored session too, so the tab set (Chat only when logged in) is stable on first render
   if (!ready) return null
@@ -142,6 +145,7 @@ function RootStack() {
         <Stack.Screen name="transaction" options={{ ...inlineHeaderOptions(), presentation: 'modal', title: '' }} />
         {/* Pay a card or move money between accounts (screens/PayScreen) */}
         <Stack.Screen name="pay" options={{ ...inlineHeaderOptions(), presentation: 'modal', title: '' }} />
+        <Stack.Screen name="pending" options={{ ...inlineHeaderOptions(), presentation: 'modal', title: '' }} />
         <Stack.Screen
           name="day/[date]"
           options={{

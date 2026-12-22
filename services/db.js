@@ -74,6 +74,20 @@ export async function initDB() {
       PRIMARY KEY (entity, localId)
     );
 
+    -- Apple Pay payments captured by the Shortcuts action that still need an account or a
+    -- category ("por completar"). Local only: never synced; saving one makes a normal transaction.
+    CREATE TABLE IF NOT EXISTS pending_payments (
+      id TEXT PRIMARY KEY,
+      amount REAL NOT NULL,
+      merchant TEXT,
+      cardName TEXT,
+      accountId TEXT,
+      globalCategoryId TEXT,
+      customCategoryId TEXT,
+      date TEXT NOT NULL,
+      createdAt TEXT NOT NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_transactions_account ON transactions(accountId);
     CREATE INDEX IF NOT EXISTS idx_transactions_backend ON transactions(backendId);
   `)
