@@ -5,6 +5,7 @@ import SegmentedControl from '@expo/ui/community/segmented-control'
 import Text from '@components/Text'
 import SettingsButton from '@components/SettingsButton'
 import TransactionCard, { useAccountBadges } from '@components/TransactionCard'
+import { isTransferCategory } from '@utils/transfers'
 import FilterSheet, { DEFAULT_FILTERS, countActiveFilters } from '@components/FilterSheet'
 import { Icon, Money, screenBackground } from '@components/ui'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
@@ -115,11 +116,14 @@ const TransactionsScreen = () => {
         }
         renderSectionHeader={({ section }) => {
           if (!section.date) return <View style={{ height: space.l }} />
-          const net = section.data.reduce((s, t) => s + (t.type === 'i' ? Math.abs(t.amount) : -Math.abs(t.amount)), 0)
+          // Transfers and card payments only move money between accounts: not part of the day's net,
+          // like the month summary. A day with nothing else shows no total.
+          const counted = section.data.filter((t) => !isTransferCategory(t.globalCategoryId))
+          const net = counted.reduce((s, t) => s + (t.type === 'i' ? Math.abs(t.amount) : -Math.abs(t.amount)), 0)
           return (
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', paddingTop: space.xl, paddingBottom: space.s, paddingHorizontal: space.xs }}>
               <Text variant="caption2" color="secondaryLabel" style={{ textTransform: 'uppercase', letterSpacing: 1.6 }}>{formatDayHeader(section.date, lang)}</Text>
-              <Money amount={net} variant="amountS" tone={net < 0 ? 'expense' : 'income'} signed style={{ fontSize: 13 }} />
+              {counted.length ? <Money amount={net} variant="amountS" tone={net < 0 ? 'expense' : 'income'} signed style={{ fontSize: 13 }} /> : null}
             </View>
           )
         }}
@@ -136,6 +140,7 @@ const TransactionsScreen = () => {
             customCategoryName={item.customCategoryName}
             customCategoryIcon={item.customCategoryIcon}
             customCategoryColor={item.customCategoryColor}
+            transferIsCard={item.transferIsCard}
             syncStatus={item.syncStatus}
             position={positionOf(index, section.data.length)}
           />
