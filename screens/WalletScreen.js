@@ -1,9 +1,8 @@
-import { use, useEffect, useMemo, useState } from 'react'
+import { use, useMemo, useState } from 'react'
 import { View } from 'react-native'
-import { Stack } from 'expo-router'
+import { router, Stack } from 'expo-router'
 import Text from '@components/Text'
 import SettingsButton from '@components/SettingsButton'
-import ModalSelect from '@components/ModalSelect'
 import ModalDelete from '@components/ModalDelete'
 import SyncStatusRow from '@components/SyncStatusRow'
 import SyncStatusIcon from '@components/SyncStatusIcon'
@@ -37,28 +36,8 @@ import { useBankChoice } from '@components/BankPicker'
 import { accountFallbackIcon } from '@utils/banks'
 import { useColors } from '@context/themeContext'
 import { radius, space } from '@theme/tokens'
-import { showAlert } from '@utils/keyboard'
 
-function AccountPickerField({ label, account, color, onPress }) {
-  const colors = useColors()
-  const fill = color ?? colors.surfaceStrong
-  return (
-    <HapticPressable
-      onPress={onPress}
-      pressScale={0.98}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, padding: space.m, borderRadius: radius.l, borderCurve: 'continuous', backgroundColor: colors.surface }}
-    >
-      <AccountTile icon={account?.icon} color={fill} size={38} iconSize={18} ink={color ? accountInk(account) : colors.secondaryLabel} />
-      <View style={{ flex: 1, gap: 1 }}>
-        <Text variant="caption" color="tertiaryLabel">{label}</Text>
-        <Text variant="body" weight="medium" numberOfLines={1}>{account?.name ?? '—'}</Text>
-      </View>
-      <Icon name="chevron.up.chevron.down" md="unfold_more" size={14} color={colors.tertiaryLabel} />
-    </HapticPressable>
-  )
-}
-
-function AccountGroup({ title, accounts, colorOf, onEdit, onAdd, addLabel }) {
+function AccountGroup({ title, accounts, colorOf, onEdit, onAdd, addLabel, onPay, payLabel, payA11y }) {
   const colors = useColors()
   if (!accounts.length && !onAdd) return null
   return (
@@ -72,7 +51,22 @@ function AccountGroup({ title, accounts, colorOf, onEdit, onAdd, addLabel }) {
               <Text variant="body" weight="medium" numberOfLines={1} style={{ flex: 1 }}>{account.name}</Text>
               <SyncStatusIcon syncStatus={account.syncStatus} />
               <Money amount={account.amount} variant="amount" tone={account.amount < 0 ? 'expense' : 'label'} />
-              <Icon name="chevron.right" md="chevron_right" size={12} color={colors.tertiaryLabel} weight="bold" />
+              {/* A card with debt gets "Pagar" next to it, in place of the chevron; with none, nothing to pay */}
+              {onPay && account.amount < 0 ? (
+                <HapticPressable
+                  onPress={() => onPay(account)}
+                  haptic="light"
+                  pressScale={0.94}
+                  hitSlop={8}
+                  accessibilityRole="button"
+                  accessibilityLabel={payA11y(account.name)}
+                  style={{ paddingHorizontal: space.m, height: 30, justifyContent: 'center', borderRadius: 15, borderCurve: 'continuous', backgroundColor: colors.tintFill }}
+                >
+                  <Text variant="subhead" weight="bold" style={{ color: colors.onTint }}>{payLabel}</Text>
+                </HapticPressable>
+              ) : (
+                <Icon name="chevron.right" md="chevron_right" size={12} color={colors.tertiaryLabel} weight="bold" />
+              )}
             </HapticPressable>
           </View>
         ))}
@@ -113,7 +107,7 @@ function AccountGroup({ title, accounts, colorOf, onEdit, onAdd, addLabel }) {
 
 const WalletScreen = () => {
   const colors = useColors()
-  const { user, togglePrivacy, addTransfer, editAccount, addAccount, deleteAccount } = use(ExpensiaContext)
+  const { user, togglePrivacy, editAccount, addAccount, deleteAccount } = use(ExpensiaContext)
   const strings = useTranslation()
   const t = strings.walletScreen
   const { data: accounts = [] } = useAccounts()
@@ -122,58 +116,6 @@ const WalletScreen = () => {
   const sorted = useMemo(() => sortAccountsByName(accounts), [accounts])
   const liquid = useMemo(() => sorted.filter((a) => !a?.isCC), [sorted])
   const cards = useMemo(() => sorted.filter((a) => a?.isCC), [sorted])
-
-  // Transfer
-  const [amount, setAmount] = useState('')
-  const [amountError, setAmountError] = useState(false)
-  const [from, setFrom] = useState(null)
-  const [to, setTo] = useState(null)
-  const [fromVisible, setFromVisible] = useState(false)
-  const [toVisible, setToVisible] = useState(false)
-  const [transferring, setTransferring] = useState(false)
-
-  useEffect(() => {
-    if (!sorted.length) return
-    const fromDefault = liquid[0] ?? null
-    setFrom((prev) => sorted.find((a) => a.id === prev?.id) ?? fromDefault)
-    setTo((prev) => sorted.find((a) => a.id === prev?.id) ?? (fromDefault && sorted.find((a) => a.id !== fromDefault.id)) ?? sorted[1] ?? null)
-  }, [sorted, liquid])
-
-  const handleTransfer = () => {
-    if (!parseAmountInput(amount)) {
-      setAmountError(false)
-      requestAnimationFrame(() => setAmountError(true))
-      return
-    }
-    if (!from?.id || !to?.id) return
-    if (from.id === to.id) {
-      haptics.error()
-      showAlert(t.alertSameAccountTitle, t.alertSameAccountDesc)
-      return
-    }
-    haptics.light()
-    showAlert(
-      strings.transferConfirm.title,
-      `${strings.transferConfirm.body(from.name, to.name, amount)}\n\n${strings.transferConfirm.note}`,
-      [
-        { text: strings.transferConfirm.cancel, style: 'cancel' },
-        {
-          text: strings.transferConfirm.confirm,
-          isPreferred: true,
-          onPress: async () => {
-            setTransferring(true)
-            try {
-              await addTransfer({ fromAccountId: from.id, toAccountId: to.id, amount: amount.replace(/,/g, ''), fromName: from.name, toName: to.name })
-              haptics.success()
-              setAmount('')
-            } finally {
-              setTransferring(false)
-            }
-          },
-        },
-      ]
-    )
-  }
 
   // Account sheet
   const [sheetVisible, setSheetVisible] = useState(false)
@@ -272,37 +214,38 @@ const WalletScreen = () => {
         </View>
       ) : null}
 
-      {/* Both sections always show, each ending in its own add row, so a card can be the first account */}
-      <AccountGroup title={t.liquidSection} accounts={liquid} colorOf={colorOf} onEdit={openEdit} onAdd={() => openAdd(false)} addLabel={t.addAccountBtn} />
-      <AccountGroup title={t.ccSection} accounts={cards} colorOf={colorOf} onEdit={openEdit} onAdd={() => openAdd(true)} addLabel={t.addCardBtn} />
-
+      {/* Paying a card and moving money share one sheet (screens/PayScreen), also on the + button */}
       {accounts.length > 1 ? (
-        <Panel label={t.transferTitle}>
-            <AmountInput value={amount} onChangeText={(v) => { setAmount(v); setAmountError(false) }} error={amountError} size={48} />
-            <View>
-              <AccountPickerField label={t.fromTxt.replace(':', '')} account={from} color={from ? colorOf.get(from.id) : undefined} onPress={() => setFromVisible(true)} />
-              <View style={{ alignItems: 'center', marginVertical: -14, zIndex: 2 }}>
-                <GlassIconButton
-                  icon="arrow.up.arrow.down"
-                  md="swap_vert"
-                  size={36}
-                  haptic="selection"
-                  accessibilityLabel={t.swap}
-                  disabled={!to || to.isCC}
-                  onPress={() => {
-                    setFrom(to)
-                    setTo(from)
-                  }}
-                />
-              </View>
-              <AccountPickerField label={t.toTxt.replace(':', '')} account={to} color={to ? colorOf.get(to.id) : undefined} onPress={() => setToVisible(true)} />
+        <Panel padding={0} style={{ paddingHorizontal: space.xl }}>
+          <HapticPressable
+            onPress={() => router.push('/pay')}
+            haptic="light"
+            pressScale={0.98}
+            accessibilityRole="button"
+            style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, paddingVertical: space.m }}
+          >
+            <View style={{ width: 40, height: 40, borderRadius: 12, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceStrong }}>
+              <Icon name="arrow.left.arrow.right" md="swap_horiz" size={17} color={colors.label} weight="semibold" />
             </View>
-            <Button title={transferring ? t.btnTransfering : t.btnTransfer} icon="arrow.left.arrow.right" loading={transferring} onPress={handleTransfer} />
+            <Text variant="body" weight="medium" style={{ flex: 1 }}>{strings.payments.walletMove}</Text>
+            <Icon name="chevron.right" md="chevron_right" size={12} color={colors.tertiaryLabel} weight="bold" />
+          </HapticPressable>
         </Panel>
       ) : null}
 
-      <ModalSelect modalVisible={fromVisible} setModalVisible={setFromVisible} data={liquid} selectedValue={from} handleSelectedModal={setFrom} />
-      <ModalSelect modalVisible={toVisible} setModalVisible={setToVisible} data={accounts} selectedValue={to} handleSelectedModal={setTo} />
+      {/* Both sections always show, each ending in its own add row, so a card can be the first account */}
+      <AccountGroup title={t.liquidSection} accounts={liquid} colorOf={colorOf} onEdit={openEdit} onAdd={() => openAdd(false)} addLabel={t.addAccountBtn} />
+      <AccountGroup
+        title={t.ccSection}
+        accounts={cards}
+        colorOf={colorOf}
+        onEdit={openEdit}
+        onAdd={() => openAdd(true)}
+        addLabel={t.addCardBtn}
+        onPay={(card) => router.push({ pathname: '/pay', params: { toId: String(card.id), fixed: '1' } })}
+        payLabel={strings.payments.walletPay}
+        payA11y={strings.payments.walletPayA11y}
+      />
 
       <Sheet
         visible={sheetVisible}

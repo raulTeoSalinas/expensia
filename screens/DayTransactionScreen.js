@@ -2,6 +2,7 @@ import { Platform, ScrollView, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import Text from '@components/Text'
 import TransactionCard, { useAccountBadges } from '@components/TransactionCard'
+import { isTransferCategory } from '@utils/transfers'
 import { Figure, GlassIconButton, Icon, Money, Panel } from '@components/ui'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import { useDayTransactions } from '@hooks/queries'
@@ -28,8 +29,10 @@ const DayTransactionScreen = () => {
   const { data: transactions = [] } = useDayTransactions(date)
   const accountBadge = useAccountBadges()
 
-  const income = transactions.filter((t) => t.type === 'i').reduce((s, t) => s + Math.abs(t.amount), 0)
-  const expenses = transactions.filter((t) => t.type === 'e').reduce((s, t) => s + Math.abs(t.amount), 0)
+  // Transfers and card payments are neither income nor expense (as in the month summary)
+  const counted = transactions.filter((t) => !isTransferCategory(t.globalCategoryId))
+  const income = counted.filter((t) => t.type === 'i').reduce((s, t) => s + Math.abs(t.amount), 0)
+  const expenses = counted.filter((t) => t.type === 'e').reduce((s, t) => s + Math.abs(t.amount), 0)
 
   return (
     <ScrollView
@@ -78,6 +81,7 @@ const DayTransactionScreen = () => {
             customCategoryName={item.customCategoryName}
             customCategoryIcon={item.customCategoryIcon}
             customCategoryColor={item.customCategoryColor}
+            transferIsCard={item.transferIsCard}
             syncStatus={item.syncStatus}
             position={positionOf(index, transactions.length)}
           />

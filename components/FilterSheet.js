@@ -4,7 +4,7 @@ import SegmentedControl from '@expo/ui/community/segmented-control'
 import Text from '@components/Text'
 import { Button, Chip, ChipGroup, FieldLabel, GlassIconButton, HapticPressable, Icon, Sheet } from '@components/ui'
 import { useColors } from '@context/themeContext'
-import Category from '@utils/category'
+import Category, { PICKABLE_CATEGORIES, TRANSFER_FILTER_ID } from '@utils/category'
 import haptics from '@utils/haptics'
 import { formatDayHeader } from '@utils/dates'
 import getCurrentDate from '@utils/getCurrentDay'
@@ -86,9 +86,10 @@ export default function FilterSheet({ visible, onClose, filters, onApply, custom
     })
 
   const allCategories = [
-    ...Category.map((c) => ({ id: c.id, label: language === 'en' ? c.nameEN : c.nameES, icon: c.icon, type: c.type, isCustom: false })),
+    ...PICKABLE_CATEGORIES.map((c) => ({ id: c.id, label: language === 'en' ? c.nameEN : c.nameES, icon: c.icon, type: c.type, isCustom: false })),
     ...customCats.map((c) => ({ id: c.id, label: c.name, icon: c.icon, type: c.type, isCustom: true })),
   ].filter((c) => draft.type === 'all' || c.type === draft.type)
+  // One option for both halves of every transfer and card payment, in any type
 
   // Local date, like the rest of the app (toISOString is UTC: already tomorrow on a Mexican evening)
   const today = getCurrentDate()
@@ -155,6 +156,12 @@ export default function FilterSheet({ visible, onClose, filters, onApply, custom
           <FieldLabel>{strings.category}</FieldLabel>
           <ChipGroup>
             <Chip label={strings.all} selected={!draft.categoryId} onPress={() => set({ categoryId: null, categoryIsCustom: false })} />
+            <Chip
+              label={strings.transfers}
+              icon="bank-transfer"
+              selected={draft.categoryId === TRANSFER_FILTER_ID}
+              onPress={() => set({ categoryId: TRANSFER_FILTER_ID, categoryIsCustom: false })}
+            />
             {allCategories.map((cat) => (
               <Chip
                 key={`${cat.isCustom ? 'c' : 'g'}-${cat.id}`}

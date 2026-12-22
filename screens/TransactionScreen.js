@@ -24,11 +24,13 @@ import { formatDayHeader } from '@utils/dates'
 import haptics from '@utils/haptics'
 import { ExpensiaContext } from '@context/expensiaContext'
 import { useAccounts, useTransaction, useCustomCategories } from '@hooks/queries'
-import Category from '@utils/category'
+import Category, { PICKABLE_CATEGORIES } from '@utils/category'
 import { sortAccountsByName } from '@utils/sortAccountsByName'
 import { sortCategoriesByDisplayName } from '@utils/sortCategoriesByDisplayName'
 import { accountColorMap, accountInk, categoryColor, categoryInk, inkOn, palette } from '@theme/colors'
 import AccountTile from '@components/AccountTile'
+import TransferDetail from '@components/TransferDetail'
+import { cardPaymentHint, isTransferCategory } from '@utils/transfers'
 import { useColors } from '@context/themeContext'
 import { font, space } from '@theme/tokens'
 
@@ -174,7 +176,9 @@ const TransactionScreen = () => {
         }
 
         if (prefillGlobalCategoryId) {
-            const cat = Category.find((c) => c.id === prefillGlobalCategoryId)
+            // A transfer category isn't offered by hand: the form keeps no category, and the
+            // card payment hint (below) offers the payment instead
+            const cat = PICKABLE_CATEGORIES.find((c) => c.id === prefillGlobalCategoryId)
             if (cat) setSelectedCategory(cat)
         } else if (prefillCustomCategoryId) {
             const cat = customCats.find((c) => c.backendId === prefillCustomCategoryId)
@@ -195,7 +199,7 @@ const TransactionScreen = () => {
 
         const lang = user?.language === 'en' ? 'en' : 'es'
         const globalsSorted = sortCategoriesByDisplayName(
-            Category.filter((c) => c.type === typeTrans),
+            PICKABLE_CATEGORIES.filter((c) => c.type === typeTrans),
             lang
         )
         const firstGlobal = globalsSorted[0] ?? null
@@ -346,6 +350,35 @@ const TransactionScreen = () => {
         : (isIncome ? t.newIncome : t.newExpense)
     const categoryName = selectedCategory ? (lang === 'en' ? selectedCategory.nameEN : selectedCategory.nameES) : '—'
 
+    // A transfer or card payment isn't edited here: its two halves go together (TransferDetail)
+    if (existingTx && isTransferCategory(existingTx.globalCategoryId)) {
+        return <TransferDetail tx={existingTx} accounts={accounts} strings={strings} lang={lang} />
+    }
+
+    // A new expense that looks like paying a card (category "Deudas", "pago", "tarjeta", "tdc", a
+    // card's name, or ExpensIA calling it a transfer) offers to record it as the payment instead
+    const paymentHint = !idTransactionClicked
+        ? cardPaymentHint({
+            type: typeTrans,
+            globalCategoryId: selectedCategory && !selectedCategory.isCustom ? selectedCategory.id : prefillGlobalCategoryId,
+            description: txtDescription,
+            accounts,
+        })
+        : null
+    const recordAsPayment = () => {
+        haptics.light()
+        const value = parseAmountInput(text)
+        const card = paymentHint?.card ?? (selectedValue?.isCC ? selectedValue : null)
+        router.replace({
+            pathname: '/pay',
+            params: {
+                ...(value ? { amount: String(value) } : {}),
+                ...(selectedValue && !selectedValue.isCC ? { fromId: String(selectedValue.id) } : {}),
+                ...(card ? { toId: String(card.id) } : {}),
+            },
+        })
+    }
+
     return (
         <Screen contentStyle={{ gap: space.xxl, paddingTop: space.l }}>
             <Stack.Screen options={{ title: '' }} />
@@ -437,6 +470,32 @@ const TransactionScreen = () => {
                 </View>
                 <Rule />
             </View>
+
+            {paymentHint ? (
+                <View
+                    style={{
+                        gap: space.s,
+                        padding: space.l,
+                        borderRadius: 20,
+                        borderCurve: 'continuous',
+                        borderWidth: 1,
+                        borderColor: colors.tint,
+                        backgroundColor: colors.tintWash,
+                    }}
+                >
+                    <Text variant="headline">{strings.payments.hintTitle}</Text>
+                    <Text variant="subhead" color="secondaryLabel">{strings.payments.hintBody}</Text>
+                    <HapticPressable
+                        haptic="none"
+                        pressScale={0.96}
+                        onPress={recordAsPayment}
+                        accessibilityRole="button"
+                        style={{ alignSelf: 'flex-start', marginTop: space.xs, paddingHorizontal: space.l, height: 38, justifyContent: 'center', borderRadius: 19, borderCurve: 'continuous', backgroundColor: colors.tintFill }}
+                    >
+                        <Text variant="subhead" weight="bold" style={{ color: colors.onTint }}>{strings.payments.hintBtn}</Text>
+                    </HapticPressable>
+                </View>
+            ) : null}
 
             {idTransactionClicked && existingTx ? (
                 <SyncStatusRow entity="transaction" localId={existingTx.id} syncStatus={existingTx.syncStatus} />

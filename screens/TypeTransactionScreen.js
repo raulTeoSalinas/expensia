@@ -18,8 +18,8 @@ const enter = (i) =>
     .easing(Easing.out(Easing.cubic))
 
 /**
- * One full-width panel: a small running number and the type's mark at the top, the word set large
- * at the bottom. `fill` colors the whole panel; content is dark on lime/coral, light otherwise.
+ * One panel of the 2x2 grid: a small running number and the type's mark at the top, the word set
+ * large at the bottom. `fill` colors the whole panel; content is dark on lime/coral, light otherwise.
  */
 function Panel({ index, title, subtitle, icon, md, fill, onTint = true, accent, onPress, children }) {
   const colors = useColors()
@@ -48,7 +48,7 @@ function Panel({ index, title, subtitle, icon, md, fill, onTint = true, accent, 
           </View>
           <View style={{ gap: 2 }}>
             {children ?? (
-              <Text variant="largeTitle" style={{ color: fg, fontSize: 44, lineHeight: 50, letterSpacing: -1.5 }}>
+              <Text variant="largeTitle" numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.8} style={{ color: fg, fontSize: 32, lineHeight: 36, letterSpacing: -1 }}>
                 {title}
               </Text>
             )}
@@ -62,13 +62,17 @@ function Panel({ index, title, subtitle, icon, md, fill, onTint = true, accent, 
   )
 }
 
-/** Full-screen "new transaction" chooser: expense, income and AI capture as stacked panels. */
+/**
+ * Full-screen "new transaction" chooser, a 2x2 grid: expense and income, then paying a card (or
+ * moving money between accounts, screens/PayScreen) and AI capture.
+ */
 const TypeTransactionScreen = () => {
   const colors = useColors()
   const { date } = useLocalSearchParams()
   const { isLoggedIn } = useAuth()
   const insets = useSafeAreaInsets()
-  const t = useTranslation().typeTransactionScreen
+  const strings = useTranslation()
+  const t = strings.typeTransactionScreen
   const lang = useLanguage()
 
   const open = (type) => router.replace({ pathname: '/transaction', params: { typeTrans: type, ...(date ? { date } : {}) } })
@@ -86,11 +90,24 @@ const TypeTransactionScreen = () => {
           <GlassIconButton icon="xmark" md="close" size={40} onPress={() => router.back()} accessibilityLabel="Close" />
         </View>
 
-        <Panel index={0} title={t.expenseTitle} subtitle={t.expenseSub} icon="arrow.up.right" md="north_east" fill={colors.expenseFill} onPress={() => open('e')} />
-        <Panel index={1} title={t.incomeTitle} subtitle={t.incomeSub} icon="arrow.down.left" md="south_west" fill={colors.incomeFill} onPress={() => open('i')} />
+        <View style={{ flex: 1, flexDirection: 'row', gap: space.s }}>
+          <Panel index={0} title={t.expenseTitle} subtitle={t.expenseSub} icon="arrow.up.right" md="north_east" fill={colors.expenseFill} onPress={() => open('e')} />
+          <Panel index={1} title={t.incomeTitle} subtitle={t.incomeSub} icon="arrow.down.left" md="south_west" fill={colors.incomeFill} onPress={() => open('i')} />
+        </View>
+        <View style={{ flex: 1, flexDirection: 'row', gap: space.s }}>
+        <Panel
+          index={2}
+          title={strings.payments.panelTitle}
+          subtitle={strings.payments.panelSub}
+          icon="arrow.left.arrow.right"
+          md="swap_horiz"
+          fill={colors.surfaceSolid}
+          onTint={false}
+          onPress={() => router.replace('/pay')}
+        />
         {isLoggedIn ? (
           <Panel
-            index={2}
+            index={3}
             title={lang === 'en' ? 'ExpensAI' : 'ExpensIA'}
             subtitle={t.aiSub}
             icon="sparkles"
@@ -100,10 +117,11 @@ const TypeTransactionScreen = () => {
             accent={colors.tint}
             onPress={() => router.replace('/ai-transactions')}
           >
-            <LiquidOrb size={64} style={{ marginBottom: space.l }} />
-            <Wordmark ai size={44} weight="700" role="text" style={{ marginBottom: -4 }} />
+            <LiquidOrb size={48} style={{ marginBottom: space.m }} />
+            <Wordmark ai size={30} weight="700" role="text" style={{ marginBottom: -2 }} />
           </Panel>
         ) : null}
+        </View>
       </View>
     </View>
   )

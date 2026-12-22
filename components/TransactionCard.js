@@ -7,6 +7,7 @@ import AccountTile from './AccountTile'
 import { ColorTile, HapticPressable, Money } from '@components/ui'
 import { useColors } from '@context/themeContext'
 import Category from '@utils/category'
+import { isTransferCategory } from '@utils/transfers'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import { useAccounts } from '@hooks/queries'
 import { accountColorMap, accountInk, categoryColor, flattenOver, palette, pickedColor } from '@theme/colors'
@@ -58,6 +59,7 @@ const TransactionCard = ({
   customCategoryName,
   customCategoryIcon,
   customCategoryColor,
+  transferIsCard,
   position = 'single',
 }) => {
   const colors = useColors()
@@ -84,9 +86,13 @@ const TransactionCard = ({
   }, [globalCategoryId, customCategoryId, customCategoryName, customCategoryIcon, customCategoryColor, lang, type, colors.scheme])
 
   const isIncome = type === 'i'
-  const title = description && String(description).trim() ? description : categoryName || strings.transactionCard.noDescription
-  const subtitle = [categoryName && title !== categoryName ? categoryName : null, accountName].filter(Boolean).join(' · ')
-  const signedAmount = isIncome ? Math.abs(Number(amount)) : -Math.abs(Number(amount))
+  // A half of a transfer or card payment is neither spent nor earned: neutral arrows, the amount in
+  // the text color with no sign, and what it is ("Pago de tarjeta · Nu") instead of its category
+  const isTransfer = isTransferCategory(globalCategoryId)
+  const label = isTransfer ? (transferIsCard ? strings.payments.cardPaymentLabel : strings.payments.transferLabel) : categoryName
+  const title = description && String(description).trim() ? description : label || strings.transactionCard.noDescription
+  const subtitle = [label && title !== label ? label : null, accountName].filter(Boolean).join(' · ')
+  const signedAmount = isTransfer ? Math.abs(Number(amount)) : isIncome ? Math.abs(Number(amount)) : -Math.abs(Number(amount))
   const isLast = position === 'last' || position === 'single'
 
   return (
@@ -97,7 +103,11 @@ const TransactionCard = ({
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, paddingHorizontal: space.l, paddingVertical: space.m }}>
         <View>
-          <ColorTile color={categoryFill} size={TILE} icon={categoryIcon} iconSize={19} ink={pickedColor(customCategoryId ? customCategoryColor : null, isIncome ? 'income' : 'expense') ? undefined : isIncome ? colors.onTint : palette.white} />
+          {isTransfer ? (
+            <ColorTile color={colors.surfaceStrong} size={TILE} icon="bank-transfer" iconSize={19} ink={colors.label} />
+          ) : (
+            <ColorTile color={categoryFill} size={TILE} icon={categoryIcon} iconSize={19} ink={pickedColor(customCategoryId ? customCategoryColor : null, isIncome ? 'income' : 'expense') ? undefined : isIncome ? colors.onTint : palette.white} />
+          )}
           {account ? (
             // The account's name is already in the subtitle, so the badge stays out of the row's label.
             // Its ring, the card's color, cuts the badge out of the category's tile.
@@ -140,7 +150,7 @@ const TransactionCard = ({
           {subtitle ? <Text variant="footnote" color="secondaryLabel" numberOfLines={1}>{subtitle}</Text> : null}
         </View>
         <View style={{ alignItems: 'flex-end', gap: 4 }}>
-          <Money amount={signedAmount} variant="amount" tone={isIncome ? 'income' : 'expense'} signed />
+          <Money amount={signedAmount} variant="amount" tone={isTransfer ? 'label' : isIncome ? 'income' : 'expense'} signed={!isTransfer} />
           <SyncStatusIcon syncStatus={syncStatus} size={10} showSynced />
         </View>
       </View>

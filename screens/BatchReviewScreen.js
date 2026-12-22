@@ -64,7 +64,8 @@ const BatchReviewScreen = () => {
     (peek(transactionsKey) ?? []).map((t, i) => {
       let category = null
       if (t.globalCategoryId) {
-        category = Category.find((c) => c.id === t.globalCategoryId) ?? null
+        // A transfer category isn't picked by hand: such a row comes without one
+        category = Category.find((c) => c.id === t.globalCategoryId && !c.isTransfer) ?? null
       } else if (t.customCategoryId) {
         const cc = customCats.find((c) => c.backendId === t.customCategoryId || c.id === t.customCategoryId)
         if (cc) category = { id: cc.id, nameEN: cc.name, nameES: cc.name, type: cc.type, icon: cc.icon, color: cc.color ?? null, isCustom: true }

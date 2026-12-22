@@ -91,7 +91,12 @@ export async function initDB() {
     if (table !== 'transactions' && !columns.includes('color')) {
       await db.execAsync(`ALTER TABLE ${table} ADD COLUMN color TEXT`)
     }
+    // The two halves of a transfer or card payment share a transferId (a UUID); null otherwise
+    if (table === 'transactions' && !columns.includes('transferId')) {
+      await db.execAsync('ALTER TABLE transactions ADD COLUMN transferId TEXT')
+    }
   }
+  await db.execAsync('CREATE INDEX IF NOT EXISTS idx_transactions_transfer ON transactions(transferId)')
   return db
 }
 
