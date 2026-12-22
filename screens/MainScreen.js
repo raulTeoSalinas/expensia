@@ -1,5 +1,5 @@
 import { use, useEffect, useRef, useState } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { ActivityIndicator, StyleSheet, View } from 'react-native'
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { router, Stack } from 'expo-router'
@@ -15,6 +15,7 @@ import CategoryBreakdown from '@components/summary/CategoryBreakdown'
 import { ExpensiaContext } from '@context/expensiaContext'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import { useAccounts, useCalendarDots, useMonthCategoryBreakdown, useMonthSummary } from '@hooks/queries'
+import useSyncing from '@hooks/useSyncing'
 import { calendarEN, calendarES } from '@utils/calendarSettings'
 import getCurrentDate from '@utils/getCurrentDay'
 import haptics from '@utils/haptics'
@@ -270,6 +271,8 @@ const MainScreen = () => {
   const { data: breakdown = { typeI: {}, typeE: {} } } = useMonthCategoryBreakdown(month)
 
   const firstName = (user?.name ?? '').split(' ')[0]
+  const syncing = useSyncing()
+  const colors = useColors()
 
   return (
     // The top of this screen sits at offset -headerHeight (iOS insets the content under the bar),
@@ -311,6 +314,22 @@ const MainScreen = () => {
       <Text variant="largeTitle" accessibilityRole="header" style={{ fontSize: 34, letterSpacing: -0.4 }}>
         {`${strings.mainScreen.headerDarkTxt.trim()} ${firstName}`}
       </Text>
+
+      {/* A sync in the background (after signing in it can take a while with a lot of data):
+          the screen stays usable and fills in when it ends */}
+      {syncing ? (
+        <Animated.View
+          entering={FadeIn}
+          exiting={FadeOut}
+          accessibilityLiveRegion="polite"
+          style={{ flexDirection: 'row', alignItems: 'center', gap: space.s, marginTop: -space.s }}
+        >
+          <ActivityIndicator size="small" color={colors.secondaryLabel} />
+          <Text variant="footnote" color="secondaryLabel">
+            {strings.mainScreen.syncing}
+          </Text>
+        </Animated.View>
+      ) : null}
 
       {accounts.length > 0 ? <HeroSection accounts={accounts} strings={strings} /> : null}
 

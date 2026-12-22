@@ -1,9 +1,8 @@
-import React, { createContext, useContext, useState, useEffect } from 'react'
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react'
 import { AppState } from 'react-native'
 import { useQueryClient } from '@tanstack/react-query'
 import * as authService from '../services/authService'
-import * as apiService from '../services/apiService'
-import { login as apiLogin } from '../services/apiService'
+import { fetchUser, refreshTokens } from '../services/apiService'
 import { dropOtherAccountData, initialSync, syncAll, wipeLocalData } from '../services/syncService'
 import Toast from 'react-native-toast-message'
 import { es, en } from '../utils/languages'
@@ -15,6 +14,66 @@ export function AuthContextProvider({ children }) {
   const [isLoggedIn, setIsLoggedIn] = useState(false)
   const [backendUser, setBackendUser] = useState(null)
   const [loading, setLoading] = useState(true)
+  // The latest account, for listeners and AppState callbacks that outlive a render
+  const userRef = useRef(null)
+  const refreshInFlight = useRef(null)
+  // A brand-new account signed up from the welcome screen has no profile on the device yet:
+  // the onboarding makes it (with its accounts and cards), so nothing must create it before.
+  // The flag holds the id of that account: signing in to any other one (an existing account
+  // after signing up but not verifying) drops it, or that account would go through the
+  // onboarding and upload a second set of accounts.
+  const [needsOnboarding, setNeedsOnboardingState] = useState(false)
+  const needsOnboardingRef = useRef(null)
+
+  function markOnboarding(userId) {
+    const id = userId ? String(userId) : null
+    needsOnboardingRef.current = id
+    setNeedsOnboardingState(!!id)
+    return authService.setNeedsOnboarding(id).catch(() => {})
+  }
+
+  /** Read right after startSession (the state of this render is older) */
+  const onboardingPending = () => !!needsOnboardingRef.current
+
+  /** The onboarding created the profile */
+  const finishOnboarding = () => (needsOnboardingRef.current ? markOnboarding(null) : Promise.resolve())
+
+  function showUser(user) {
+    userRef.current = user
+    setBackendUser(user)
+  }
+
+  // The stored account is what the API said at sign-in. Re-read it (back in the foreground,
+  // after a token renewal, or when the API says the email is verified already) so a code
+  // confirmed meanwhile clears "Verify your email" and brings back the Chat tab.
+  function refreshUser() {
+    if (!refreshInFlight.current) {
+      refreshInFlight.current = (async () => {
+        const current = userRef.current
+        if (!current?.id) return current
+        const { data, errorType } = await fetchUser(current.id)
+        // A session that ended meanwhile (logout) must not come back through this answer
+        if (errorType || !data?.user || userRef.current?.id !== current.id) return userRef.current
+        const fresh = data.user
+        await authService.saveBackendUser(fresh)
+        showUser(fresh)
+        if (current.emailVerified === false && fresh.emailVerified !== false) {
+          // Verified since this session started: its token still says otherwise and the data
+          // routes would refuse it, so renew it, then upload this device's data like a sign-in
+          // does: in the background, so the screen waiting on this answer doesn't wait for the
+          // sync. A foreground sync starting meanwhile shares this one (syncAll).
+          await refreshTokens()
+          void initialSync().catch(() => false).then(() => qc.invalidateQueries())
+        }
+        return fresh
+      })()
+        .catch(() => userRef.current)
+        .finally(() => {
+          refreshInFlight.current = null
+        })
+    }
+    return refreshInFlight.current
+  }
 
   useEffect(() => {
     async function restoreSession() {
@@ -24,7 +83,16 @@ export function AuthContextProvider({ children }) {
         loggedIn = await authService.isLoggedIn()
         if (loggedIn) {
           user = await authService.getBackendUser()
-          setBackendUser(user)
+          showUser(user)
+          // Before the guard decides between onboarding and tabs (loading ends below). '1' was
+          // stored before the flag named its account: it can only be this session's.
+          const pending = await authService.getNeedsOnboarding().catch(() => null)
+          if (pending && (pending === '1' || pending === String(user?.id))) {
+            needsOnboardingRef.current = String(user?.id)
+            setNeedsOnboardingState(true)
+          } else if (pending) {
+            await authService.setNeedsOnboarding(null).catch(() => {})
+          }
           setIsLoggedIn(true)
         }
       } catch (e) {
@@ -45,6 +113,7 @@ export function AuthContextProvider({ children }) {
       // Sync on every cold start so Device B sees changes from Device A and anything
       // that could not go up last time is tried again.
       // Runs after the UI is up so a slow network never holds the splash screen.
+      await refreshUser()
       await syncAll().catch(() => false)
       qc.invalidateQueries()
     }
@@ -55,15 +124,19 @@ export function AuthContextProvider({ children }) {
   useEffect(() => {
     return authService.onSessionEnded(() => {
       setIsLoggedIn(false)
-      setBackendUser(null)
+      showUser(null)
     })
   }, [])
+
+  // A renewed token may come after the email was confirmed: re-read the account
+  useEffect(() => authService.onSessionRefreshed(() => void refreshUser()), [])
 
   // Full sync whenever the app comes back to the foreground (logged-in only)
   useEffect(() => {
     if (!isLoggedIn) return
     const sub = AppState.addEventListener('change', async (nextState) => {
       if (nextState === 'active') {
+        await refreshUser()
         await syncAll().catch(() => false)
         qc.invalidateQueries()
       }
@@ -71,8 +144,12 @@ export function AuthContextProvider({ children }) {
     return () => sub.remove()
   }, [isLoggedIn])
 
-  async function login(email, password) {
-    const { user, accessToken, refreshToken } = await apiLogin(email, password)
+  // Every way in (password, Apple, sign-up, a verified email, a password reset) ends here
+  // with the API's session: { user, accessToken, refreshToken }. The account has no language
+  // of its own, so the screen that signs in says which one to greet in. `onboarding`: a new
+  // account with no profile on the device yet, which the onboarding will create.
+  async function startSession({ user, accessToken, refreshToken }, { language, onboarding = false } = {}) {
+    if (onboarding) await markOnboarding(user.id)
     // Data left by a different account (its session expired without a logout) must
     // not be uploaded to this one. Rows created without a session stay and go up.
     const owner = await authService.getDataOwner().catch(() => null)
@@ -80,35 +157,53 @@ export function AuthContextProvider({ children }) {
     await authService.setDataOwner(user.id)
     await authService.saveTokens(accessToken, refreshToken)
     await authService.saveBackendUser(user)
-    setBackendUser(user)
+    showUser(user)
+    // Only the account that signed up goes on to its onboarding (it comes back here once its
+    // email is verified). Dropped in the same render that shows this account, or the local
+    // profile would be made from the previous one in between.
+    if (needsOnboardingRef.current && needsOnboardingRef.current !== String(user.id)) void markOnboarding(null)
     setIsLoggedIn(true)
 
-    // Pull backend → SQLite, then push any local-only data
+    // Until the email is verified the API refuses data routes, so syncing would only fail.
+    // The verify screen calls back here with the verified session.
+    if (user?.emailVerified === false) return
+
+    // The sign-in screen closes now: with thousands of rows the sync takes a while, so it runs
+    // in the background behind a "Syncing…" indicator (useSyncing) and the app stays usable.
+    const t = (language === 'en' ? en : es).toast
+    Toast.show({ type: 'success', text1: t.loginSuccessTitle, text2: t.loginSyncingSub })
+    void syncAfterSignIn(user.id, t)
+  }
+
+  // Upload what this device made without a session, then pull the account. What could not go
+  // up stays marked and is tried again on the next foreground, as with any sync.
+  async function syncAfterSignIn(userId, t) {
     const synced = await initialSync().catch(() => false)
-    // Force all queries to refetch from SQLite so the UI shows the pulled data
+    // Refetch from SQLite so the UI shows the pulled data
     qc.invalidateQueries()
-    const t = (user?.language === 'en' ? en : es).toast
-    if (synced) {
-      Toast.show({ type: 'success', text1: t.loginSuccessTitle, text2: t.loginSyncedSub })
-    } else {
-      Toast.show({ type: 'info', text1: t.loginSuccessTitle, text2: t.loginOfflineSub })
+    // A logout meanwhile cancels the sync: nothing to report then
+    if (!synced && userRef.current?.id === userId) {
+      Toast.show({ type: 'info', text1: t.loginSyncLaterTitle, text2: t.loginSyncLaterSub })
     }
   }
 
   // Logging out leaves nothing of the account on the device: its data is in the cloud
-  // and comes back on the next login. The logout sheet warns first when something has
+  // and comes back on the next login (Settings then removes the local profile too). The logout sheet warns first when something has
   // not been uploaded yet (countUnsynced).
   async function logout() {
     await authService.clearAuth()
     setIsLoggedIn(false)
-    setBackendUser(null)
+    showUser(null)
     await wipeLocalData()
     await authService.clearDataOwner()
+    await markOnboarding(null)
     qc.invalidateQueries()
   }
 
   return (
-    <AuthContext.Provider value={{ isLoggedIn, backendUser, loading, login, logout }}>
+    <AuthContext.Provider
+      value={{ isLoggedIn, backendUser, loading, startSession, refreshUser, logout, needsOnboarding, onboardingPending, finishOnboarding }}
+    >
       {children}
     </AuthContext.Provider>
   )

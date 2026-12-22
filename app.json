@@ -12,9 +12,15 @@
       "supportsTablet": true,
       "requireFullScreen": true,
       "bundleIdentifier": "com.raul-salinas.expensia",
+      "usesAppleSignIn": true,
       "buildNumber": "1",
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "CFBundleDevelopmentRegion": "en",
+        "CFBundleLocalizations": [
+          "en",
+          "es"
+        ]
       }
     },
     "plugins": [
@@ -28,6 +34,7 @@
       "expo-asset",
       "expo-sqlite",
       "expo-secure-store",
+      "expo-apple-authentication",
       [
         "expo-audio",
         {

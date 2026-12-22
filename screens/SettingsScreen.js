@@ -1,5 +1,5 @@
-import { use, useEffect, useRef, useState } from 'react'
-import { Alert, Linking, View } from 'react-native'
+import { use, useEffect, useState } from 'react'
+import { ActivityIndicator, Alert, Linking, View } from 'react-native'
 import DateTimePicker from '@expo/ui/community/datetime-picker'
 import { router, Stack } from 'expo-router'
 import Constants from 'expo-constants'
@@ -12,16 +12,14 @@ import { ExpensiaContext } from '@context/expensiaContext'
 import { useAuth } from '@context/authContext'
 import { useColors, useTheme } from '@context/themeContext'
 import { useTranslation } from '@hooks/useTranslation'
-import { loginErrorMessage } from '../services/apiService'
+import useSyncing from '@hooks/useSyncing'
 import { countUnsynced, syncAll } from '../services/syncService'
+import { deleteAccount, ErrorType } from '../services/apiService'
 import haptics from '@utils/haptics'
 import { DEFAULT_REMINDER, disableDailyReminder, enableDailyReminder, getReminderTime } from '@utils/reminders'
 import { es, en } from '@utils/languages'
 import { brandGradient, inkOn } from '@theme/colors'
 import { space } from '@theme/tokens'
-
-const TAPS_REQUIRED = 20
-const TAP_RESET_MS = 3000
 
 function Badge({ icon, md, color }) {
   return (
@@ -30,6 +28,9 @@ function Badge({ icon, md, color }) {
     </ColorTile>
   )
 }
+
+// How long to try uploading before logging out or deleting all data asks for confirmation
+const SYNC_BEFORE_WIPE_MS = 10000
 
 const atTime = ({ hour, minute }) => {
   const d = new Date()
@@ -82,7 +83,9 @@ const SettingsScreen = () => {
   const colors = useColors()
   const { preference, setPreference } = useTheme()
   const { user, editUserLanguage, updateUserName, togglePrivacy, clearTransactions, deleteUser } = use(ExpensiaContext)
-  const { isLoggedIn, backendUser, login, logout } = useAuth()
+  const { isLoggedIn, backendUser, logout } = useAuth()
+  const syncing = useSyncing() && isLoggedIn
+  const needsVerification = isLoggedIn && backendUser?.emailVerified === false
   const strings = useTranslation()
   const t = strings.settingsScreen
 
@@ -95,12 +98,9 @@ const SettingsScreen = () => {
   const [deleteAllVisible, setDeleteAllVisible] = useState(false)
   const [logoutVisible, setLogoutVisible] = useState(false)
   const [unsyncedCount, setUnsyncedCount] = useState(0)
-
-  const [loginVisible, setLoginVisible] = useState(false)
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [loginLoading, setLoginLoading] = useState(false)
-  const [loginError, setLoginError] = useState(null)
+  const [checkingWipe, setCheckingWipe] = useState(null) // 'logout' | 'deleteAll' while counting
+  const [deleteAccountVisible, setDeleteAccountVisible] = useState(false)
+  const [deletingAccount, setDeletingAccount] = useState(false)
 
   // Daily reminder: null when off
   const [reminderTime, setReminderTime] = useState(null)
@@ -155,24 +155,6 @@ const SettingsScreen = () => {
     if (reminderTime) enableDailyReminder(reminderTime, reminderContent(language)).catch(() => {})
   }
 
-  const tapCount = useRef(0)
-  const tapTimer = useRef(null)
-
-  // Hidden login: tap the profile card 20 times (3s max between taps)
-  const handleProfileTap = () => {
-    clearTimeout(tapTimer.current)
-    tapCount.current += 1
-    if (tapCount.current >= TAPS_REQUIRED) {
-      tapCount.current = 0
-      haptics.success()
-      setLoginVisible(true)
-      return
-    }
-    tapTimer.current = setTimeout(() => {
-      tapCount.current = 0
-    }, TAP_RESET_MS)
-  }
-
   const appearanceLabel = { system: t.appearanceSystem, light: t.appearanceLight, dark: t.appearanceDark }
   const appearanceOptions = [
     { value: 'system', label: t.appearanceSystem, leading: <Badge icon="circle.lefthalf.filled" md="contrast" color={colors.highlight} /> },
@@ -195,37 +177,109 @@ const SettingsScreen = () => {
     setNameVisible(false)
   }
 
-  // Logging out removes the account's data from the device, so first try to upload
-  // what is still waiting and warn about whatever could not go up.
-  const openLogout = () => {
-    setUnsyncedCount(0)
-    setLogoutVisible(true)
-    countUnsynced()
-      .then(setUnsyncedCount)
-      .then(() => syncAll())
-      .then(() => countUnsynced())
-      .then(setUnsyncedCount)
-      .catch(() => {})
+  // Logging out (or deleting all data with a session) removes the account's data from the
+  // device. So before asking, try to upload what is still waiting and count what could not
+  // go up: the confirmation is a native alert, and its text can't change once it shows.
+  // Without a verified email nothing was ever uploaded, so there is nothing to try.
+  const confirmWipe = async (which) => {
+    if (checkingWipe) return
+    const open = which === 'logout' ? setLogoutVisible : setDeleteAllVisible
+    if (!isLoggedIn) return open(true)
+    setCheckingWipe(which)
+    let pending = 0
+    if (!needsVerification) {
+      // A stalled network must not keep the alert from showing: count what is left after a while
+      await Promise.race([syncAll().catch(() => false), new Promise((r) => setTimeout(r, SYNC_BEFORE_WIPE_MS))])
+      pending = await countUnsynced().catch(() => 0)
+    }
+    setUnsyncedCount(pending)
+    setCheckingWipe(null)
+    open(true)
   }
 
-  const handleLogin = async () => {
-    if (!email || !password) return
-    setLoginLoading(true)
-    setLoginError(null)
-    try {
-      await login(email, password)
-      setLoginVisible(false)
-      setEmail('')
-      setPassword('')
-    } catch (e) {
-      haptics.error()
-      setLoginError(loginErrorMessage(e))
-    } finally {
-      setLoginLoading(false)
+  // What the alert says will happen to the data: kept in the cloud only when it all got there
+  const wipeDescription = (which) => {
+    if (!isLoggedIn) return t.deleteAllModal
+    const lead = which === 'logout' ? t.logoutModalDesc : t.deleteAllModalSignedIn
+    if (needsVerification) return `${lead} ${t.wipeUnverified}`
+    if (unsyncedCount > 0) return `${lead} ${t.wipeUnsynced(unsyncedCount)}`
+    return `${lead} ${which === 'logout' ? t.logoutModalCloudKept : t.deleteAllModalCloudKept}`
+  }
+  const checkingSpinner = <ActivityIndicator color={colors.secondaryLabel} />
+
+  // Signed out: the profile card opens sign-in. Signed in but unverified: the code step.
+  const openAuth = () => router.push(needsVerification ? '/auth/verify' : '/auth')
+
+  const initial = (user?.name ?? '?').trim().charAt(0).toUpperCase()
+
+  // Logging out and deleting all data end the same way: nothing left on the device, the
+  // profile included, so the app goes back to the welcome screen (the root layout's guard).
+  // With a session, both close it first; the account's data stays in the cloud.
+  // Each step on its own, so one that fails (a keychain error, notifications) doesn't leave
+  // the profile behind and the app stuck on an empty screen instead of the welcome.
+  const resetDevice = async () => {
+    const steps = [isLoggedIn ? logout : null, disableDailyReminder, deleteUser].filter(Boolean)
+    for (const step of steps) {
+      try {
+        await step()
+      } catch (error) {
+        console.log('Error resetting the device:', error)
+      }
     }
   }
 
-  const initial = (user?.name ?? '?').trim().charAt(0).toUpperCase()
+  // Deleting the account (App Store rule 5.1.1(v)): the server first. Only once it is gone does
+  // the device forget everything, as on logout; if the call fails nothing is touched.
+  const deleteAccountNow = async () => {
+    if (deletingAccount || !backendUser?.id) return
+    setDeletingAccount(true)
+    const { errorType } = await deleteAccount(backendUser.id)
+    if (errorType) {
+      setDeletingAccount(false)
+      haptics.error()
+      const reason =
+        errorType === ErrorType.NETWORK || errorType === ErrorType.SERVER
+          ? t.deleteAccountFailedNetwork
+          : errorType === ErrorType.SESSION_EXPIRED
+            ? t.deleteAccountFailedSession
+            : t.deleteAccountFailed
+      Alert.alert(t.deleteAccountFailedTitle, reason)
+      return
+    }
+    haptics.success()
+    await resetDevice()
+  }
+
+  // Who is using the app and where their data lives (this phone, or the account's email)
+  const profileCard = (
+    <Card style={{ flexDirection: 'row', alignItems: 'center', gap: space.l }}>
+      <View style={{ width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center', experimental_backgroundImage: brandGradient }}>
+        <Text variant="title2" color="onTint">
+          {initial}
+        </Text>
+      </View>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text variant="title3" numberOfLines={1}>
+          {user?.name}
+        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          {syncing ? (
+            <ActivityIndicator size="small" color={colors.secondaryLabel} style={{ transform: [{ scale: 0.7 }] }} />
+          ) : (
+            <Icon
+              name={needsVerification ? 'exclamationmark.icloud.fill' : isLoggedIn ? 'checkmark.icloud.fill' : 'iphone'}
+              md={needsVerification ? 'sync_problem' : isLoggedIn ? 'cloud_done' : 'smartphone'}
+              size={13}
+              color={needsVerification ? colors.warning : isLoggedIn ? colors.positive : colors.secondaryLabel}
+            />
+          )}
+          <Text variant="footnote" color="secondaryLabel" numberOfLines={1} style={{ flex: 1 }}>
+            {isLoggedIn ? (syncing ? t.syncing : backendUser?.email) : t.localOnly}
+          </Text>
+        </View>
+      </View>
+    </Card>
+  )
 
   return (
     <Screen>
@@ -235,31 +289,15 @@ const SettingsScreen = () => {
         <Stack.Toolbar.Button icon="xmark" accessibilityLabel={t.cancelBtn} onPress={() => router.back()} />
       </Stack.Toolbar>
 
-      <HapticPressable haptic="none" pressScale={0.98} onPress={handleProfileTap}>
-        <Card style={{ flexDirection: 'row', alignItems: 'center', gap: space.l }}>
-          <View style={{ width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center', experimental_backgroundImage: brandGradient }}>
-            <Text variant="title2" color="onTint">
-              {initial}
-            </Text>
-          </View>
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text variant="title3" numberOfLines={1}>
-              {user?.name}
-            </Text>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <Icon
-                name={isLoggedIn ? 'checkmark.icloud.fill' : 'iphone'}
-                md={isLoggedIn ? 'cloud_done' : 'smartphone'}
-                size={13}
-                color={isLoggedIn ? colors.positive : colors.secondaryLabel}
-              />
-              <Text variant="footnote" color="secondaryLabel" numberOfLines={1} style={{ flex: 1 }}>
-                {isLoggedIn ? backendUser?.email : t.localOnly}
-              </Text>
-            </View>
-          </View>
-        </Card>
-      </HapticPressable>
+      {/* Signed in and verified there is nothing to open, so it is a plain card: a disabled
+          pressable would dim it as if the account were blocked. */}
+      {isLoggedIn && !needsVerification ? (
+        profileCard
+      ) : (
+        <HapticPressable haptic="light" pressScale={0.98} onPress={openAuth}>
+          {profileCard}
+        </HapticPressable>
+      )}
 
       <Group title={t.sectionGeneral}>
         <ListRow
@@ -343,19 +381,56 @@ const SettingsScreen = () => {
           leading={<Badge icon="arrow.counterclockwise" md="restart_alt" color={colors.danger} />}
           title={t.deleteAll}
           subtitle={t.descriptionAll}
+          trailing={checkingWipe === 'deleteAll' ? checkingSpinner : null}
           haptic="none"
-          onPress={() => setDeleteAllVisible(true)}
+          onPress={() => confirmWipe('deleteAll')}
         />
       </Group>
 
-      {isLoggedIn ? (
-        <Group title={t.sectionAccount}>
+      <Group title={t.sectionAccount}>
+        {!isLoggedIn ? (
+          <ListRow
+            leading={<Badge icon="person.crop.circle.badge.plus" md="person_add" color={colors.tintFill} />}
+            title={strings.authScreen.signInRowTitle}
+            subtitle={strings.authScreen.signInRowSub}
+            chevron
+            onPress={openAuth}
+          />
+        ) : null}
+        {needsVerification ? (
+          <>
+            <ListRow
+              leading={<Badge icon="envelope.badge.fill" md="mark_email_unread" color={colors.warning} />}
+              title={strings.authScreen.verifyRowTitle}
+              subtitle={backendUser?.email}
+              chevron
+              onPress={openAuth}
+            />
+            <Separator inset={44} />
+          </>
+        ) : null}
+        {isLoggedIn ? (
           <ListRow
             leading={<Badge icon="rectangle.portrait.and.arrow.right" md="logout" color={colors.danger} />}
             title={t.logout}
-            subtitle={backendUser?.email}
+            subtitle={needsVerification ? undefined : backendUser?.email}
+            trailing={checkingWipe === 'logout' ? checkingSpinner : null}
             haptic="none"
-            onPress={openLogout}
+            onPress={() => confirmWipe('logout')}
+          />
+        ) : null}
+      </Group>
+
+      {isLoggedIn ? (
+        <Group>
+          <ListRow
+            leading={<Badge icon="person.crop.circle.badge.xmark" md="person_remove" color={colors.danger} />}
+            title={t.deleteAccount}
+            subtitle={t.deleteAccountSub}
+            destructive
+            trailing={deletingAccount ? checkingSpinner : null}
+            haptic="none"
+            onPress={() => !deletingAccount && setDeleteAccountVisible(true)}
           />
         </Group>
       ) : null}
@@ -453,43 +528,6 @@ const SettingsScreen = () => {
         ) : null}
       </Sheet>
 
-      <Sheet
-        visible={loginVisible}
-        onClose={() => {
-          setLoginVisible(false)
-          setLoginError(null)
-        }}
-        title={t.loginTitle}
-        footer={<Button title={t.loginBtn} loading={loginLoading} disabled={!email || !password} onPress={handleLogin} />}
-      >
-        <TextField
-          inSheet
-          value={email}
-          onChangeText={setEmail}
-          placeholder={t.email}
-          autoCapitalize="none"
-          keyboardType="email-address"
-          textContentType="username"
-          autoComplete="email"
-          leading={<Icon name="envelope" md="mail" size={16} color={colors.tertiaryLabel} />}
-        />
-        <TextField
-          inSheet
-          value={password}
-          onChangeText={setPassword}
-          placeholder={t.password}
-          secureTextEntry
-          textContentType="password"
-          autoComplete="password"
-          onSubmitEditing={handleLogin}
-          leading={<Icon name="lock" md="lock" size={16} color={colors.tertiaryLabel} />}
-        />
-        {loginError ? (
-          <Text variant="footnote" color="danger">
-            {loginError}
-          </Text>
-        ) : null}
-      </Sheet>
 
       <ModalDelete
         modalVisible={deleteTxVisible}
@@ -502,23 +540,24 @@ const SettingsScreen = () => {
         modalVisible={deleteAllVisible}
         setModalVisible={setDeleteAllVisible}
         title={t.deleteAll}
-        description={t.deleteAllModal}
-        onPressDelete={async () => {
-          try {
-            await disableDailyReminder()
-            await deleteUser()
-          } catch (error) {
-            console.log('Error deleting user:', error)
-          }
-        }}
+        description={wipeDescription('deleteAll')}
+        onPressDelete={resetDevice}
+      />
+      <ModalDelete
+        modalVisible={deleteAccountVisible}
+        setModalVisible={setDeleteAccountVisible}
+        title={t.deleteAccountModalTitle}
+        description={t.deleteAccountModalDesc}
+        confirmButtonLabel={t.deleteAccount}
+        onPressDelete={deleteAccountNow}
       />
       <ModalDelete
         modalVisible={logoutVisible}
         setModalVisible={setLogoutVisible}
         title={t.logoutModalTitle}
-        description={unsyncedCount > 0 ? `${t.logoutModalUnsynced(unsyncedCount)} ${t.logoutModalDesc}` : t.logoutModalDesc}
+        description={wipeDescription('logout')}
         confirmButtonLabel={t.logout}
-        onPressDelete={() => logout()}
+        onPressDelete={resetDevice}
       />
     </Screen>
   )

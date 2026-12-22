@@ -110,6 +110,8 @@ function RootStack() {
       <Stack.Protected guard={!user}>
         <Stack.Screen name="(onboarding)" />
       </Stack.Protected>
+      {/* Sign in / sign up, opened from Settings and from the welcome screen */}
+      <Stack.Screen name="auth" options={{ presentation: 'modal' }} />
     </Stack>
   )
 }

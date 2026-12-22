@@ -8,7 +8,9 @@ import { useColors } from '@context/themeContext'
 
 export default function TabsLayout() {
   const strings = useTranslation()
-  const { isLoggedIn } = useAuth()
+  const { isLoggedIn, backendUser } = useAuth()
+  // The API answers 403 to an account whose email is not verified yet
+  const canChat = isLoggedIn && backendUser?.emailVerified !== false
   const colors = useColors()
 
   return (
@@ -33,7 +35,7 @@ export default function TabsLayout() {
         <NativeTabs.Trigger.Icon sf={{ default: 'wallet.bifold', selected: 'wallet.bifold.fill' }} md="account_balance_wallet" />
         <NativeTabs.Trigger.Label>{strings.appJS.wallet}</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="chat" hidden={!isLoggedIn}>
+      <NativeTabs.Trigger name="chat" hidden={!canChat}>
         {/* The brand's e as a template image, so it takes the same gray/white as the other tab icons. */}
         <NativeTabs.Trigger.Icon src={require('../../assets/images/tab-chat.png')} renderingMode="template" />
         <NativeTabs.Trigger.Label>{strings.appJS.chat}</NativeTabs.Trigger.Label>
