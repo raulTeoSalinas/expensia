@@ -1,4 +1,4 @@
-import { use, useEffect, useRef } from 'react'
+import { use, useEffect } from 'react'
 import { AppState } from 'react-native'
 import { useQueryClient } from '@tanstack/react-query'
 import { ExpensiaContext } from '@context/expensiaContext'
@@ -11,19 +11,16 @@ import { captureSupported, importCapturedPayments, writeCaptureContext } from '.
  * opens or comes back to the foreground. iOS builds with the action only; elsewhere it does nothing.
  */
 export default function useApplePayCapture() {
-  const { user, addTransaction } = use(ExpensiaContext)
+  const { user } = use(ExpensiaContext)
   const qc = useQueryClient()
   const hasUser = !!user
   const lang = user?.language === 'en' ? 'en' : 'es'
-  // addTransaction is a new function each render: read the latest one without re-running the effect
-  const addRef = useRef(addTransaction)
-  addRef.current = addTransaction
 
   useEffect(() => {
     if (!hasUser || !captureSupported()) return
     const run = async () => {
       try {
-        const toInbox = await importCapturedPayments({ addTransaction: (tx) => addRef.current(tx) })
+        const toInbox = await importCapturedPayments()
         if (toInbox) qc.invalidateQueries({ queryKey: QK.pendingPayments })
         await writeCaptureContext(lang)
       } catch (e) {

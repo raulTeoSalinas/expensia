@@ -60,46 +60,6 @@
           }
         }
       }
-    },
-    "Choose a category": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Elegir categoría"
-          }
-        }
-      }
-    },
-    "Payment": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pago"
-          }
-        }
-      }
-    },
-    "Category": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Categoría"
-          }
-        }
-      }
-    },
-    "Kind": {
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tipo"
-          }
-        }
-      }
     }
   },
   "version": "1.0"

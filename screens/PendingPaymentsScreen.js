@@ -1,16 +1,15 @@
-import { use, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { View } from 'react-native'
 import { router, Stack, useLocalSearchParams } from 'expo-router'
 import { useQueryClient } from '@tanstack/react-query'
 import Text from '@components/Text'
 import { HapticPressable, Icon, IconBadge, Money, Panel, Screen, Separator } from '@components/ui'
-import { ExpensiaContext } from '@context/expensiaContext'
 import { useColors } from '@context/themeContext'
 import haptics from '@utils/haptics'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import { QK, useAccounts, usePendingPayments } from '@hooks/queries'
 import { queryOneSQL } from '../services/db'
-import { deletePendingPayment, importCapturedPayments, openPendingPayment } from '../services/applePayCapture'
+import { deletePendingPayment, importCapturedPayments, isPendingFormOpen, linkCategory, openPendingPayment } from '../services/applePayCapture'
 import { formatDayHeader } from '@utils/dates'
 import { space } from '@theme/tokens'
 
@@ -37,20 +36,29 @@ const PendingPaymentsScreen = () => {
     await deletePendingPayment(id).catch(() => {})
     qc.invalidateQueries({ queryKey: QK.pendingPayments })
   }
-  const { addTransaction } = use(ExpensiaContext)
-  // expensia://pending?id=... (a tap on the Live Activity): bring the payment in, then open it in
-  // the form. With a category chosen on the activity it's already a transaction: nothing to open.
-  const { id: openId } = useLocalSearchParams()
+  // Opened from a link with the app closed, this is the only screen: leave to Summary
+  const leave = () => (router.canGoBack() ? router.back() : router.replace('/(tabs)/(summary)'))
+  // expensia://pending?id=...[&cat=...&kind=global|custom] (a tap on the Live Activity): bring the
+  // payment in, then open it in the form, with the category of the button tapped already chosen.
+  // The user reviews it and saves; nothing is saved here.
+  const { id: openId, cat, kind } = useLocalSearchParams()
   const [opening, setOpening] = useState(!!openId)
   useEffect(() => {
     if (!openId) return
+    // Its form is already open (the same link twice): back to it, no second form
+    if (isPendingFormOpen(openId)) {
+      leave()
+      return
+    }
     let cancelled = false
     ;(async () => {
-      await importCapturedPayments({ addTransaction }).catch(() => 0)
+      await importCapturedPayments().catch(() => 0)
       const row = await queryOneSQL('SELECT * FROM pending_payments WHERE id = ?', [String(openId)]).catch(() => null)
+      const category = row ? await linkCategory(cat, kind) : {}
       qc.invalidateQueries({ queryKey: QK.pendingPayments })
       if (cancelled) return
-      if (row) openPendingPayment(row, { replace: true })
+      if (row && isPendingFormOpen(openId)) leave()
+      else if (row) openPendingPayment({ ...row, ...category }, { replace: true })
       else setOpening(false)
     })()
     return () => {
@@ -62,7 +70,7 @@ const PendingPaymentsScreen = () => {
 
   // The last one finished or discarded: nothing left to show
   useEffect(() => {
-    if (!opening && isSuccess && pending.length === 0) router.back()
+    if (!opening && isSuccess && pending.length === 0) leave()
   }, [opening, isSuccess, pending?.length])
 
   const accountName = (id) => accounts.find((a) => String(a.id) === String(id))?.name
@@ -71,7 +79,7 @@ const PendingPaymentsScreen = () => {
     <Screen contentStyle={{ gap: space.l }}>
       <Stack.Screen.Title>{t.listTitle}</Stack.Screen.Title>
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button icon="xmark" accessibilityLabel={strings.settingsScreen.cancelBtn} onPress={() => router.back()} />
+        <Stack.Toolbar.Button icon="xmark" accessibilityLabel={strings.settingsScreen.cancelBtn} onPress={() => leave()} />
       </Stack.Toolbar>
 
       <Text variant="subhead" color="secondaryLabel">

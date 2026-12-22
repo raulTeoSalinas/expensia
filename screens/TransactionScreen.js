@@ -25,7 +25,8 @@ import { formatDayHeader } from '@utils/dates'
 import haptics from '@utils/haptics'
 import { ExpensiaContext } from '@context/expensiaContext'
 import { QK, useAccounts, useTransaction, useCustomCategories } from '@hooks/queries'
-import { deletePendingPayment } from '../services/applePayCapture'
+import { deletePendingPayment, pendingFormOpened } from '../services/applePayCapture'
+import { queryOneSQL } from '../services/db'
 import Category, { PICKABLE_CATEGORIES } from '@utils/category'
 import { sortAccountsByName } from '@utils/sortAccountsByName'
 import { sortCategoriesByDisplayName } from '@utils/sortCategoriesByDisplayName'
@@ -124,6 +125,8 @@ const TransactionScreen = () => {
     const isFromIA               = prefillTranscript != null
     // True for both voice (has transcript) and image/PDF (no transcript but has other prefill data)
     const hasAIPrefill           = isFromIA || pendingId != null || prefillAmount != null || prefillGlobalCategoryId != null || prefillCustomCategoryId != null
+    // While this form shows an inbox payment, a second link to it comes back here (applePayCapture)
+    useEffect(() => (pendingId ? pendingFormOpened(pendingId) : undefined), [pendingId])
 
     // Load last-used account IDs from SecureStore once on mount
     useEffect(() => {
@@ -291,6 +294,9 @@ const TransactionScreen = () => {
         })
     }, [accounts, idTransactionClicked, hasAIPrefill, prefillAccountId, prefillLocalAccountId, pendingId, typeTrans, lastUsedLoaded])
 
+    // Opened from the Lock Screen with the app closed, the form is the only screen: leave to Summary
+    const leave = () => (router.canGoBack() ? router.back() : router.replace('/(tabs)/(summary)'))
+
     const handleChangeText = (value) => {
         setTxtEmptyLoad(true)
         setText(value)
@@ -299,7 +305,7 @@ const TransactionScreen = () => {
     const onPressDelete = async () => {
         await removeTransaction(idTransactionClicked)
         haptics.warning()
-        router.back()
+        leave()
     }
 
     const handleSaveAndGoBack = async () => {
@@ -316,6 +322,12 @@ const TransactionScreen = () => {
         }
         const amount = text.replace(/,/g, '')
         setIsSaving(true)
+        // An inbox payment already saved (from another form for the same payment): don't add it twice
+        if (pendingId && !(await queryOneSQL('SELECT id FROM pending_payments WHERE id = ?', [String(pendingId)]).catch(() => ({ id: pendingId })))) {
+            setIsSaving(false)
+            leave()
+            return
+        }
 
         const isGlobalCat = selectedCategory && Category.some(c => c.id === selectedCategory.id)
         const globalCategoryId = isGlobalCat ? selectedCategory.id : null
@@ -355,7 +367,7 @@ const TransactionScreen = () => {
                 qc.invalidateQueries({ queryKey: QK.pendingPayments })
             }
             haptics.success()
-            router.back()
+            leave()
         } finally {
             setIsSaving(false)
         }
@@ -403,7 +415,7 @@ const TransactionScreen = () => {
         <Screen contentStyle={{ gap: space.xxl, paddingTop: space.l }}>
             <Stack.Screen options={{ title: '' }} />
             <Stack.Toolbar placement="left">
-                <Stack.Toolbar.Button icon="xmark" accessibilityLabel="Close" onPress={() => { haptics.light(); router.back() }} />
+                <Stack.Toolbar.Button icon="xmark" accessibilityLabel="Close" onPress={() => { haptics.light(); leave() }} />
             </Stack.Toolbar>
             <Stack.Toolbar placement="right">
                 <Stack.Toolbar.Button

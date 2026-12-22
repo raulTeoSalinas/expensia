@@ -1,5 +1,4 @@
 import ActivityKit
-import AppIntents
 import Foundation
 
 // Shared by the app and the PaymentActivity widget (targets/payment-activity/_shared).
@@ -23,8 +22,6 @@ enum PaymentStore {
     var accountId: String?
     var date: String
     var createdAt: Double
-    var categoryId: String?
-    var categoryKind: String?
   }
 
   /// One of the category buttons (the user's most used expense categories, written by the app).
@@ -70,37 +67,4 @@ struct PaymentActivityAttributes: ActivityAttributes {
   var card: String?
   var categories: [PaymentStore.CategoryOption]
   var lang: String
-}
-
-/// A category button on the activity: files the payment under that category and ends the activity.
-/// The app turns it into a transaction the next time it opens.
-@available(iOS 17.0, *)
-struct AssignPaymentCategoryIntent: LiveActivityIntent {
-  static var title: LocalizedStringResource = "Choose a category"
-  static var isDiscoverable: Bool = false
-
-  @Parameter(title: "Payment") var paymentId: String
-  @Parameter(title: "Category") var categoryId: String
-  @Parameter(title: "Kind") var categoryKind: String
-
-  init() {}
-
-  init(paymentId: String, categoryId: String, categoryKind: String) {
-    self.paymentId = paymentId
-    self.categoryId = categoryId
-    self.categoryKind = categoryKind
-  }
-
-  func perform() async throws -> some IntentResult {
-    var list = PaymentStore.pending()
-    if let i = list.firstIndex(where: { $0.id == paymentId }) {
-      list[i].categoryId = categoryId
-      list[i].categoryKind = categoryKind
-      PaymentStore.savePending(list)
-    }
-    for activity in Activity<PaymentActivityAttributes>.activities where activity.attributes.paymentId == paymentId {
-      await activity.end(ActivityContent(state: .init(done: true), staleDate: nil), dismissalPolicy: .immediate)
-    }
-    return .result()
-  }
 }

@@ -1,11 +1,12 @@
 import ActivityKit
-import AppIntents
 import SwiftUI
 import WidgetKit
 
 // The activity a captured Apple Pay payment shows: the amount, where and with what, the user's three
-// most used expense categories as buttons and a fourth, Other. A category files it and ends the
-// activity; Other, like a tap anywhere else, opens the app on that payment (expensia://pending?id=...).
+// most used expense categories as buttons and a fourth, Other. Every tap opens the app on that
+// payment's form, where the user reviews it and taps Save: a category button with that category
+// already chosen (expensia://pending?id=...&cat=...&kind=...), Other or the card itself without one.
+// Nothing is saved from the lock screen.
 
 private let ink = Color(red: 6 / 255, green: 27 / 255, blue: 32 / 255) // #061b20
 private let lime = Color(red: 198 / 255, green: 244 / 255, blue: 50 / 255) // #c6f432
@@ -41,8 +42,15 @@ private func shortAmount(_ text: String) -> String {
 }
 
 @available(iOS 17.0, *)
-private func openURL(_ attributes: PaymentActivityAttributes) -> URL? {
-  URL(string: "expensia://pending?id=\(attributes.paymentId)")
+private func openURL(_ attributes: PaymentActivityAttributes, category: PaymentStore.CategoryOption? = nil) -> URL? {
+  var components = URLComponents()
+  components.scheme = "expensia"
+  components.host = "pending"
+  components.queryItems = [URLQueryItem(name: "id", value: attributes.paymentId)]
+  if let category {
+    components.queryItems? += [URLQueryItem(name: "cat", value: category.id), URLQueryItem(name: "kind", value: category.kind)]
+  }
+  return components.url
 }
 
 @available(iOS 17.0, *)
@@ -53,10 +61,11 @@ private struct CategoryButtons: View {
   var body: some View {
     HStack(spacing: compact ? 6 : 8) {
       ForEach(attributes.categories.prefix(3), id: \.self) { category in
-        Button(intent: AssignPaymentCategoryIntent(paymentId: attributes.paymentId, categoryId: category.id, categoryKind: category.kind)) {
-          label(symbol: category.symbol, name: category.name, color: Color(hex: category.color))
+        if let url = openURL(attributes, category: category) {
+          Link(destination: url) {
+            label(symbol: category.symbol, name: category.name, color: Color(hex: category.color))
+          }
         }
-        .buttonStyle(.plain)
       }
       // Other: the same as tapping the card, it opens the payment's form in the app
       if let url = openURL(attributes) {

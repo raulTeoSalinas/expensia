@@ -8,7 +8,8 @@ import Foundation
 
 /// "Registrar pago con Apple Pay": the Shortcuts action for the Wallet "Transaction" automation.
 /// Saves the payment in the App Group for the app to import and shows the activity with the
-/// category buttons. Runs without opening the app.
+/// category buttons. Runs without opening the app; nothing is saved as an expense until the user
+/// opens it and taps Save.
 @available(iOS 17.0, *)
 struct LogApplePayPaymentIntent: AppIntent, LiveActivityIntent {
   static var title: LocalizedStringResource = "Log Apple Pay payment"
@@ -109,9 +110,7 @@ enum PaymentCapture {
       card: clean(card),
       accountId: account?.id,
       date: today(),
-      createdAt: Date().timeIntervalSince1970,
-      categoryId: nil,
-      categoryKind: nil
+      createdAt: Date().timeIntervalSince1970
     )
     var list = PaymentStore.pending()
     list.append(pending)

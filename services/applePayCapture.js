@@ -9,10 +9,10 @@ import { querySQL, queryOneSQL, runSQL } from './db'
 
 // Apple Pay payments captured by the "Registrar pago con Apple Pay" Shortcuts action (Wallet's
 // Transaction automation). The action saves each one in the App Group and shows a Live Activity
-// with category buttons; the app imports them when it opens:
-//   - an account and a category → a normal transaction (addTransaction, so it syncs as any other)
-//   - otherwise → pending_payments, the local "por completar" inbox, finished in the form
-// No server change: the inbox never leaves the device.
+// with category buttons. The app imports every one into pending_payments, the local "por completar"
+// inbox, when it opens: nothing becomes an expense until the user reviews it in the form and taps
+// Save. A tap on the activity opens that payment's form (expensia://pending?id=..., with &cat= and
+// &kind= when it was a category button). No server change: the inbox never leaves the device.
 
 export const captureSupported = () => Platform.OS === 'ios' && isCaptureAvailable()
 
@@ -86,18 +86,18 @@ export async function writeCaptureContext(lang) {
 let running = null
 
 /**
- * Imports the payments the action captured. Returns how many went to the inbox. Runs one at a
+ * Imports the payments the action captured into the inbox. Returns how many came in. Runs one at a
  * time; a call while another runs waits for it.
  */
-export function importCapturedPayments({ addTransaction }) {
+export function importCapturedPayments() {
   if (!captureSupported()) return Promise.resolve(0)
-  running ??= importNow({ addTransaction }).finally(() => {
+  running ??= importNow().finally(() => {
     running = null
   })
   return running
 }
 
-async function importNow({ addTransaction }) {
+async function importNow() {
   const captured = readPending()
   if (!captured.length) {
     endActivities([], 3600)
@@ -113,35 +113,16 @@ async function importNow({ addTransaction }) {
       continue
     }
     const account = accounts.find((a) => String(a.id) === String(p.accountId)) ?? matchAccount(p.card, accounts)
-    let globalCategoryId = null
-    let customCategoryId = null
-    if (p.categoryKind === 'custom' && p.categoryId) {
-      const row = await queryOneSQL('SELECT id FROM custom_categories WHERE id = ?', [p.categoryId])
-      customCategoryId = row?.id ?? null
-    } else if (p.categoryId && Category.some((c) => c.id === p.categoryId && c.type === 'e' && !c.isTransfer)) {
-      globalCategoryId = p.categoryId
-    }
     try {
-      if (account && (globalCategoryId || customCategoryId)) {
-        await addTransaction({
-          type: 'e',
-          amount: String(amount),
-          accountId: account.id,
-          date: p.date,
-          globalCategoryId,
-          customCategoryId,
-          description: p.merchant ?? '',
-        })
-      } else {
-        await runSQL(
-          `INSERT OR IGNORE INTO pending_payments
-             (id, amount, merchant, cardName, accountId, globalCategoryId, customCategoryId, date, createdAt)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [p.id, amount, p.merchant ?? null, p.card ?? null, account?.id ?? null, globalCategoryId, customCategoryId,
-           p.date, new Date((Number(p.createdAt) || Date.now() / 1000) * 1000).toISOString()]
-        )
-        toInbox++
-      }
+      // OR IGNORE: imported once, even if the App Group still lists it after a failed cleanup
+      await runSQL(
+        `INSERT OR IGNORE INTO pending_payments
+           (id, amount, merchant, cardName, accountId, date, createdAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [p.id, amount, p.merchant ?? null, p.card ?? null, account?.id ?? null,
+         p.date, new Date((Number(p.createdAt) || Date.now() / 1000) * 1000).toISOString()]
+      )
+      toInbox++
       done.push(p.id)
     } catch {
       // Stays in the App Group: the next opening tries again
@@ -154,6 +135,28 @@ async function importNow({ addTransaction }) {
 }
 
 export const deletePendingPayment = (id) => runSQL('DELETE FROM pending_payments WHERE id = ?', [id])
+
+/**
+ * A category from the activity's link (expensia://pending?...&cat=&kind=), if it still exists:
+ * { globalCategoryId } or { customCategoryId }, else {}.
+ */
+export async function linkCategory(cat, kind) {
+  if (!cat) return {}
+  if (kind === 'custom') {
+    const row = await queryOneSQL("SELECT id FROM custom_categories WHERE id = ? AND type = 'e'", [String(cat)]).catch(() => null)
+    return row ? { customCategoryId: row.id } : {}
+  }
+  return Category.some((c) => c.id === cat && c.type === 'e' && !c.isTransfer) ? { globalCategoryId: String(cat) } : {}
+}
+
+// The inbox payments whose form is open right now: a second tap on the same activity (or its link
+// arriving twice) brings the user back to that form instead of opening another one
+const openForms = new Set()
+export const pendingFormOpened = (id) => {
+  openForms.add(String(id))
+  return () => openForms.delete(String(id))
+}
+export const isPendingFormOpen = (id) => openForms.has(String(id))
 
 /** Opens the expense form with an inbox payment, which saving takes out of the inbox. */
 export function openPendingPayment(p, { replace = false } = {}) {
