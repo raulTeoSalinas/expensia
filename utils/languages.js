@@ -61,8 +61,8 @@ export const es = {
         deleteBtn: "Borrar",
         total: "Total",
         suggestions: [
-            { name: "Nu", icon: "cellphone" },
-            { name: "Mercado Pago", icon: "wallet" },
+            { name: "Nu", icon: "bank:nu-mx" },
+            { name: "Mercado Pago", icon: "bank:mercadopago-mx" },
             { name: "Vales", icon: "storefront" },
             { name: "Inversiones", icon: "finance" },
         ]
@@ -111,10 +111,10 @@ export const es = {
         total: "Deuda total",
         swipeHint: "Toca una tarjeta para editarla. Desliza a la izquierda para borrar.",
         suggestions: [
-            { name: "Nu", icon: "credit-card-outline" },
-            { name: "BBVA", icon: "credit-card-outline" },
-            { name: "Banamex", icon: "credit-card-outline" },
-            { name: "Liverpool", icon: "storefront" },
+            { name: "Nu", icon: "bank:nu-mx" },
+            { name: "BBVA", icon: "bank:bbva-mx" },
+            { name: "Banamex", icon: "bank:banamex-mx" },
+            { name: "Liverpool", icon: "bank:liverpool-mx" },
         ]
     },
     mainScreen: {
@@ -515,6 +515,30 @@ export const es = {
         deleteCatTitle: "¿Borrar categoría?",
         deleteCatDesc: "La categoría se eliminará. Las transacciones existentes no se verán afectadas.",
     },
+    // Bank logo for an account (components/BankPicker)
+    bankPicker: {
+        lang: "es",
+        field: "Logo del banco",
+        choose: "Elegir banco",
+        chooseHint: "Opcional, en lugar del icono",
+        brandColorNote: "Usa el color de su logo",
+        remove: "Quitar logo del banco",
+        unknown: "Banco no reconocido",
+        unknownHint: "Esta versión no lo reconoce. Se conserva al guardar.",
+        title: "Elige tu banco",
+        search: "Buscar banco",
+        clearSearch: "Borrar búsqueda",
+        featured: "Más comunes",
+        all: "Todos los bancos",
+        otherResults: "Otros resultados",
+        noResults: "No encontramos ese banco",
+        countries: { MX: "México", US: "EE. UU." },
+        kinds: {
+            bank: "Banco", neobank: "Banco digital", sofipo: "Sofipo", card: "Tarjeta", wallet: "Billetera",
+            store: "Tienda", credit_union: "Cooperativa", broker: "Casa de bolsa", development_bank: "Banca de desarrollo",
+            afore: "Afore", housing: "Vivienda",
+        },
+    },
     // The color row under the icons, for accounts and custom categories
     colorPicker: {
         label: "Color",
@@ -695,9 +719,9 @@ export const en = {
         deleteBtn: "Delete",
         total: "Total",
         suggestions: [
-            { name: "Venmo", icon: "cellphone" },
-            { name: "PayPal", icon: "wallet" },
-            { name: "Cash App", icon: "cellphone" },
+            { name: "Venmo", icon: "bank:venmo-us" },
+            { name: "PayPal", icon: "bank:paypal" },
+            { name: "Cash App", icon: "bank:cashapp-us" },
             { name: "Investments", icon: "finance" },
         ]
     },
@@ -744,10 +768,10 @@ export const en = {
         total: "Total owed",
         swipeHint: "Tap a card to edit it. Swipe left to delete.",
         suggestions: [
-            { name: "Chase", icon: "credit-card-outline" },
-            { name: "Amex", icon: "credit-card-outline" },
-            { name: "Capital One", icon: "credit-card-outline" },
-            { name: "Discover", icon: "credit-card-outline" },
+            { name: "Chase", icon: "bank:chase-us" },
+            { name: "Amex", icon: "bank:amex" },
+            { name: "Capital One", icon: "bank:capitalone-us" },
+            { name: "Discover", icon: "bank:discover-us" },
         ]
     },
     mainScreen: {
@@ -1147,6 +1171,29 @@ export const en = {
         empty: "You have no custom categories yet.",
         deleteCatTitle: "Delete category?",
         deleteCatDesc: "The category will be deleted. Existing transactions will not be affected.",
+    },
+    bankPicker: {
+        lang: "en",
+        field: "Bank logo",
+        choose: "Choose bank",
+        chooseHint: "Optional, instead of the icon",
+        brandColorNote: "Uses its logo's color",
+        remove: "Remove bank logo",
+        unknown: "Unrecognized bank",
+        unknownHint: "This version doesn't recognize it. It's kept when you save.",
+        title: "Choose your bank",
+        search: "Search banks",
+        clearSearch: "Clear search",
+        featured: "Most common",
+        all: "All banks",
+        otherResults: "Other results",
+        noResults: "We couldn't find that bank",
+        countries: { MX: "Mexico", US: "US" },
+        kinds: {
+            bank: "Bank", neobank: "Digital bank", sofipo: "Sofipo", card: "Card", wallet: "Wallet",
+            store: "Store", credit_union: "Credit union", broker: "Brokerage", development_bank: "Development bank",
+            afore: "Afore", housing: "Housing",
+        },
     },
     colorPicker: {
         label: "Color",

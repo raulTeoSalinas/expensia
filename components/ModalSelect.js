@@ -2,13 +2,14 @@ import { useEffect, useMemo, useState } from 'react'
 import { View } from 'react-native'
 import { BottomSheetTextInput } from '@gorhom/bottom-sheet'
 import Text from '@components/Text'
-import { FieldLabel, HapticPressable, Icon, MappedIcon, Money, Sheet } from '@components/ui'
+import { FieldLabel, HapticPressable, Icon, Money, Sheet } from '@components/ui'
 import { useColors } from '@context/themeContext'
 import { useAccounts } from '@hooks/queries'
 import { useTranslation } from '@hooks/useTranslation'
 import { sortAccountsByName } from '@utils/sortAccountsByName'
 import haptics from '@utils/haptics'
 import { accountColor, accountColorMap, accountInk } from '@theme/colors'
+import AccountTile from '@components/AccountTile'
 import { font, radius, space } from '@theme/tokens'
 
 // Same tile as the Resumen card: filled with the account's own color (lime/teal for money you have,
@@ -33,9 +34,7 @@ function AccountRow({ account, color, selected, onPress }) {
         borderColor: selected ? colors.tint : 'transparent',
       }}
     >
-      <View style={{ width: 38, height: 38, borderRadius: 12, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center', backgroundColor: fill }}>
-        <MappedIcon name={account.icon || 'bank'} size={18} color={accountInk(account, fill)} />
-      </View>
+      <AccountTile icon={account.icon} color={fill} size={38} iconSize={18} ink={accountInk(account)} />
       <Text variant="body" weight="medium" numberOfLines={1} style={{ flex: 1 }}>{account.name}</Text>
       <Money amount={account.amount} variant="amountS" tone={account.amount < 0 ? 'expense' : 'secondary'} />
       {selected ? <Icon name="checkmark.circle.fill" md="check_circle" size={20} color={colors.tint} /> : null}

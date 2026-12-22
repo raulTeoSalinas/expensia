@@ -11,7 +11,10 @@ import { stash } from '@utils/routeHandoff'
 import { useColors } from '@context/themeContext'
 import { es, en } from '@utils/languages'
 import haptics from '@utils/haptics'
-import { accountColor, accountInk, colorInPalette, palette } from '@theme/colors'
+import { accountColor, accountEdge, accountInk, colorInPalette, palette } from '@theme/colors'
+import AccountTile, { BankTile } from '@components/AccountTile'
+import { useBankChoice } from '@components/BankPicker'
+import { accountFallbackIcon, bankOf } from '@utils/banks'
 import ColorSwatches from '@components/ColorSwatches'
 import { font, radius, space } from '@theme/tokens'
 
@@ -189,11 +192,8 @@ export function OnboardingAccountRow({ account, isCC = false, onChangeAmount, on
             accessibilityHint={editHint}
             style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.m, alignSelf: 'stretch' }}
           >
-            <Animated.View
-              entering={enter.icon}
-              style={{ width: 40, height: 40, borderRadius: 12, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center', backgroundColor: accountColor(account) }}
-            >
-              <MappedIcon name={account.icon} size={20} color={accountInk(account)} />
+            <Animated.View entering={enter.icon}>
+              <AccountTile icon={account.icon} color={accountColor(account)} size={40} iconSize={20} ink={accountInk(account)} />
             </Animated.View>
             <Text variant="body" weight="medium" numberOfLines={1} style={{ flex: 1 }}>
               {account.name}
@@ -242,18 +242,24 @@ export function SplitBar({ label, accounts, isCC = false }) {
         </Text>
       </View>
       <View style={{ flexDirection: 'row', height: 10, gap: 3 }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        {accounts.map((a, i) => (
-          <Animated.View
-            key={a.id}
-            layout={rowLayout}
-            style={{
-              flex: empty ? 1 : Math.max(amounts[i], total * 0.02),
-              borderRadius: 5,
-              backgroundColor: accountColor(a),
-              opacity: empty || amounts[i] === 0 ? 0.35 : 1,
-            }}
-          />
-        ))}
+        {accounts.map((a, i) => {
+          // The bar sits on the screen's own background, not on a card: measure the brand color there
+          const edge = accountEdge(a, colors.background)
+          return (
+            <Animated.View
+              key={a.id}
+              layout={rowLayout}
+              style={{
+                flex: empty ? 1 : Math.max(amounts[i], total * 0.02),
+                borderRadius: 5,
+                backgroundColor: accountColor(a),
+                borderWidth: edge ? 1 : 0,
+                borderColor: edge ?? 'transparent',
+                opacity: empty || amounts[i] === 0 ? 0.35 : 1,
+              }}
+            />
+          )
+        })}
       </View>
     </View>
   )
@@ -261,7 +267,8 @@ export function SplitBar({ label, accounts, isCC = false }) {
 
 /**
  * Quick-add chips: one tap adds a common account. Suggestions already in the list are hidden;
- * the last chip opens the sheet to name any other account.
+ * the last chip opens the sheet to name any other account. A suggestion whose icon is `bank:<id>`
+ * carries that bank's logo, on the chip and on the account it adds.
  */
 export function QuickAddChips({ label, suggestions, existing, onAdd, otherLabel, onOther }) {
   const colors = useColors()
@@ -274,11 +281,15 @@ export function QuickAddChips({ label, suggestions, existing, onAdd, otherLabel,
         {label}
       </Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s }}>
-        {open.map((s) => (
-          <Animated.View key={s.name} exiting={FadeOut.duration(140)} layout={rowLayout}>
-            <Chip label={s.name} leading={plus} onPress={() => onAdd(s)} />
-          </Animated.View>
-        ))}
+        {open.map((s) => {
+          // A suggestion that is a catalog institution shows its logo, and adds the account with it
+          const bank = bankOf(s.icon)
+          return (
+            <Animated.View key={s.name} exiting={FadeOut.duration(140)} layout={rowLayout}>
+              <Chip label={s.name} leading={bank ? <BankTile bank={bank} size={20} /> : plus} onPress={() => onAdd(s)} style={bank ? { paddingLeft: space.s } : null} />
+            </Animated.View>
+          )
+        })}
         <Animated.View layout={rowLayout}>
           <Chip label={otherLabel} leading={plus} onPress={onOther} />
         </Animated.View>
@@ -296,12 +307,25 @@ export function AccountSheet({ visible, onClose, onSave, onDelete, account, prev
   const colors = useColors()
   const t = strings.createAccountsScreen
   const editing = !!account
-  const fallbackIcon = isCC ? 'credit-card-outline' : 'bank'
+  const fallbackIcon = accountFallbackIcon(isCC)
   const [name, setName] = useState('')
   const [icon, setIcon] = useState(fallbackIcon)
   const [color, setColor] = useState(null) // a picked color's name, null = automatic
   const kind = isCC ? 'credit' : 'liquid'
   const [nameError, setNameError] = useState(false)
+  // A bank logo instead of an icon: its brand color replaces the swatches
+  const bankChoice = useBankChoice({
+    icon,
+    setIcon,
+    name,
+    setName: (v) => {
+      setName(v)
+      setNameError(false)
+    },
+    isCC,
+    color,
+    strings: strings.bankPicker,
+  })
 
   // Start from the tapped account each time the sheet opens.
   useEffect(() => {
@@ -313,8 +337,8 @@ export function AccountSheet({ visible, onClose, onSave, onDelete, account, prev
   }, [visible, account, fallbackIcon, kind])
 
   const autoTone = accountColor({ id: account?.id ?? previewId ?? 1, isCC })
-  const tone = accountColor({ id: account?.id ?? previewId ?? 1, isCC, color })
-  const ink = accountInk({ color, isCC })
+  const tone = accountColor({ id: account?.id ?? previewId ?? 1, isCC, color: bankChoice.colorToSave })
+  const ink = accountInk({ color: bankChoice.colorToSave, isCC })
   const title = editing ? (isCC ? t.editCardTitle : t.editAccountTitle) : isCC ? t.newCardTitle : t.modalAddAccountTitle
 
   const submit = () => {
@@ -325,25 +349,14 @@ export function AccountSheet({ visible, onClose, onSave, onDelete, account, prev
       return
     }
     haptics.success()
-    onSave({ name: trimmed, icon, color })
+    onSave({ name: trimmed, icon, color: bankChoice.colorToSave })
   }
 
   return (
+    <>
     <Sheet visible={visible} onClose={onClose} title={title} footer={<Button title={editing ? t.saveBtn : t.createBtnTxt} onPress={submit} />}>
       <View style={{ alignItems: 'center', gap: space.l, paddingTop: space.s }}>
-        <View
-          style={{
-            width: 76,
-            height: 76,
-            borderRadius: 22,
-            borderCurve: 'continuous',
-            alignItems: 'center',
-            justifyContent: 'center',
-            backgroundColor: tone,
-          }}
-        >
-          <MappedIcon name={icon} size={36} color={ink} />
-        </View>
+        <AccountTile icon={icon} color={tone} size={76} iconSize={36} ink={ink} />
         <BottomSheetTextInput
           value={name}
           onChangeText={(v) => {
@@ -376,6 +389,8 @@ export function AccountSheet({ visible, onClose, onSave, onDelete, account, prev
         />
       </View>
 
+      {bankChoice.field}
+
       <View style={{ gap: space.m }}>
         <FieldLabel>{t.chooseIconTxt}</FieldLabel>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -4 }}>
@@ -406,7 +421,7 @@ export function AccountSheet({ visible, onClose, onSave, onDelete, account, prev
         </View>
       </View>
 
-      <ColorSwatches value={color} onChange={setColor} autoColor={autoTone} palette={kind} />
+      {bankChoice.hasBank ? null : <ColorSwatches value={color} onChange={setColor} autoColor={autoTone} palette={kind} />}
 
       {editing ? (
         <HapticPressable
@@ -423,6 +438,8 @@ export function AccountSheet({ visible, onClose, onSave, onDelete, account, prev
         </HapticPressable>
       ) : null}
     </Sheet>
+    {bankChoice.picker}
+    </>
   )
 }
 

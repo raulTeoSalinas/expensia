@@ -70,11 +70,13 @@ export const SheetTopInset = createContext(undefined)
  * @param {{
  *   visible: boolean, onClose: () => void, title?: string,
  *   leading?: React.ReactNode, header?: React.ReactNode, footer?: React.ReactNode,
- *   snapPoints?: (string|number)[], scrollable?: boolean
+ *   snapPoints?: (string|number)[], scrollable?: boolean, list?: boolean
  * }} props
+ * `list`: the child is a BottomSheetFlatList / BottomSheetSectionList that scrolls itself (and pads
+ * its own content); it goes straight into the sheet, where it gets the sheet's height.
  */
 const Sheet = forwardRef(function Sheet(
-  { visible, onClose, title, leading, header, footer, snapPoints, scrollable = true, children, contentStyle },
+  { visible, onClose, title, leading, header, footer, snapPoints, scrollable = true, list = false, children, contentStyle },
   ref
 ) {
   const colors = useColors()
@@ -168,7 +170,7 @@ const Sheet = forwardRef(function Sheet(
     [footer, bottomInset, colors.scheme, doneShown]
   )
 
-  const Body = scrollable ? BottomSheetScrollView : BottomSheetView
+  const Body = list ? Bare : scrollable ? BottomSheetScrollView : BottomSheetView
   const footerSpace = footer ? 96 + bottomInset : bottomInset + space.xl
 
   return (
@@ -201,5 +203,10 @@ const Sheet = forwardRef(function Sheet(
     </BottomSheetModal>
   )
 })
+
+// A list child as it is: BottomSheetView is absolutely positioned and would leave it no height to scroll in
+function Bare({ children }) {
+  return children
+}
 
 export default Sheet

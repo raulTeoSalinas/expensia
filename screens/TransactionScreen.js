@@ -28,6 +28,7 @@ import Category from '@utils/category'
 import { sortAccountsByName } from '@utils/sortAccountsByName'
 import { sortCategoriesByDisplayName } from '@utils/sortCategoriesByDisplayName'
 import { accountColorMap, accountInk, categoryColor, categoryInk, inkOn, palette } from '@theme/colors'
+import AccountTile from '@components/AccountTile'
 import { useColors } from '@context/themeContext'
 import { font, space } from '@theme/tokens'
 
@@ -65,9 +66,7 @@ function Field({ index, label, value, icon, iconColor, iconInk, onPress }) {
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.m }}>
                 {/* Same filled tile the pickers use, so the account/category keeps its color here too. */}
                 {icon && iconColor ? (
-                    <View style={{ width: 30, height: 30, borderRadius: 9, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center', backgroundColor: iconColor }}>
-                        <MappedIcon name={icon} size={16} color={iconInk ?? inkOn(iconColor)} />
-                    </View>
+                    <AccountTile icon={icon} color={iconColor} size={30} iconSize={16} ink={iconInk ?? inkOn(iconColor)} />
                 ) : icon ? <MappedIcon name={icon} size={20} color={colors.label} /> : null}
                 <Text variant="title2" weight="medium" numberOfLines={1} style={{ flex: 1, letterSpacing: -0.4 }}>{value}</Text>
                 <Icon name="chevron.right" md="chevron_right" size={13} color={colors.tertiaryLabel} weight="semibold" />

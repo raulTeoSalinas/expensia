@@ -29,6 +29,7 @@ import { useColors } from '@context/themeContext'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import Category from '@utils/category'
 import { accountColorMap, accountInk, accountSpectrum, brandGradient, categoryColor, categoryInk, colors, creditSpectrum, inkOn, palette } from '@theme/colors'
+import AccountTile from '@components/AccountTile'
 import { gutter, radius, space } from '@theme/tokens'
 import { showAlert } from '@utils/keyboard'
 
@@ -639,7 +640,7 @@ export default function IATransactionsScreen() {
             <Glass radius={radius.xxl} style={{ paddingHorizontal: space.xl }}>
               <HapticPressable haptic="light" pressScale={0.98} onPress={() => setIsBankAccountModalVisible(true)} style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, paddingVertical: space.m }}>
                 {bankAccount ? (
-                  <ColorTile color={accountColorMap(accounts).get(bankAccount.id) ?? colors.surfaceStrong} size={36} icon={bankAccount.icon || 'bank'} iconSize={17} ink={accountInk(bankAccount)} />
+                  <AccountTile color={accountColorMap(accounts).get(bankAccount.id) ?? colors.surfaceStrong} size={36} icon={bankAccount.icon} iconSize={17} ink={accountInk(bankAccount)} />
                 ) : (
                   <ColorTile color={colors.surfaceStrong} size={36}>
                     <Icon name="building.columns" md="account_balance" size={17} color={colors.secondaryLabel} />

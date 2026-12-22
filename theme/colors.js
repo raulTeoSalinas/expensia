@@ -1,4 +1,5 @@
 import Category from '@utils/category'
+import { bankOf } from '@utils/banks'
 
 // Expensia identity — "Petróleo y lima":
 //   Petróleo  #061B20 → the canvas and every surface
@@ -311,8 +312,91 @@ export const pickedColor = (name, kind) => {
   return n ? itemColors[n] : null
 }
 
+const relLuminance = (hex) => {
+  const h = String(hex).replace('#', '')
+  const lin = (i) => {
+    const v = parseInt(h.slice(i, i + 2), 16) / 255
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+  }
+  return 0.2126 * lin(0) + 0.7152 * lin(2) + 0.0722 * lin(4)
+}
+
+/** WCAG contrast ratio between two #RRGGBB colors (1 to 21). */
+export const contrastRatio = (a, b) => {
+  const x = relLuminance(a)
+  const y = relLuminance(b)
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
+}
+
+const toHsl = (hex) => {
+  const h = String(hex).replace('#', '')
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255)
+  const max = Math.max(r, g, b)
+  const min = Math.min(r, g, b)
+  const l = (max + min) / 2
+  if (max === min) return [0, 0, l]
+  const d = max - min
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
+  const hue = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4
+  return [hue / 6, s, l]
+}
+
+const fromHsl = ([h, s, l]) => {
+  const k = (n) => (n + h * 12) % 12
+  const a = s * Math.min(l, 1 - l)
+  const f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))
+  return `#${[0, 8, 4].map((n) => Math.round(f(n) * 255).toString(16).padStart(2, '0')).join('')}`
+}
+
+/**
+ * The nearest color to `hex` that reaches `min` contrast on `background`: unchanged when it already
+ * does, otherwise lifted (on dark) or deepened (on light) in lightness only, keeping hue and
+ * saturation. Used for the edge drawn around a brand color, never to replace the brand color.
+ */
+export function legibleOn(hex, background, min) {
+  if (contrastRatio(hex, background) >= min) return hex
+  const [h, s, l] = toHsl(hex)
+  const lighter = relLuminance(background) < 0.5
+  for (let step = 1; step <= 40; step++) {
+    const next = fromHsl([h, s, lighter ? Math.min(1, l + step * 0.025) : Math.max(0, l - step * 0.025)])
+    if (contrastRatio(next, background) >= min) return next
+  }
+  return lighter ? '#ffffff' : '#000000'
+}
+
+// When a brand color nearly disappears on the card behind it, whatever is painted with it gets a
+// thin edge. Below `below` contrast it needs one; the edge is the same hue moved just far enough to
+// reach `edge`. On dark that's the near-black and navy brands (Revolut, Hey, Klar, GBM, BBVA, PayPal);
+// on white cards the pale yellows and pastels (Banfeliz, Robinhood, Wise...).
+const BRAND_EDGE = { dark: { below: 2, edge: 3 }, light: { below: 1.6, edge: 2.2 } }
+
+/**
+ * The edge color for something filled with `hex`, or null if it reads on its own. Measured against
+ * `background`, what is actually behind it: the theme's cards unless told otherwise.
+ */
+export function brandEdge(hex, background = colors.surfaceSolid) {
+  const t = BRAND_EDGE[colors.scheme] ?? BRAND_EDGE.dark
+  if (!hex || contrastRatio(hex, background) >= t.below) return null
+  return legibleOn(hex, background, t.edge)
+}
+
+/**
+ * The color an account with a bank logo paints with (split bars, chart slices): its brand color
+ * from the catalog, always exactly as it is. Where it would sink into the card, `accountEdge` gives
+ * it an outline instead. Null for accounts without a bank logo.
+ */
+export const bankColor = (account) => bankOf(account?.icon)?.brandColor ?? null
+
+/**
+ * The outline for an account's painted shapes when its brand color has too little contrast with
+ * `background` (the cards by default); null otherwise.
+ */
+export const accountEdge = (account, background) => brandEdge(bankColor(account), background)
+
 /** Each account keeps one color everywhere: its icon tile, its slice of split bars. */
 export const accountColor = (account) => {
+  const brand = bankColor(account)
+  if (brand) return brand
   const picked = pickedColor(account?.color, accountPalette(account))
   if (picked) return picked
   const ramp = account.isCC ? creditSpectrum : accountSpectrum
@@ -331,7 +415,7 @@ export const accountColorMap = (accounts) => {
   let cards = 0
   for (const a of accounts) {
     const auto = a.isCC ? creditSpectrum[cards++ % creditSpectrum.length] : accountSpectrum[liquid++ % accountSpectrum.length]
-    map.set(a.id, pickedColor(a.color, accountPalette(a)) ?? auto)
+    map.set(a.id, bankColor(a) ?? pickedColor(a.color, accountPalette(a)) ?? auto)
   }
   return map
 }
@@ -343,13 +427,8 @@ export const accountColorMap = (accounts) => {
  */
 const LIGHT_FILL = 0.36
 export function inkOn(hex) {
-  const lin = (c) => {
-    const v = parseInt(c, 16) / 255
-    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
-  }
   const h = String(hex).replace('#', '')
-  const l = 0.2126 * lin(h.slice(0, 2)) + 0.7152 * lin(h.slice(2, 4)) + 0.0722 * lin(h.slice(4, 6))
-  if (l <= LIGHT_FILL) return palette.white
+  if (relLuminance(h) <= LIGHT_FILL) return palette.white
   const shade = (i) => Math.round(parseInt(h.slice(i, i + 2), 16) * 0.22).toString(16).padStart(2, '0')
   return `#${shade(0)}${shade(2)}${shade(4)}`
 }
@@ -386,6 +465,8 @@ export const categoryInk = (category) => {
 
 /** Account glyphs: the dark ink, for liquid accounts and credit cards alike; on a picked color, the ink that reads on it. */
 export const accountInk = (account) => {
+  const brand = bankColor(account)
+  if (brand) return inkOn(brand)
   const picked = pickedColor(account?.color, accountPalette(account))
   return picked ? inkOn(picked) : colors.onTint
 }
