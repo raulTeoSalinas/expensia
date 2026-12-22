@@ -103,8 +103,10 @@ export default function MonthCalendar({ month, markedDates = {}, monthNames, day
                         alignItems: 'center',
                         justifyContent: 'center',
                         gap: 3,
-                        backgroundColor: isToday ? colors.tintFill : 'transparent',
-                        boxShadow: isToday ? `0 4px 12px ${colors.tintGlow}` : undefined,
+                        // Today gets a neutral ring, not a fill: lime means income, and its
+                        // income/expense dots keep their own colors.
+                        borderWidth: 1.5,
+                        borderColor: isToday ? colors.label : 'transparent',
                       }}
                     >
                       <Text
@@ -112,14 +114,14 @@ export default function MonthCalendar({ month, markedDates = {}, monthNames, day
                           fontSize: 16,
                           fontWeight: isToday ? '700' : '500',
                           fontVariant: ['tabular-nums'],
-                          color: isToday ? colors.onTint : dots.length ? colors.label : colors.secondaryLabel,
+                          color: isToday || dots.length ? colors.label : colors.secondaryLabel,
                         }}
                       >
                         {Number(date.slice(8))}
                       </Text>
                       <View style={{ flexDirection: 'row', gap: 3, height: 5 }}>
-                        {hasIncome && <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: isToday ? colors.onTint : colors.incomeFill }} />}
-                        {hasExpense && <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: isToday ? colors.label : colors.expenseFill }} />}
+                        {hasIncome && <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: colors.incomeFill }} />}
+                        {hasExpense && <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: colors.expenseFill }} />}
                       </View>
                     </View>
                   </HapticPressable>
