@@ -4,6 +4,7 @@ import { router, Stack } from 'expo-router'
 import { useQuery } from '@tanstack/react-query'
 import Text from '@components/Text'
 import AccountTile from '@components/AccountTile'
+import ModalDate from '@components/ModalDate'
 import ModalDelete from '@components/ModalDelete'
 import SyncStatusRow from '@components/SyncStatusRow'
 import { HapticPressable, Icon, MoneyHero, Screen } from '@components/ui'
@@ -44,14 +45,16 @@ function AccountValue({ account, color }) {
 /**
  * A transfer or card payment, opened from either of its rows: read only, since its two halves only
  * make sense together. Says what it was ("Pago a BBVA Oro"), the amount, from, to and the date,
- * and has one button that deletes both halves (removeTransfer). A row without transferId (or whose
+ * a "Cambiar fecha" that moves both halves to another day (updateTransferDate), and one button
+ * that deletes both halves (removeTransfer). A row without transferId (or whose
  * pair isn't here) shows only its own account, and the confirmation says only this half goes.
  */
 export default function TransferDetail({ tx, accounts, strings, lang }) {
   const colors = useColors()
   const t = strings.payments
-  const { removeTransfer } = use(ExpensiaContext)
+  const { removeTransfer, updateTransferDate } = use(ExpensiaContext)
   const [confirmVisible, setConfirmVisible] = useState(false)
+  const [dateVisible, setDateVisible] = useState(false)
   const colorOf = accountColorMap(accounts)
 
   const { data: partner = null, isFetched } = useQuery({
@@ -68,6 +71,17 @@ export default function TransferDetail({ tx, accounts, strings, lang }) {
   // Without its pair, the row's own description, whatever it says
   const title = partner && to ? (isPayment ? t.outPay(to.name) : t.outTransfer(to.name)) : tx.description || (isPayment ? t.cardPaymentLabel : t.transferLabel)
   const own = accounts.find((a) => a.id === tx.accountId)
+
+  // Both halves move together (only this one without a pair); the detail refreshes from the query
+  const onChangeDate = async (date) => {
+    if (date === tx.date) return
+    try {
+      await updateTransferDate(tx.id, date)
+      haptics.success()
+    } catch {
+      // The toast already said it failed
+    }
+  }
 
   const onDelete = async () => {
     try {
@@ -109,25 +123,48 @@ export default function TransferDetail({ tx, accounts, strings, lang }) {
             <AccountValue account={to} color={colorOf.get(to.id)} />
           </Row>
         ) : null}
-        <Row label={t.date}>
-          <Text variant="title3" weight="medium" numberOfLines={1} style={{ flex: 1 }}>{formatDayHeader(tx.date, lang)}</Text>
-        </Row>
+        <HapticPressable
+          onPress={() => setDateVisible(true)}
+          disabled={!isFetched}
+          pressScale={0.985}
+          accessibilityRole="button"
+          accessibilityLabel={`${t.date}: ${formatDayHeader(tx.date, lang)}`}
+          accessibilityHint={t.changeDate}
+        >
+          <Row label={t.date}>
+            <Text variant="title3" weight="medium" numberOfLines={1} style={{ flex: 1 }}>{formatDayHeader(tx.date, lang)}</Text>
+            <Icon name="chevron.right" md="chevron_right" size={13} color={colors.tertiaryLabel} weight="semibold" />
+          </Row>
+        </HapticPressable>
       </View>
 
       <SyncStatusRow entity="transaction" localId={tx.id} syncStatus={tx.syncStatus} />
 
-      <HapticPressable
-        haptic="none"
-        pressScale={0.97}
-        disabled={!isFetched}
-        onPress={() => setConfirmVisible(true)}
-        accessibilityRole="button"
-        style={{ flexDirection: 'row', alignItems: 'center', gap: space.s, alignSelf: 'flex-start', paddingVertical: space.s }}
-      >
-        <Icon name="trash" md="delete" size={15} color={colors.danger} />
-        <Text variant="callout" weight="medium" color="danger">{isPayment ? t.deletePay : t.deleteTransfer}</Text>
-      </HapticPressable>
+      <View style={{ gap: space.xs }}>
+        <HapticPressable
+          pressScale={0.97}
+          disabled={!isFetched}
+          onPress={() => setDateVisible(true)}
+          accessibilityRole="button"
+          style={{ flexDirection: 'row', alignItems: 'center', gap: space.s, alignSelf: 'flex-start', paddingVertical: space.s }}
+        >
+          <Icon name="calendar" md="calendar_today" size={15} color={colors.tint} />
+          <Text variant="callout" weight="medium" color="tint">{t.changeDate}</Text>
+        </HapticPressable>
+        <HapticPressable
+          haptic="none"
+          pressScale={0.97}
+          disabled={!isFetched}
+          onPress={() => setConfirmVisible(true)}
+          accessibilityRole="button"
+          style={{ flexDirection: 'row', alignItems: 'center', gap: space.s, alignSelf: 'flex-start', paddingVertical: space.s }}
+        >
+          <Icon name="trash" md="delete" size={15} color={colors.danger} />
+          <Text variant="callout" weight="medium" color="danger">{isPayment ? t.deletePay : t.deleteTransfer}</Text>
+        </HapticPressable>
+      </View>
 
+      <ModalDate modalVisible={dateVisible} setModalVisible={setDateVisible} selectedDate={tx.date} setSelectedDate={onChangeDate} title={t.changeDate} />
       <ModalDelete
         modalVisible={confirmVisible}
         setModalVisible={setConfirmVisible}

@@ -180,6 +180,8 @@ export const es = {
         confirmTransfer: (amount, to, from) => `¿Transferir ${amount} a ${to} desde ${from}?`,
         confirmPayBody: "Baja la deuda de la tarjeta y el saldo de la cuenta de origen.",
         confirmTransferBody: "Sale de una cuenta y entra en la otra.",
+        // When it isn't today: "Ayer", "Domingo, 20 de diciembre" (formatDayHeader), lower-cased
+        confirmDate: (day) => `Con fecha de ${day.toLowerCase()}.`,
         pay: "Pagar",
         transfer: "Transferir",
         cancel: "Cancelar",
@@ -195,6 +197,7 @@ export const es = {
         transferLabel: "Transferencia",
         amount: "Monto",
         date: "Fecha",
+        changeDate: "Cambiar fecha",
         deletePay: "Eliminar pago",
         deleteTransfer: "Eliminar transferencia",
         deletePayTitle: "¿Eliminar este pago?",
@@ -879,6 +882,8 @@ export const en = {
         confirmTransfer: (amount, to, from) => `Transfer ${amount} to ${to} from ${from}?`,
         confirmPayBody: "Lowers the card's balance and the source account's balance.",
         confirmTransferBody: "It leaves one account and goes into the other.",
+        // When it isn't today: "Yesterday", "Sunday, December 20" (formatDayHeader)
+        confirmDate: (day) => (day === 'Yesterday' ? 'Dated yesterday.' : `Dated ${day}.`),
         pay: "Pay",
         transfer: "Transfer",
         cancel: "Cancel",
@@ -894,6 +899,7 @@ export const en = {
         transferLabel: "Transfer",
         amount: "Amount",
         date: "Date",
+        changeDate: "Change date",
         deletePay: "Delete payment",
         deleteTransfer: "Delete transfer",
         deletePayTitle: "Delete this payment?",

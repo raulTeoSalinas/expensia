@@ -4,14 +4,17 @@ import { router, Stack, useLocalSearchParams } from 'expo-router'
 import * as SecureStore from 'expo-secure-store'
 import Text from '@components/Text'
 import ModalSelect from '@components/ModalSelect'
+import ModalDate from '@components/ModalDate'
 import AccountTile from '@components/AccountTile'
 import { AmountInput, Button, Chip, HapticPressable, Icon, Money, Screen, formatAmountInput, formatMoney, parseAmountInput } from '@components/ui'
 import { ExpensiaContext } from '@context/expensiaContext'
 import { useColors } from '@context/themeContext'
 import { useAccounts } from '@hooks/queries'
-import { useTranslation } from '@hooks/useTranslation'
+import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import { accountColorMap, accountInk } from '@theme/colors'
 import { space } from '@theme/tokens'
+import { formatDayHeader } from '@utils/dates'
+import getCurrentDate from '@utils/getCurrentDay'
 import haptics from '@utils/haptics'
 import { showAlert } from '@utils/keyboard'
 
@@ -59,16 +62,37 @@ function AccountRow({ label, account, color, onPress }) {
   )
 }
 
+// The date row: same look as the account rows, the day as the transaction form writes it
+function DateRow({ label, value, onPress }) {
+  const colors = useColors()
+  return (
+    <HapticPressable
+      onPress={onPress}
+      pressScale={0.985}
+      accessibilityRole="button"
+      accessibilityLabel={`${label}: ${value}`}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, paddingVertical: space.l }}
+    >
+      <Text variant="caption2" color="secondaryLabel" style={{ width: 64, letterSpacing: 1.6, textTransform: 'uppercase' }}>
+        {label}
+      </Text>
+      <Text variant="body" weight="medium" numberOfLines={1} style={{ flex: 1 }}>{value}</Text>
+      <Icon name="chevron.right" md="chevron_right" size={13} color={colors.tertiaryLabel} weight="semibold" />
+    </HapticPressable>
+  )
+}
+
 /**
  * Pays a credit card from a liquid account, or moves money between two accounts. Opened from the
  * card's "Pagar" in Cartera (`toId`, `fixed`: the card is set), from the + chooser, from Cartera's
  * row, and from the card payment hint of the expense form (`amount`, `fromId`, `toId` if it named a
- * card). A destination card reads as a payment everywhere: title, button, confirmation and the two
+ * card). `date` (YYYY-MM-DD) sets the day, today by default. A destination card reads as a payment everywhere: title, button, confirmation and the two
  * rows' descriptions. Neither half counts as income or expense.
  */
 export default function PayScreen() {
   const colors = useColors()
   const strings = useTranslation()
+  const lang = useLanguage()
   const t = strings.payments
   const { addTransfer } = use(ExpensiaContext)
   const { data: accounts = [] } = useAccounts()
@@ -86,6 +110,8 @@ export default function PayScreen() {
   const [saving, setSaving] = useState(false)
   const [fromVisible, setFromVisible] = useState(false)
   const [toVisible, setToVisible] = useState(false)
+  const [date, setDate] = useState(params.date ?? getCurrentDate())
+  const [dateVisible, setDateVisible] = useState(false)
 
   useEffect(() => {
     SecureStore.getItemAsync(LAST_FROM_KEY).then((v) => setLastFromId(v || null)).catch(() => setLastFromId(null))
@@ -145,7 +171,9 @@ export default function PayScreen() {
     const money = formatMoney(value)
     showAlert(
       isPayment ? t.confirmPay(money, to.name, from.name) : t.confirmTransfer(money, to.name, from.name),
-      isPayment ? t.confirmPayBody : t.confirmTransferBody,
+      // A day other than today is said, so a wrong pick shows before saving
+      [date !== getCurrentDate() ? t.confirmDate(formatDayHeader(date, lang)) : null, isPayment ? t.confirmPayBody : t.confirmTransferBody]
+        .filter(Boolean).join(' '),
       [
         { text: t.cancel, style: 'cancel' },
         {
@@ -160,6 +188,7 @@ export default function PayScreen() {
                 amount: String(value),
                 outDescription: isPayment ? t.outPay(to.name) : t.outTransfer(to.name),
                 inDescription: isPayment ? t.inPay(from.name) : t.inTransfer(from.name),
+                date,
               })
               SecureStore.setItemAsync(LAST_FROM_KEY, String(from.id)).catch(() => {})
               haptics.success()
@@ -224,6 +253,8 @@ export default function PayScreen() {
         )}
         <AccountRow label={t.from} account={from} color={from ? colorOf.get(from.id) : undefined} onPress={() => setFromVisible(true)} />
         {rule}
+        <DateRow label={t.date} value={formatDayHeader(date, lang)} onPress={() => setDateVisible(true)} />
+        {rule}
       </View>
 
       <View style={{ gap: space.m }}>
@@ -257,6 +288,7 @@ export default function PayScreen() {
         }}
         title={t.to}
       />
+      <ModalDate modalVisible={dateVisible} setModalVisible={setDateVisible} selectedDate={date} setSelectedDate={setDate} title={t.date} />
     </Screen>
   )
 }

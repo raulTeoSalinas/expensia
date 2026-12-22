@@ -214,20 +214,6 @@ const WalletScreen = () => {
         </View>
       ) : null}
 
-      {/* Both sections always show, each ending in its own add row, so a card can be the first account */}
-      <AccountGroup title={t.liquidSection} accounts={liquid} colorOf={colorOf} onEdit={openEdit} onAdd={() => openAdd(false)} addLabel={t.addAccountBtn} />
-      <AccountGroup
-        title={t.ccSection}
-        accounts={cards}
-        colorOf={colorOf}
-        onEdit={openEdit}
-        onAdd={() => openAdd(true)}
-        addLabel={t.addCardBtn}
-        onPay={(card) => router.push({ pathname: '/pay', params: { toId: String(card.id), fixed: '1' } })}
-        payLabel={strings.payments.walletPay}
-        payA11y={strings.payments.walletPayA11y}
-      />
-
       {/* Paying a card and moving money share one sheet (screens/PayScreen), also on the + button */}
       {accounts.length > 1 ? (
         <Panel padding={0} style={{ paddingHorizontal: space.xl }}>
@@ -246,6 +232,20 @@ const WalletScreen = () => {
           </HapticPressable>
         </Panel>
       ) : null}
+
+      {/* Both sections always show, each ending in its own add row, so a card can be the first account */}
+      <AccountGroup title={t.liquidSection} accounts={liquid} colorOf={colorOf} onEdit={openEdit} onAdd={() => openAdd(false)} addLabel={t.addAccountBtn} />
+      <AccountGroup
+        title={t.ccSection}
+        accounts={cards}
+        colorOf={colorOf}
+        onEdit={openEdit}
+        onAdd={() => openAdd(true)}
+        addLabel={t.addCardBtn}
+        onPay={(card) => router.push({ pathname: '/pay', params: { toId: String(card.id), fixed: '1' } })}
+        payLabel={strings.payments.walletPay}
+        payA11y={strings.payments.walletPayA11y}
+      />
 
       <Sheet
         visible={sheetVisible}

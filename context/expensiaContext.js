@@ -351,6 +351,37 @@ const ExpensiaContextProvider = ({ children }) => {
     }
   }
 
+  // Moves a transfer or card payment to another day: both halves (the row with the same transferId)
+  // in one SQLite transaction, each staged as an UPDATE like any edit (its PATCH sends the date;
+  // the API ignores transferId there). A row without a pair moves alone. Balances don't change.
+  async function updateTransferDate(id, date) {
+    try {
+      const moved = await withBalance(async (tx) => {
+        const row = await tx.queryOne('SELECT * FROM transactions WHERE id = ?', [id])
+        if (!row) return []
+        const partner = await findTransferPartner(tx.query, row)
+        const rows = (partner ? [row, partner] : [row]).filter((r) => r.date !== date)
+        for (const r of rows) {
+          await tx.run('UPDATE transactions SET date = ? WHERE id = ?', [date, r.id])
+          if (isLoggedIn) await stageChange(tx, 'transaction', 'UPDATE', r.id)
+        }
+        return rows.map((r) => r.id)
+      })
+      if (!moved.length) return
+
+      invalidateTransactionQueries()
+      invalidateAccountQueries()
+      if (isLoggedIn) {
+        sendChange('transaction', moved, invalidateTransactionQueries)
+      } else {
+        showToast(null, false, logout, toastT())
+      }
+    } catch {
+      showToast('LOCAL_ERROR', isLoggedIn, logout, toastT())
+      throw new Error('Failed to change the transfer date')
+    }
+  }
+
   // Deletes a transfer or card payment: both halves and what each did to its balance, with a
   // DELETE for each one for the server (it doesn't cascade), in one SQLite transaction. The pair
   // is the row with the same transferId, found again inside it; a row without one goes alone.
@@ -601,6 +632,7 @@ const ExpensiaContextProvider = ({ children }) => {
     addOrRestAmount,
     addTransfer,
     removeTransfer,
+    updateTransferDate,
     // Transactions
     addTransaction,
     addTransactionsBulk,
