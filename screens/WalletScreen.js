@@ -31,7 +31,7 @@ import { useAccounts } from '@hooks/queries'
 import { ACCOUNT_ICON_OPTIONS } from '@constants/accountIcons'
 import { sortAccountsByName } from '@utils/sortAccountsByName'
 import haptics from '@utils/haptics'
-import { accountColorMap, accountInk, pickedColor } from '@theme/colors'
+import { accountColorMap, accountInk, accountPalette, colorInPalette, pickedColor } from '@theme/colors'
 import ColorSwatches from '@components/ColorSwatches'
 import { useColors } from '@context/themeContext'
 import { radius, space } from '@theme/tokens'
@@ -201,13 +201,15 @@ const WalletScreen = () => {
     setEditing(account)
     setName(account.name)
     setIcon(account.icon)
-    setColor(account.color ?? null)
+    setColor(colorInPalette(account.color, accountPalette(account)))
     setNameError(false)
     setSheetVisible(true)
   }
 
   // The color the open account gets on its own ("Automatic"): its place on its ramp, or the next
   // place for a new one
+  // The open sheet's palette: a card's or a liquid account's (an account keeps its kind when edited)
+  const kind = accountPalette({ isCC: editing ? editing.isCC : isCC })
   const autoColor = useMemo(() => {
     const NEW = '__new'
     const auto = accounts.map((a) => ({ ...a, color: null }))
@@ -307,7 +309,7 @@ const WalletScreen = () => {
           error={nameError}
           maxLength={50}
           returnKeyType="done"
-          leading={<ColorTile color={pickedColor(color) ?? autoColor} size={28} icon={icon} iconSize={16} ink={accountInk({ color })} />}
+          leading={<ColorTile color={pickedColor(color, kind) ?? autoColor} size={28} icon={icon} iconSize={16} ink={accountInk({ color, isCC: kind === 'credit' })} />}
         />
 
         {!editing ? (
@@ -356,7 +358,7 @@ const WalletScreen = () => {
           </View>
         </View>
 
-        <ColorSwatches value={color} onChange={setColor} autoColor={autoColor} />
+        <ColorSwatches value={color} onChange={setColor} autoColor={autoColor} palette={kind} />
 
         {/* Read from the live list so the status updates after a retry */}
         {editing ? (

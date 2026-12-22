@@ -2,7 +2,7 @@ import { View } from 'react-native'
 import { FieldLabel, HapticPressable } from '@components/ui'
 import { useColors } from '@context/themeContext'
 import { useTranslation } from '@hooks/useTranslation'
-import { itemColorNames, itemColors } from '@theme/colors'
+import { colorInPalette, colorPalettes, itemColors } from '@theme/colors'
 import { space } from '@theme/tokens'
 
 const SIZE = 34
@@ -10,14 +10,15 @@ const RING = 3 // gap between the swatch and its ring
 
 /**
  * The color row under an icon grid (accounts, custom categories): "Automatic" first, showing the
- * color the item gets on its own, then the fixed palette. `value` is a color name or null
- * (automatic); the selected one gets a ring like today's on the calendar.
+ * color the item gets on its own, then the palette of its kind (`palette`: 'liquid' | 'credit' |
+ * 'income' | 'expense'). `value` is a color name or null (automatic); a name from another palette
+ * shows as automatic. The selected one gets a ring like today's on the calendar.
  */
-export default function ColorSwatches({ value, onChange, autoColor }) {
+export default function ColorSwatches({ value, onChange, autoColor, palette }) {
   const colors = useColors()
   const t = useTranslation().colorPicker
-  const selected = value && itemColors[value] ? value : null
-  const options = [null, ...itemColorNames]
+  const selected = colorInPalette(value, palette)
+  const options = [null, ...(colorPalettes[palette] ?? [])]
 
   return (
     <View style={{ gap: space.m }}>

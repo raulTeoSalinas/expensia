@@ -214,7 +214,7 @@ const ExpensiaContextProvider = ({ children }) => {
     })()
   }
 
-  // `color` is a picked color's name (theme/colors itemColors), or null for the automatic one
+  // `color` is a picked color's name (theme/colors itemColors, from the palette of its kind), or null for the automatic one
   async function addAccount(name, icon, isCC, initialAmount = 0, color = null) {
     const id = generateId()
     try {

@@ -253,32 +253,67 @@ export const accountSpectrum = [incomeSpectrum[0], incomeSpectrum[4], incomeSpec
 export const creditSpectrum = [palette.lavender, palette.periwinkle, palette.lavenderSoft, palette.lavenderDeep, '#bfb3ff', '#b294f5']
 
 /**
- * The colors a user can pick for an account or a custom category. Rows store the name, never the
- * hex, so the palette can be retuned; a name the app doesn't know (a newer app's) falls back to
- * the automatic color. null or missing = automatic.
+ * The colors a user can pick, one palette per kind of item, in the hues the app already gives that
+ * kind: liquid accounts lime/green/teal, credit cards lavender/violet, income categories the income
+ * ramp, expense categories the expense ramp. Rows store the name, never the hex, so the hues can be
+ * retuned. A name means one hex everywhere; palettes may share names (liquid accounts and income
+ * categories are the same family). A name outside the item's palette (a newer app's, or one left
+ * from another type) is treated as automatic, like null.
  */
 export const itemColors = {
+  // lime / green / teal
   lime: '#c6f432',
+  limeBright: '#d4f75e',
   limeSoft: '#e2fa96',
   limeDeep: '#a8d61a',
+  olive: '#8a9f14',
+  green: '#34c77b',
   teal: '#2fa6a0',
   tealSoft: '#5cc4be',
   tealPale: '#9fdcd8',
+  tealDeep: '#1f8580',
+  // lavender / violet
   lavender: '#a99bff',
   lavenderSoft: '#d6ccff',
+  lavenderDeep: '#8a7cf5',
+  lilac: '#bfb3ff',
   periwinkle: '#7d8bff',
   violet: '#b294f5',
+  violetDeep: '#8e63e6',
+  // coral / red
   coral: '#ff6b57',
-  amber: '#f5b842',
+  coralSoft: '#ff8a7a',
+  coralDeep: '#e8503c',
+  coralLight: '#f0806f',
+  salmon: '#ffab9f',
+  blush: '#ffcdc6',
+  brick: '#c23d2c',
+  maroon: '#9a2e20',
 }
-export const itemColorNames = Object.keys(itemColors)
 
-/** The hex of a picked color name; null when it is automatic or unknown. */
-export const pickedColor = (name) => (typeof name === 'string' && Object.prototype.hasOwnProperty.call(itemColors, name) ? itemColors[name] : null)
+export const colorPalettes = {
+  liquid: ['lime', 'limeSoft', 'limeDeep', 'green', 'teal', 'tealSoft', 'tealPale', 'tealDeep'],
+  credit: ['lavender', 'lavenderSoft', 'lavenderDeep', 'lilac', 'periwinkle', 'violet', 'violetDeep'],
+  income: ['lime', 'limeBright', 'limeSoft', 'limeDeep', 'olive', 'teal', 'tealSoft', 'tealPale'],
+  expense: ['coral', 'coralSoft', 'coralLight', 'salmon', 'blush', 'coralDeep', 'brick', 'maroon'],
+}
+
+/** Which palette an item picks from: 'liquid' | 'credit' for accounts, 'income' | 'expense' for categories. */
+export const accountPalette = (account) => (account?.isCC ? 'credit' : 'liquid')
+export const categoryPalette = (category) => (category?.type === 'i' ? 'income' : 'expense')
+
+/** The color name if it belongs to that palette, else null (automatic). */
+export const colorInPalette = (name, kind) => (typeof name === 'string' && colorPalettes[kind]?.includes(name) ? name : null)
+
+/** The hex of a picked color name in the given palette; null when it is automatic, unknown or another palette's. */
+export const pickedColor = (name, kind) => {
+  const n = colorInPalette(name, kind)
+  return n ? itemColors[n] : null
+}
 
 /** Each account keeps one color everywhere: its icon tile, its slice of split bars. */
 export const accountColor = (account) => {
-  const picked = pickedColor(account?.color)
+  const picked = pickedColor(account?.color, accountPalette(account))
   if (picked) return picked
   const ramp = account.isCC ? creditSpectrum : accountSpectrum
   return ramp[(Math.max(Number(account.id) || 1, 1) - 1) % ramp.length]
@@ -296,7 +331,7 @@ export const accountColorMap = (accounts) => {
   let cards = 0
   for (const a of accounts) {
     const auto = a.isCC ? creditSpectrum[cards++ % creditSpectrum.length] : accountSpectrum[liquid++ % accountSpectrum.length]
-    map.set(a.id, pickedColor(a.color) ?? auto)
+    map.set(a.id, pickedColor(a.color, accountPalette(a)) ?? auto)
   }
   return map
 }
@@ -324,7 +359,7 @@ export function inkOn(hex) {
  * list order (so neighbours differ); custom ones are hashed from their id.
  */
 export const categoryColor = (category) => {
-  const picked = category?.isCustom ? pickedColor(category.color) : null
+  const picked = category?.isCustom ? pickedColor(category.color, categoryPalette(category)) : null
   if (picked) return picked
   const ramp = category?.type === 'i' ? incomeSpectrum : expenseSpectrum
   const id = category?.id
@@ -344,14 +379,14 @@ export const categoryColor = (category) => {
  * category with a picked color gets the ink that reads on that color.
  */
 export const categoryInk = (category) => {
-  const picked = category?.isCustom ? pickedColor(category.color) : null
+  const picked = category?.isCustom ? pickedColor(category.color, categoryPalette(category)) : null
   if (picked) return inkOn(picked)
   return category?.type === 'i' ? colors.onTint : palette.white
 }
 
 /** Account glyphs: the dark ink, for liquid accounts and credit cards alike; on a picked color, the ink that reads on it. */
 export const accountInk = (account) => {
-  const picked = pickedColor(account?.color)
+  const picked = pickedColor(account?.color, accountPalette(account))
   return picked ? inkOn(picked) : colors.onTint
 }
 

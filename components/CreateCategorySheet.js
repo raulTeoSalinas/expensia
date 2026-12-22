@@ -8,7 +8,7 @@ import { useColors } from '@context/themeContext'
 import { useTranslation } from '@hooks/useTranslation'
 import { CATEGORY_ICON_OPTIONS } from '@constants/categoryIcons'
 import haptics from '@utils/haptics'
-import { categoryColor, categoryInk } from '@theme/colors'
+import { categoryColor, categoryInk, categoryPalette, colorInPalette } from '@theme/colors'
 import { radius, space } from '@theme/tokens'
 
 export default function CreateCategorySheet({
@@ -35,7 +35,7 @@ export default function CreateCategorySheet({
       setName(editingCategory?.name ?? '')
       setType(editingCategory?.type ?? initialType ?? 'e')
       setIcon(editingCategory?.icon ?? null)
-      setColor(editingCategory?.color ?? null)
+      setColor(colorInPalette(editingCategory?.color, categoryPalette(editingCategory ?? { type: initialType ?? 'e' })))
       if (!editingCategory) setDraftId(generateId())
       setSaving(false)
     }
@@ -96,7 +96,10 @@ export default function CreateCategorySheet({
             selectedIndex={type === 'e' ? 0 : 1}
             onChange={(e) => {
               haptics.selection()
-              setType(e.nativeEvent.selectedSegmentIndex === 0 ? 'e' : 'i')
+              const next = e.nativeEvent.selectedSegmentIndex === 0 ? 'e' : 'i'
+              setType(next)
+              // Each type has its own palette: a color from the other one goes back to automatic
+              setColor((c) => colorInPalette(c, categoryPalette({ type: next })))
             }}
             style={{ height: 34 }}
           />
@@ -133,7 +136,7 @@ export default function CreateCategorySheet({
         </View>
       </View>
 
-      <ColorSwatches value={color} onChange={setColor} autoColor={autoColor} />
+      <ColorSwatches value={color} onChange={setColor} autoColor={autoColor} palette={categoryPalette({ type })} />
     </Sheet>
   )
 }

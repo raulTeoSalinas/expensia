@@ -80,7 +80,7 @@ export async function initDB() {
   // Columns added after the tables were first created (CREATE TABLE IF NOT EXISTS leaves an
   // existing table as it is). localVersion goes up with each change staged for the server;
   // createSent is set once the row's create has gone out.
-  // color is the name of a picked color (theme/colors itemColors), null for the automatic one.
+  // color is the name of a picked color (theme/colors itemColors, from the palette of its kind), null for the automatic one.
   for (const table of ['accounts', 'transactions', 'custom_categories']) {
     const columns = (await db.getAllAsync(`PRAGMA table_info(${table})`)).map(c => c.name)
     for (const column of ['localVersion', 'createSent']) {

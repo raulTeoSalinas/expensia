@@ -70,7 +70,7 @@ const TransactionCard = ({
       style={[{ backgroundColor: colors.surface, borderCurve: 'continuous' }, CORNERS[position]]}
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, paddingHorizontal: space.l, paddingVertical: space.m }}>
-        <ColorTile color={categoryFill} size={40} icon={categoryIcon} iconSize={19} ink={pickedColor(customCategoryId ? customCategoryColor : null) ? undefined : isIncome ? colors.onTint : palette.white} />
+        <ColorTile color={categoryFill} size={40} icon={categoryIcon} iconSize={19} ink={pickedColor(customCategoryId ? customCategoryColor : null, isIncome ? 'income' : 'expense') ? undefined : isIncome ? colors.onTint : palette.white} />
         <View style={{ flex: 1, gap: 2 }}>
           <Text variant="body" weight="medium" numberOfLines={1}>{title}</Text>
           {subtitle ? <Text variant="footnote" color="secondaryLabel" numberOfLines={1}>{subtitle}</Text> : null}

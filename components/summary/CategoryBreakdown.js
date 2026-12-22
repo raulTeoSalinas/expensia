@@ -66,7 +66,7 @@ export default function CategoryBreakdown({ breakdown, month }) {
   // The type's ramp by position, except custom categories with a picked color, which keep it
   const segmentColors = useMemo(() => {
     const ramp = spectrum(type, keys.length)
-    return keys.map((key, i) => pickedColor(customCats.find((c) => c.id === key)?.color) ?? ramp[i])
+    return keys.map((key, i) => pickedColor(customCats.find((c) => c.id === key)?.color, type === 'i' ? 'income' : 'expense') ?? ramp[i])
   }, [type, keys.join('|'), customCats])
 
   const categoryIsCustom = selected ? !Category.some((c) => c.id === selected.key) : false

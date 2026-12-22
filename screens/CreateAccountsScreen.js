@@ -11,7 +11,7 @@ import { stash } from '@utils/routeHandoff'
 import { useColors } from '@context/themeContext'
 import { es, en } from '@utils/languages'
 import haptics from '@utils/haptics'
-import { accountColor, accountInk, palette } from '@theme/colors'
+import { accountColor, accountInk, colorInPalette, palette } from '@theme/colors'
 import ColorSwatches from '@components/ColorSwatches'
 import { font, radius, space } from '@theme/tokens'
 
@@ -300,6 +300,7 @@ export function AccountSheet({ visible, onClose, onSave, onDelete, account, prev
   const [name, setName] = useState('')
   const [icon, setIcon] = useState(fallbackIcon)
   const [color, setColor] = useState(null) // a picked color's name, null = automatic
+  const kind = isCC ? 'credit' : 'liquid'
   const [nameError, setNameError] = useState(false)
 
   // Start from the tapped account each time the sheet opens.
@@ -307,13 +308,13 @@ export function AccountSheet({ visible, onClose, onSave, onDelete, account, prev
     if (!visible) return
     setName(account?.name ?? '')
     setIcon(account?.icon ?? fallbackIcon)
-    setColor(account?.color ?? null)
+    setColor(colorInPalette(account?.color, kind))
     setNameError(false)
-  }, [visible, account, fallbackIcon])
+  }, [visible, account, fallbackIcon, kind])
 
   const autoTone = accountColor({ id: account?.id ?? previewId ?? 1, isCC })
   const tone = accountColor({ id: account?.id ?? previewId ?? 1, isCC, color })
-  const ink = accountInk({ color })
+  const ink = accountInk({ color, isCC })
   const title = editing ? (isCC ? t.editCardTitle : t.editAccountTitle) : isCC ? t.newCardTitle : t.modalAddAccountTitle
 
   const submit = () => {
@@ -405,7 +406,7 @@ export function AccountSheet({ visible, onClose, onSave, onDelete, account, prev
         </View>
       </View>
 
-      <ColorSwatches value={color} onChange={setColor} autoColor={autoTone} />
+      <ColorSwatches value={color} onChange={setColor} autoColor={autoTone} palette={kind} />
 
       {editing ? (
         <HapticPressable

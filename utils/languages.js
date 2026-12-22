@@ -517,9 +517,13 @@ export const es = {
         label: "Color",
         auto: "Automático",
         names: {
-            lime: "Lima", limeSoft: "Lima claro", limeDeep: "Lima intenso", teal: "Verde azulado",
-            tealSoft: "Verde azulado claro", tealPale: "Verde agua", lavender: "Lavanda", lavenderSoft: "Lavanda claro",
-            periwinkle: "Pervinca", violet: "Violeta", coral: "Coral", amber: "Ámbar",
+            lime: "Lima", limeBright: "Lima brillante", limeSoft: "Lima claro", limeDeep: "Lima intenso",
+            olive: "Oliva", green: "Verde", teal: "Verde azulado", tealSoft: "Verde azulado claro",
+            tealPale: "Verde agua", tealDeep: "Verde azulado oscuro",
+            lavender: "Lavanda", lavenderSoft: "Lavanda claro", lavenderDeep: "Lavanda intenso", lilac: "Lila",
+            periwinkle: "Pervinca", violet: "Violeta", violetDeep: "Violeta intenso",
+            coral: "Coral", coralSoft: "Coral claro", coralDeep: "Coral intenso", coralLight: "Coral suave",
+            salmon: "Salmón", blush: "Rosa pálido", brick: "Ladrillo", maroon: "Granate",
         },
     },
     createCategorySheet: {
@@ -1142,9 +1146,13 @@ export const en = {
         label: "Color",
         auto: "Automatic",
         names: {
-            lime: "Lime", limeSoft: "Light lime", limeDeep: "Deep lime", teal: "Teal",
-            tealSoft: "Light teal", tealPale: "Aqua", lavender: "Lavender", lavenderSoft: "Light lavender",
-            periwinkle: "Periwinkle", violet: "Violet", coral: "Coral", amber: "Amber",
+            lime: "Lime", limeBright: "Bright lime", limeSoft: "Light lime", limeDeep: "Deep lime",
+            olive: "Olive", green: "Green", teal: "Teal", tealSoft: "Light teal",
+            tealPale: "Aqua", tealDeep: "Deep teal",
+            lavender: "Lavender", lavenderSoft: "Light lavender", lavenderDeep: "Deep lavender", lilac: "Lilac",
+            periwinkle: "Periwinkle", violet: "Violet", violetDeep: "Deep violet",
+            coral: "Coral", coralSoft: "Light coral", coralDeep: "Deep coral", coralLight: "Soft coral",
+            salmon: "Salmon", blush: "Blush", brick: "Brick", maroon: "Maroon",
         },
     },
     createCategorySheet: {
