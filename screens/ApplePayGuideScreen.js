@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { Image } from 'expo-image'
 import { Stack } from 'expo-router'
@@ -21,18 +21,25 @@ const SAMPLES = [
 let nextSample = 0
 
 // Crops of Shortcuts (iOS 27) for each step, in the app's language and theme. Each one is a few
-// KB of WebP; the width/height ratio keeps the space reserved before it loads.
+// KB of WebP; the width/height ratio keeps the space reserved before it loads. A step with a list
+// shows its crops in a row with an arrow between them (the app's icon, then the + button).
 const shot = (light, dark, ratio, width) => ({ light, dark, ratio, width })
 const SHOTS = {
   es: [
-    shot(require('../assets/images/apple-pay-guide/es-1-plus.webp'), require('../assets/images/apple-pay-guide/es-1-plus-dark.webp'), 220 / 156, 96),
+    [
+      shot(require('../assets/images/apple-pay-guide/es-0-app.webp'), require('../assets/images/apple-pay-guide/es-0-app-dark.webp'), 160 / 172, 78 * 160 / 172),
+      shot(require('../assets/images/apple-pay-guide/es-1-plus.webp'), require('../assets/images/apple-pay-guide/es-1-plus-dark.webp'), 220 / 156, 78 * 220 / 156),
+    ],
     shot(require('../assets/images/apple-pay-guide/es-2-wallet.webp'), require('../assets/images/apple-pay-guide/es-2-wallet-dark.webp'), 677 / 128),
     shot(require('../assets/images/apple-pay-guide/es-3-search.webp'), require('../assets/images/apple-pay-guide/es-3-search-dark.webp'), 677 / 462),
     shot(require('../assets/images/apple-pay-guide/es-4-action.webp'), require('../assets/images/apple-pay-guide/es-4-action-dark.webp'), 677 / 166),
     shot(require('../assets/images/apple-pay-guide/es-5-options.webp'), require('../assets/images/apple-pay-guide/es-5-options-dark.webp'), 677 / 166),
   ],
   en: [
-    shot(require('../assets/images/apple-pay-guide/en-1-plus.webp'), require('../assets/images/apple-pay-guide/en-1-plus-dark.webp'), 220 / 156, 96),
+    [
+      shot(require('../assets/images/apple-pay-guide/en-0-app.webp'), require('../assets/images/apple-pay-guide/en-0-app-dark.webp'), 160 / 172, 78 * 160 / 172),
+      shot(require('../assets/images/apple-pay-guide/en-1-plus.webp'), require('../assets/images/apple-pay-guide/en-1-plus-dark.webp'), 220 / 156, 78 * 220 / 156),
+    ],
     shot(require('../assets/images/apple-pay-guide/en-2-wallet.webp'), require('../assets/images/apple-pay-guide/en-2-wallet-dark.webp'), 677 / 128),
     shot(require('../assets/images/apple-pay-guide/en-3-search.webp'), require('../assets/images/apple-pay-guide/en-3-search-dark.webp'), 677 / 462),
     shot(require('../assets/images/apple-pay-guide/en-4-action.webp'), require('../assets/images/apple-pay-guide/en-4-action-dark.webp'), 677 / 166),
@@ -41,6 +48,31 @@ const SHOTS = {
 }
 
 const TILE = 26
+
+/** A screen crop, rounded with a hairline border. With a width it keeps it; otherwise it fills. */
+function Crop({ image, style }) {
+  const colors = useColors()
+  return (
+    <Image
+      source={colors.scheme === 'dark' ? image.dark : image.light}
+      contentFit="cover"
+      accessibilityIgnoresInvertColors
+      accessible={false}
+      style={[
+        {
+          width: image.width ?? undefined,
+          alignSelf: image.width ? 'flex-start' : 'stretch',
+          aspectRatio: image.ratio,
+          borderRadius: radius.m,
+          borderCurve: 'continuous',
+          borderWidth: StyleSheet.hairlineWidth,
+          borderColor: colors.separator,
+        },
+        style,
+      ]}
+    />
+  )
+}
 
 /** One numbered step: a short line and, below it, the crop of what to tap. */
 function Step({ index, text, image }) {
@@ -57,23 +89,17 @@ function Step({ index, text, image }) {
           {text}
         </Text>
       </View>
-      {image ? (
-        <Image
-          source={colors.scheme === 'dark' ? image.dark : image.light}
-          contentFit="cover"
-          accessibilityIgnoresInvertColors
-          accessible={false}
-          style={{
-            marginLeft: TILE + space.m,
-            width: image.width ?? undefined,
-            alignSelf: image.width ? 'flex-start' : 'stretch',
-            aspectRatio: image.ratio,
-            borderRadius: radius.m,
-            borderCurve: 'continuous',
-            borderWidth: StyleSheet.hairlineWidth,
-            borderColor: colors.separator,
-          }}
-        />
+      {Array.isArray(image) ? (
+        <View style={{ marginLeft: TILE + space.m, flexDirection: 'row', alignItems: 'center', gap: space.s }}>
+          {image.map((img, i) => (
+            <Fragment key={i}>
+              {i > 0 ? <Icon name="arrow.right" md="arrow_forward" size={16} color={colors.tertiaryLabel} /> : null}
+              <Crop image={img} />
+            </Fragment>
+          ))}
+        </View>
+      ) : image ? (
+        <Crop image={image} style={{ marginLeft: TILE + space.m }} />
       ) : null}
     </View>
   )

@@ -695,9 +695,9 @@ export const es = {
         settingsRow: "Pagos con Apple Pay",
         settingsRowSub: "Regístralos al pagar, desde Atajos",
         guideTitle: "Pagos con Apple Pay",
-        guideIntro: "Con una automatización de Atajos, cada pago con Apple Pay llega a Expensia sin abrir la app. Aparece en tu pantalla bloqueada para que elijas la categoría.",
+        guideIntro: "Con una automatización de Atajos, cada pago con Apple Pay llega a Expensia sin abrir la app.",
         guideSteps: [
-            "Abre Atajos, toca + y luego Editar.",
+            "Abre la app Atajos, toca + y luego Editar.",
             "Toca Automatización y elige Wallet.",
             "Busca Expensia y toca Registrar pago con Apple Pay.",
             "En cada campo elige Transacción: Cantidad, Comercio y Tarjeta o pase.",
@@ -1439,9 +1439,9 @@ export const en = {
         settingsRow: "Apple Pay payments",
         settingsRowSub: "Log them as you pay, with Shortcuts",
         guideTitle: "Apple Pay payments",
-        guideIntro: "With a Shortcuts automation, every Apple Pay payment reaches Expensia without opening the app. It shows on your Lock Screen so you can choose the category.",
+        guideIntro: "With a Shortcuts automation, every Apple Pay payment reaches Expensia without opening the app.",
         guideSteps: [
-            "Open Shortcuts, tap + and then Edit.",
+            "Open the Shortcuts app, tap + and then Edit.",
             "Tap Automation and choose Wallet.",
             "Search for Expensia and tap Log Apple Pay payment.",
             "In each field pick Transaction: Amount, Merchant and Card or Pass.",
