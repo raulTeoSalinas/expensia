@@ -2,8 +2,9 @@ import { bankOf } from './banks'
 import { normalizeText } from './normalizeText'
 
 // Wallet card names ("BBVA Azul", "Nu", "Tarjeta Banorte") against Expensia accounts. The same
-// rules as PaymentCapture.matchAccount in native/ios-app (the Shortcuts action uses them to show
-// the account on the Live Activity); the app's import is the one that counts.
+// rules as PaymentStore.matchAccount in targets/payment-activity/_shared (the Shortcuts action uses
+// them to show the account on the Live Activity); the app's import is the one that counts. Both
+// must pass scripts/apple-pay/card-match-cases.json: npm run check:apple-pay.
 
 /** Lower case, no accents, words separated by single spaces. */
 export const cardWords = (text) => normalizeText(text).replace(/[^a-z0-9]+/g, ' ').trim()

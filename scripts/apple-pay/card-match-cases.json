@@ -1,0 +1,52 @@
+{
+  "about": "Wallet card name -> Expensia account. utils/cardMatch.js matchAccount (the app's import) and PaymentStore.matchAccount in targets/payment-activity/_shared/PaymentShared.swift (the Shortcuts action, for the activity) must both give `expect` (an account id, or null when none or more than one fits). Run: npm run check:apple-pay",
+  "accounts": {
+    "mx": [
+      { "id": "bbva-azul", "name": "BBVA Azul", "icon": "bank:bbva-mx" },
+      { "id": "nu", "name": "Nu", "icon": "bank:nu-mx" },
+      { "id": "efectivo", "name": "Efectivo", "icon": "cash" },
+      { "id": "oro", "name": "Oro", "icon": "bank:banorte-mx" },
+      { "id": "platino", "name": "Platino", "icon": "bank:banorte-mx" }
+    ],
+    "twoBbva": [
+      { "id": "bbva", "name": "BBVA", "icon": "bank:bbva-mx" },
+      { "id": "bbva-azul", "name": "BBVA Azul", "icon": "bank:bbva-mx" }
+    ],
+    "twoNu": [
+      { "id": "nu", "name": "Nu", "icon": "bank:nu-mx" },
+      { "id": "nu-ahorro", "name": "Nu Ahorro", "icon": "bank:nu-mx" }
+    ],
+    "plain": [
+      { "id": "nomina", "name": "Crédito Nómina", "icon": "credit-card-outline" },
+      { "id": "a", "name": "A", "icon": "bank" }
+    ]
+  },
+  "cases": [
+    { "accounts": "mx", "card": "BBVA Azul", "expect": "bbva-azul", "why": "exact name" },
+    { "accounts": "mx", "card": "bbva azul", "expect": "bbva-azul", "why": "case doesn't count" },
+    { "accounts": "mx", "card": "Tarjeta BBVA Azul", "expect": "bbva-azul", "why": "the account's name inside the card's" },
+    { "accounts": "mx", "card": "BBVA", "expect": "bbva-azul", "why": "the card's name inside the account's" },
+    { "accounts": "mx", "card": "Bancomer", "expect": "bbva-azul", "why": "a bank alias" },
+    { "accounts": "mx", "card": "Nu", "expect": "nu", "why": "exact name" },
+    { "accounts": "mx", "card": "Nubank", "expect": "nu", "why": "a bank alias" },
+    { "accounts": "mx", "card": "Tarjeta Nu", "expect": "nu", "why": "whole word" },
+    { "accounts": "mx", "card": "Número", "expect": null, "why": "\"nu\" is not a word of it" },
+    { "accounts": "mx", "card": "Banorte", "expect": null, "why": "tie: two Banorte accounts" },
+    { "accounts": "mx", "card": "Banorte Oro", "expect": "oro", "why": "the name breaks the bank tie" },
+    { "accounts": "mx", "card": "Santander", "expect": null, "why": "no such account" },
+    { "accounts": "mx", "card": "Efectivo", "expect": "efectivo", "why": "exact name, no bank" },
+    { "accounts": "mx", "card": "", "expect": null, "why": "no card" },
+    { "accounts": "mx", "card": null, "expect": null, "why": "no card" },
+    { "accounts": "twoBbva", "card": "BBVA", "expect": "bbva", "why": "exact name wins over the longer one" },
+    { "accounts": "twoBbva", "card": "BBVA Azul", "expect": "bbva-azul", "why": "exact name" },
+    { "accounts": "twoBbva", "card": "BBVA Oro", "expect": "bbva", "why": "only \"BBVA\" is inside \"BBVA Oro\"" },
+    { "accounts": "twoBbva", "card": "Tarjeta BBVA Azul", "expect": null, "why": "tie: both names are inside the card's" },
+    { "accounts": "twoBbva", "card": "Bancomer", "expect": null, "why": "tie: both are BBVA" },
+    { "accounts": "twoNu", "card": "Nu", "expect": "nu", "why": "exact name" },
+    { "accounts": "twoNu", "card": "Nubank", "expect": null, "why": "tie: both are Nu" },
+    { "accounts": "twoNu", "card": "Nu Ahorro Débito", "expect": null, "why": "tie: \"Nu\" and \"Nu Ahorro\" are both inside it" },
+    { "accounts": "twoNu", "card": "Nu Ahorro", "expect": "nu-ahorro", "why": "exact name breaks that tie" },
+    { "accounts": "plain", "card": "credito nomina", "expect": "nomina", "why": "accents don't count" },
+    { "accounts": "plain", "card": "A", "expect": null, "why": "one letter is too short to match" }
+  ]
+}
