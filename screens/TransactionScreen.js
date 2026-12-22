@@ -2,6 +2,7 @@ import { use, useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, TextInput, View } from 'react-native'
 import { router, Stack, useLocalSearchParams } from 'expo-router'
 import * as SecureStore from 'expo-secure-store'
+import { useQueryClient } from '@tanstack/react-query'
 import Text from '@components/Text'
 import { LogoMark } from '@components/Wordmark'
 import ModalSelect from '@components/ModalSelect'
@@ -22,8 +23,10 @@ import getCurrentDate from '@utils/getCurrentDay'
 import { es, en } from '@utils/languages'
 import { formatDayHeader } from '@utils/dates'
 import haptics from '@utils/haptics'
-import { ExpensiaContext } from '@context/expensiaContext'
-import { useAccounts, useTransaction, useCustomCategories } from '@hooks/queries'
+import { ExpensiaContext, PENDING_ALREADY_SAVED } from '@context/expensiaContext'
+import { QK, useAccounts, useTransaction, useCustomCategories } from '@hooks/queries'
+import { pendingFormOpened } from '../services/applePayCapture'
+import { endActivities } from '../modules/expensia-capture'
 import Category, { PICKABLE_CATEGORIES } from '@utils/category'
 import { sortAccountsByName } from '@utils/sortAccountsByName'
 import { sortCategoriesByDisplayName } from '@utils/sortCategoriesByDisplayName'
@@ -95,6 +98,7 @@ const TransactionScreen = () => {
     const { addTransaction, editTransaction, removeTransaction, user } = use(ExpensiaContext)
     const { data: accounts = [] } = useAccounts()
     const { data: customCats = [], isSuccess: customCatsReady } = useCustomCategories()
+    const qc = useQueryClient()
 
     // Guard to apply AI prefill exactly once (prevents re-applying when queries refresh)
     const prefillAppliedRef = useRef(false)
@@ -113,9 +117,18 @@ const TransactionScreen = () => {
     const prefillDescription     = route.params?.prefillDescription     ?? null
     const prefillDate            = route.params?.prefillDate            ?? null
     const prefillTranscript      = route.params?.prefillTranscript      ?? null
+    // An Apple Pay payment from the "por completar" inbox: it carries local ids, not backend ones,
+    // and saving it takes it out of the inbox
+    const pendingId              = route.params?.pendingId              ?? null
+    const prefillLocalAccountId  = route.params?.prefillLocalAccountId  ?? null
+    const prefillLocalCustomCategoryId = route.params?.prefillLocalCustomCategoryId ?? null
+    // Its currency when Wallet showed another one than pesos ("USD"): the amount came as it was
+    const pendingCurrency        = route.params?.pendingCurrency        ?? null
     const isFromIA               = prefillTranscript != null
     // True for both voice (has transcript) and image/PDF (no transcript but has other prefill data)
-    const hasAIPrefill           = isFromIA || prefillAmount != null || prefillGlobalCategoryId != null || prefillCustomCategoryId != null
+    const hasAIPrefill           = isFromIA || pendingId != null || prefillAmount != null || prefillGlobalCategoryId != null || prefillCustomCategoryId != null
+    // While this form shows an inbox payment, a second link to it comes back here (applePayCapture)
+    useEffect(() => (pendingId ? pendingFormOpened(pendingId) : undefined), [pendingId])
 
     // Load last-used account IDs from SecureStore once on mount
     useEffect(() => {
@@ -166,7 +179,7 @@ const TransactionScreen = () => {
         if (prefillAppliedRef.current) return
         if (!accounts.length) return  // wait for accounts
         // If the AI suggested a custom category, wait until customCats has finished loading
-        if (prefillCustomCategoryId && !customCatsReady) return
+        if ((prefillCustomCategoryId || prefillLocalCustomCategoryId) && !customCatsReady) return
 
         prefillAppliedRef.current = true
 
@@ -180,17 +193,18 @@ const TransactionScreen = () => {
             // card payment hint (below) offers the payment instead
             const cat = PICKABLE_CATEGORIES.find((c) => c.id === prefillGlobalCategoryId)
             if (cat) setSelectedCategory(cat)
-        } else if (prefillCustomCategoryId) {
-            const cat = customCats.find((c) => c.backendId === prefillCustomCategoryId)
+        } else if (prefillCustomCategoryId || prefillLocalCustomCategoryId) {
+            const cat = customCats.find((c) => (prefillLocalCustomCategoryId ? c.id === prefillLocalCustomCategoryId : c.backendId === prefillCustomCategoryId))
             if (cat) setSelectedCategory({ id: cat.id, nameEN: cat.name, nameES: cat.name, type: cat.type, icon: cat.icon, color: cat.color ?? null, isCustom: true })
         }
 
-        if (prefillAccountId) {
-            const acc = accounts.find((a) => a.backendId === prefillAccountId)
+        if (prefillAccountId || prefillLocalAccountId) {
+            const acc = accounts.find((a) => (prefillLocalAccountId ? a.id === prefillLocalAccountId : a.backendId === prefillAccountId))
             if (acc) setSelectedValue(acc)
         }
     }, [accounts, customCats, customCatsReady, hasAIPrefill, idTransactionClicked,
-        prefillAmount, prefillGlobalCategoryId, prefillCustomCategoryId, prefillAccountId])
+        prefillAmount, prefillGlobalCategoryId, prefillCustomCategoryId, prefillAccountId,
+        prefillLocalAccountId, prefillLocalCustomCategoryId])
 
     // Default category for new non-AI transactions (first global alphabetically).
     useEffect(() => {
@@ -260,7 +274,9 @@ const TransactionScreen = () => {
     // AI prefill account is set in the unified AI prefill effect above and always wins.
     useEffect(() => {
         if (!accounts.length || idTransactionClicked) return
-        if (hasAIPrefill && prefillAccountId) return  // AI prefill effect handles this
+        if (hasAIPrefill && (prefillAccountId || prefillLocalAccountId)) return  // AI prefill effect handles this
+        // An Apple Pay payment whose card matched no account: the user picks it, no guess
+        if (pendingId) return
         if (!lastUsedLoaded) return  // wait for SecureStore read to avoid flickering
 
         setSelectedValue((prev) => {
@@ -278,7 +294,10 @@ const TransactionScreen = () => {
             if (!accounts.some((a) => a.id === prev.id)) return first
             return prev
         })
-    }, [accounts, idTransactionClicked, hasAIPrefill, prefillAccountId, typeTrans, lastUsedLoaded])
+    }, [accounts, idTransactionClicked, hasAIPrefill, prefillAccountId, prefillLocalAccountId, pendingId, typeTrans, lastUsedLoaded])
+
+    // Opened from the Lock Screen with the app closed, the form is the only screen: leave to Summary
+    const leave = () => (router.canGoBack() ? router.back() : router.replace('/(tabs)/(summary)'))
 
     const handleChangeText = (value) => {
         setTxtEmptyLoad(true)
@@ -288,7 +307,7 @@ const TransactionScreen = () => {
     const onPressDelete = async () => {
         await removeTransaction(idTransactionClicked)
         haptics.warning()
-        router.back()
+        leave()
     }
 
     const handleSaveAndGoBack = async () => {
@@ -297,7 +316,18 @@ const TransactionScreen = () => {
             requestAnimationFrame(() => setTxtEmptyLoad(false))
             return
         }
-        if (!selectedValue?.id) return
+        if (!selectedValue?.id) {
+            // No account yet (an Apple Pay payment whose card matched none): ask for it
+            haptics.warning()
+            setModalSelectVisible(true)
+            return
+        }
+        if (pendingId && !selectedCategory) {
+            // An Apple Pay payment comes without a category: ask for it, never a silent default
+            haptics.warning()
+            setModalSelectCategoryVisible(true)
+            return
+        }
         const amount = text.replace(/,/g, '')
         setIsSaving(true)
 
@@ -307,15 +337,26 @@ const TransactionScreen = () => {
 
         try {
             if (!idTransactionClicked) {
-                await addTransaction({
-                    type: typeTrans,
-                    amount,
-                    accountId: selectedValue.id,
-                    date: selectedDate,
-                    globalCategoryId,
-                    customCategoryId,
-                    description: txtDescription
-                })
+                try {
+                    // An inbox payment leaves the inbox in the same SQLite transaction
+                    await addTransaction({
+                        type: typeTrans,
+                        amount,
+                        accountId: selectedValue.id,
+                        date: selectedDate,
+                        globalCategoryId,
+                        customCategoryId,
+                        description: txtDescription,
+                        pendingId,
+                    })
+                } catch (e) {
+                    // Already saved from another form for the same payment: nothing to add
+                    if (e?.message !== PENDING_ALREADY_SAVED) throw e
+                    qc.invalidateQueries({ queryKey: QK.pendingPayments })
+                    endActivities([String(pendingId)])
+                    leave()
+                    return
+                }
             } else {
                 await editTransaction(idTransactionClicked, {
                     type: typeTrans,
@@ -334,8 +375,13 @@ const TransactionScreen = () => {
                     String(selectedValue.id)
                 ).catch(() => {})
             }
+            if (pendingId) {
+                qc.invalidateQueries({ queryKey: QK.pendingPayments })
+                // Saved: its Live Activity is done
+                endActivities([String(pendingId)])
+            }
             haptics.success()
-            router.back()
+            leave()
         } finally {
             setIsSaving(false)
         }
@@ -383,7 +429,7 @@ const TransactionScreen = () => {
         <Screen contentStyle={{ gap: space.xxl, paddingTop: space.l }}>
             <Stack.Screen options={{ title: '' }} />
             <Stack.Toolbar placement="left">
-                <Stack.Toolbar.Button icon="xmark" accessibilityLabel="Close" onPress={() => { haptics.light(); router.back() }} />
+                <Stack.Toolbar.Button icon="xmark" accessibilityLabel="Close" onPress={() => { haptics.light(); leave() }} />
             </Stack.Toolbar>
             <Stack.Toolbar placement="right">
                 <Stack.Toolbar.Button
@@ -414,6 +460,14 @@ const TransactionScreen = () => {
                     align="left"
                 />
                 <Rule color={tone} height={2} />
+                {pendingCurrency ? (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s }}>
+                        <Icon name="exclamationmark.triangle.fill" md="warning" size={14} color={colors.warning} />
+                        <Text variant="footnote" weight="medium" style={{ flex: 1 }}>
+                            {strings.applePay.foreignCurrency.replace('{currency}', pendingCurrency)}
+                        </Text>
+                    </View>
+                ) : null}
             </View>
 
             {isFromIA ? (

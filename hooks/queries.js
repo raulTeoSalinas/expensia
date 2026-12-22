@@ -25,6 +25,7 @@ export const QK = {
   calendarDots: (month) => ['calendarDots', month],
   dayTransactions: (date) => ['dayTransactions', date],
   customCategories: ['customCategories'],
+  pendingPayments: ['pendingPayments'],
 }
 
 const PAGE_SIZE = 20
@@ -402,6 +403,16 @@ export function useCustomCategories() {
     queryKey: QK.customCategories,
     queryFn: () => querySQL('SELECT * FROM custom_categories ORDER BY rowid ASC'),
     staleTime: Infinity,
+  })
+}
+
+// ─── Apple Pay payments to complete (local only) ──────────────────────────────
+
+export function usePendingPayments() {
+  return useQuery({
+    queryKey: QK.pendingPayments,
+    queryFn: () => querySQL('SELECT * FROM pending_payments ORDER BY createdAt DESC'),
+    staleTime: 30_000,
   })
 }
 

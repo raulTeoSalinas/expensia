@@ -12,6 +12,7 @@ import { Figure, HapticPressable, Icon, Kicker, Money, MoneyHero, Panel, Screen 
 import MonthCalendar from '@components/summary/MonthCalendar'
 import MonthPickerSheet from '@components/summary/MonthPickerSheet'
 import CategoryBreakdown from '@components/summary/CategoryBreakdown'
+import PendingPaymentsNotice from '@components/summary/PendingPaymentsNotice'
 import { ExpensiaContext } from '@context/expensiaContext'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import { useAccounts, useCalendarDots, useMonthCategoryBreakdown, useMonthSummary } from '@hooks/queries'
@@ -337,6 +338,9 @@ const MainScreen = () => {
           </Text>
         </Animated.View>
       ) : null}
+
+      {/* Apple Pay payments that came in without an account or a category */}
+      <PendingPaymentsNotice />
 
       {accounts.length > 0 ? <HeroSection accounts={accounts} strings={strings} /> : null}
 

@@ -7,6 +7,7 @@ import { peek, release, stash } from '@utils/routeHandoff'
 import { es, en } from '@utils/languages'
 import haptics from '@utils/haptics'
 import { space } from '@theme/tokens'
+import { captureSupported } from '../services/applePayCapture'
 import { AccountSheet, appendAccount, OnboardingAccountRow, OnboardingHeading, OnboardingRowList, QuickAddChips, SplitBar } from './CreateAccountsScreen'
 
 const CreateCCScreen = () => {
@@ -48,7 +49,8 @@ const CreateCCScreen = () => {
   const goToReminder = (skipCards) => {
     haptics.medium()
     router.push({
-      pathname: '/reminder',
+      // Where Apple Pay payments can be captured, the optional step to set it up comes first
+      pathname: captureSupported() ? '/apple-pay' : '/reminder',
       params: { userName, language, accountsKey, cardsKey: stash(skipCards ? [] : accounts) },
     })
   }

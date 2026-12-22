@@ -23,6 +23,7 @@ import { GoogleG } from './auth/flow'
 import { brandGradient, inkOn } from '@theme/colors'
 import { space } from '@theme/tokens'
 import { showAlert } from '@utils/keyboard'
+import { captureSupported } from '../services/applePayCapture'
 
 function Badge({ icon, md, color }) {
   return (
@@ -383,6 +384,19 @@ const SettingsScreen = () => {
           chevron
           onPress={() => router.push('/settings/custom-categories')}
         />
+        {/* The Shortcuts action exists only in iOS builds that include it */}
+        {captureSupported() ? (
+          <>
+            <Separator inset={44} />
+            <ListRow
+              leading={<Badge icon="creditcard.fill" md="credit_card" color={colors.incomeFill} />}
+              title={strings.applePay.settingsRow}
+              subtitle={strings.applePay.settingsRowSub}
+              chevron
+              onPress={() => router.push('/settings/apple-pay')}
+            />
+          </>
+        ) : null}
       </Group>
 
       {/* With a session there is nothing here: logging out already clears the phone */}

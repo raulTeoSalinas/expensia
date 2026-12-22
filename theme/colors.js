@@ -6,8 +6,8 @@ import { bankOf } from '@utils/banks'
 //   Lima      #C6F432 → the brand: primary actions, active states, income
 //   Coral     #FF6B57 → expenses only
 //   Teal      #2FA6A0 → quiet secondary accent (info, links inside content)
-//   Lavanda   #A99BFF → credit cards only (their tiles); what you owe still shows in coral
-// Anything filled with lime or coral carries dark text (`colors.onTint`), never white.
+//   Lavanda   #A99BFF → credit cards (their tiles, and the chooser's "pay a card" panel); what you owe still shows in coral
+// Anything filled with lime, coral or lavender carries dark text (`colors.onTint`), never white.
 // Screens must read from these tokens — no hex/rgba literals elsewhere — so a palette swap is one file.
 
 export const palette = {
@@ -82,6 +82,8 @@ const dark = {
   expense: palette.coralSoft,
   expenseFill: palette.coralSoft,
   expenseStrong: palette.coral,
+  // The "pay a card" panel of the new-transaction chooser: lavender, the credit-card color; carries `onTint`
+  payFill: palette.lavender,
   expenseGlow: 'rgba(255, 107, 87, 0.32)',
   highlight: palette.tealSoft,
   positive: palette.green,

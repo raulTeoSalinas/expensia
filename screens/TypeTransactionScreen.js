@@ -1,4 +1,4 @@
-import { View } from 'react-native'
+import { useWindowDimensions, View } from 'react-native'
 import { BlurView } from 'expo-blur'
 import Animated, { Easing, FadeInDown } from 'react-native-reanimated'
 import { router, useLocalSearchParams } from 'expo-router'
@@ -19,7 +19,7 @@ const enter = (i) =>
 
 /**
  * One panel of the 2x2 grid: a small running number and the type's mark at the top, the word set
- * large at the bottom. `fill` colors the whole panel; content is dark on lime/coral, light otherwise.
+ * large at the bottom. `fill` colors the whole panel; content is dark on lime/coral/lavender, light otherwise.
  */
 function Panel({ index, title, subtitle, icon, md, fill, onTint = true, accent, onPress, children }) {
   const colors = useColors()
@@ -74,6 +74,8 @@ const TypeTransactionScreen = () => {
   const strings = useTranslation()
   const t = strings.typeTransactionScreen
   const lang = useLanguage()
+  // At 375 points wide (iPhone SE, mini) the wordmark at 30 runs past its panel
+  const markSize = useWindowDimensions().width < 390 ? 25 : 30
 
   const open = (type) => router.replace({ pathname: '/transaction', params: { typeTrans: type, ...(date ? { date } : {}) } })
 
@@ -83,11 +85,10 @@ const TypeTransactionScreen = () => {
       <View style={{ position: 'absolute', inset: 0, backgroundColor: colors.scrim }} />
 
       <View style={{ flex: 1, paddingTop: insets.top + space.s, paddingBottom: insets.bottom + space.s, paddingHorizontal: gutter, gap: space.s }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: space.s }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 40, paddingBottom: space.s }}>
           <Text variant="caption2" color="secondaryLabel" style={{ textTransform: 'uppercase', letterSpacing: 1.6 }}>
             {t.title}
           </Text>
-          <GlassIconButton icon="xmark" md="close" size={40} onPress={() => router.back()} accessibilityLabel="Close" />
         </View>
 
         <View style={{ flex: 1, flexDirection: 'row', gap: space.s }}>
@@ -101,8 +102,7 @@ const TypeTransactionScreen = () => {
           subtitle={strings.payments.panelSub}
           icon="arrow.left.arrow.right"
           md="swap_horiz"
-          fill={colors.surfaceSolid}
-          onTint={false}
+          fill={colors.payFill}
           onPress={() => router.replace('/pay')}
         />
         {isLoggedIn ? (
@@ -118,9 +118,14 @@ const TypeTransactionScreen = () => {
             onPress={() => router.replace('/ai-transactions')}
           >
             <LiquidOrb size={48} style={{ marginBottom: space.m }} />
-            <Wordmark ai size={30} weight="700" role="text" style={{ marginBottom: -2 }} />
+            <Wordmark ai size={markSize} weight="700" role="text" style={{ marginBottom: -2 }} />
           </Panel>
         ) : null}
+        </View>
+
+        {/* Close at the bottom, within thumb reach; the panels give up the room it takes */}
+        <View style={{ alignItems: 'center', paddingTop: space.m }}>
+          <GlassIconButton icon="xmark" md="close" size={52} onPress={() => router.back()} accessibilityLabel="Close" />
         </View>
       </View>
     </View>
