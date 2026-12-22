@@ -152,16 +152,17 @@ async function authPost(path, body, { withSession = false } = {}) {
 /**
  * Adds an Apple or Google identity to an account the user just signed in to with its password
  * (after account_exists_link_required). `accessToken` is that sign-in's: the session is not
- * stored yet. Resolves { user }; 409 identity_in_use when it belongs to another account, and
- * invalid_token when the provider's token expired (Apple's last about 10 minutes).
+ * stored yet. Resolves { user }; 409 identity_in_use when it belongs to another account,
+ * invalid_token when the provider's token expired (Apple's last about 10 minutes), and 403
+ * reauth_required when that sign-in is over 10 minutes old.
  */
-export async function linkIdentity({ provider, idToken, nonce, authorizationCode }, accessToken) {
+export async function linkIdentity({ provider, idToken, nonce, authorizationCode, locale }, accessToken) {
   let res
   try {
     res = await fetch(`${BASE_URL}/api/auth/link`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
-      body: JSON.stringify({ provider, idToken, nonce, authorizationCode }),
+      body: JSON.stringify({ provider, idToken, nonce, authorizationCode, locale }),
     })
   } catch {
     throw authError(ErrorType.NETWORK)
@@ -229,7 +230,15 @@ export function authErrorMessage(error, t, { provider } = {}) {
     case 'registration_disabled':
       return t.errorRegisterClosed
     case 'invalid_token':
+    case 'invalid_nonce':
       return provider === 'google' ? t.errorGoogle : provider === 'apple' ? t.errorApple : t.errorGeneric
+    // A password change or a deleted account ended this session
+    case 'session_revoked':
+    case 'unauthorized':
+      return t.errorSessionExpired
+    // Linking needs a sign-in from the last 10 minutes
+    case 'reauth_required':
+      return t.errorReauth
     case 'token_no_email':
       return t.errorProviderNoEmail
     case 'password_too_short':
