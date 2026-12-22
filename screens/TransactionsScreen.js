@@ -4,7 +4,7 @@ import { Stack } from 'expo-router'
 import SegmentedControl from '@expo/ui/community/segmented-control'
 import Text from '@components/Text'
 import SettingsButton from '@components/SettingsButton'
-import TransactionCard from '@components/TransactionCard'
+import TransactionCard, { useAccountBadges } from '@components/TransactionCard'
 import FilterSheet, { DEFAULT_FILTERS, countActiveFilters } from '@components/FilterSheet'
 import { Icon, Money, screenBackground } from '@components/ui'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
@@ -43,6 +43,7 @@ const TransactionsScreen = () => {
   const hasFilters = countActiveFilters(filters) > 0
 
   const { data: pages, fetchNextPage, hasNextPage, isFetchingNextPage, isPending } = useTransactions({ type: filters.type })
+  const accountBadge = useAccountBadges()
   const { data: filteredResults = [] } = useFilteredTransactions(filters, { enabled: !isSearching && hasFilters })
   const { data: searchResults = [] } = useTransactionSearch(search, filters)
 
@@ -129,6 +130,7 @@ const TransactionsScreen = () => {
             amount={item.amount}
             description={item.description}
             accountName={item.accountName}
+            account={accountBadge(item.accountId)}
             globalCategoryId={item.globalCategoryId}
             customCategoryId={item.customCategoryId}
             customCategoryName={item.customCategoryName}

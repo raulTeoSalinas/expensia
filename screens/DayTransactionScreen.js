@@ -1,13 +1,17 @@
-import { ScrollView, View } from 'react-native'
+import { Platform, ScrollView, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import Text from '@components/Text'
-import TransactionCard from '@components/TransactionCard'
+import TransactionCard, { useAccountBadges } from '@components/TransactionCard'
 import { Figure, GlassIconButton, Icon, Money, Panel } from '@components/ui'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import { useDayTransactions } from '@hooks/queries'
 import { formatDayHeader } from '@utils/dates'
 import { useColors } from '@context/themeContext'
 import { gutter, space } from '@theme/tokens'
+
+// The day opens as a native form sheet, so on iOS its rows sit on the system's sheet material, not
+// on the app's background. The account badges' ring takes the rows' color there, matched on screen.
+const SHEET_CARD = { light: '#f7f8f8', dark: '#2d3a3e' }
 
 function positionOf(index, length) {
   if (length === 1) return 'single'
@@ -22,6 +26,7 @@ const DayTransactionScreen = () => {
   const strings = useTranslation()
   const lang = useLanguage()
   const { data: transactions = [] } = useDayTransactions(date)
+  const accountBadge = useAccountBadges()
 
   const income = transactions.filter((t) => t.type === 'i').reduce((s, t) => s + Math.abs(t.amount), 0)
   const expenses = transactions.filter((t) => t.type === 'e').reduce((s, t) => s + Math.abs(t.amount), 0)
@@ -66,6 +71,8 @@ const DayTransactionScreen = () => {
             amount={item.amount}
             description={item.description}
             accountName={item.accountName}
+            account={accountBadge(item.accountId)}
+            ringColor={Platform.OS === 'ios' ? SHEET_CARD[colors.scheme] : undefined}
             globalCategoryId={item.globalCategoryId}
             customCategoryId={item.customCategoryId}
             customCategoryName={item.customCategoryName}

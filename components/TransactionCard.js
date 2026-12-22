@@ -1,13 +1,15 @@
 import { useMemo } from 'react'
-import { View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import { router } from 'expo-router'
 import Text from '@components/Text'
 import SyncStatusIcon from './SyncStatusIcon'
+import AccountTile from './AccountTile'
 import { ColorTile, HapticPressable, Money } from '@components/ui'
 import { useColors } from '@context/themeContext'
 import Category from '@utils/category'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
-import { categoryColor, palette, pickedColor } from '@theme/colors'
+import { useAccounts } from '@hooks/queries'
+import { accountColorMap, accountInk, categoryColor, flattenOver, palette, pickedColor } from '@theme/colors'
 import { radius, space } from '@theme/tokens'
 
 const CORNERS = {
@@ -17,8 +19,30 @@ const CORNERS = {
   middle: {},
 }
 
+const TILE = 40
+const BADGE = 18
+const RING = 2
+
+/**
+ * For the lists of transaction rows: a function from an account id to what its badge draws (the
+ * account's icon, its color as in Cartera, and the ink on it), or null when there is no such account.
+ */
+export function useAccountBadges() {
+  const colors = useColors()
+  const { data: accounts = [] } = useAccounts()
+  return useMemo(() => {
+    const colorOf = accountColorMap(accounts)
+    const byId = new Map(accounts.map((a) => [a.id, { icon: a.icon, color: colorOf.get(a.id), ink: accountInk(a) }]))
+    return (id) => (id == null ? null : byId.get(id) ?? null)
+  }, [accounts, colors.scheme])
+}
+
 /**
  * Transaction row for inset-grouped lists. `position` rounds the outer corners of a group.
+ * `account` ({ icon, color, ink }, from useAccountBadges) puts the account's tile, its bank's logo
+ * or its icon, on the corner of the category's; without it the row has no badge. Its ring is the
+ * card's color made solid; `ringColor` overrides it where the card sits on something other than
+ * the app's background.
  */
 const TransactionCard = ({
   id,
@@ -27,6 +51,8 @@ const TransactionCard = ({
   description,
   syncStatus,
   accountName,
+  account,
+  ringColor,
   globalCategoryId,
   customCategoryId,
   customCategoryName,
@@ -70,7 +96,45 @@ const TransactionCard = ({
       style={[{ backgroundColor: colors.surface, borderCurve: 'continuous' }, CORNERS[position]]}
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, paddingHorizontal: space.l, paddingVertical: space.m }}>
-        <ColorTile color={categoryFill} size={40} icon={categoryIcon} iconSize={19} ink={pickedColor(customCategoryId ? customCategoryColor : null, isIncome ? 'income' : 'expense') ? undefined : isIncome ? colors.onTint : palette.white} />
+        <View>
+          <ColorTile color={categoryFill} size={TILE} icon={categoryIcon} iconSize={19} ink={pickedColor(customCategoryId ? customCategoryColor : null, isIncome ? 'income' : 'expense') ? undefined : isIncome ? colors.onTint : palette.white} />
+          {account ? (
+            // The account's name is already in the subtitle, so the badge stays out of the row's label.
+            // Its ring, the card's color, cuts the badge out of the category's tile.
+            <View
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+              style={{
+                position: 'absolute',
+                right: -5 - RING,
+                bottom: -5 - RING,
+                padding: RING,
+                borderRadius: BADGE * 0.3 + RING,
+                borderCurve: 'continuous',
+                backgroundColor: ringColor ?? flattenOver(colors.surface, colors.background),
+              }}
+            >
+              <AccountTile icon={account.icon} color={account.color} size={BADGE} iconSize={11} ink={account.ink} />
+              {/* On the light card a white logo (Santander) or a pale tile would lose its square */}
+              {colors.scheme === 'light' ? (
+                <View
+                  pointerEvents="none"
+                  style={{
+                    position: 'absolute',
+                    top: RING,
+                    left: RING,
+                    width: BADGE,
+                    height: BADGE,
+                    borderRadius: BADGE * 0.3,
+                    borderCurve: 'continuous',
+                    borderWidth: StyleSheet.hairlineWidth,
+                    borderColor: colors.separator,
+                  }}
+                />
+              ) : null}
+            </View>
+          ) : null}
+        </View>
         <View style={{ flex: 1, gap: 2 }}>
           <Text variant="body" weight="medium" numberOfLines={1}>{title}</Text>
           {subtitle ? <Text variant="footnote" color="secondaryLabel" numberOfLines={1}>{subtitle}</Text> : null}
@@ -80,7 +144,7 @@ const TransactionCard = ({
           <SyncStatusIcon syncStatus={syncStatus} size={10} showSynced />
         </View>
       </View>
-      {!isLast ? <View style={{ height: 0.5, backgroundColor: colors.separator, marginLeft: space.l + 40 + space.m }} /> : null}
+      {!isLast ? <View style={{ height: 0.5, backgroundColor: colors.separator, marginLeft: space.l + TILE + space.m }} /> : null}
     </HapticPressable>
   )
 }
