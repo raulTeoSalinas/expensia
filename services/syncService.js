@@ -36,12 +36,51 @@ async function markFailed(entity, localId) {
   await setStatus(entity, localId, 'failed')
 }
 
-async function markSynced(entity, localId, backendId) {
-  const table = entityTable(entity)
-  await runSQL(
-    `UPDATE ${table} SET syncStatus = 'synced', backendId = ? WHERE id = ?`,
-    [backendId, localId]
+function queueIn(tx, entity, operation, localId, payload) {
+  return tx.run(
+    'INSERT INTO sync_queue (entity, operation, localId, payload, createdAt) VALUES (?, ?, ?, ?, ?)',
+    [entity, operation, localId, JSON.stringify(payload), new Date().toISOString()]
   )
+}
+
+const hasQueued = async (tx, entity, localId) =>
+  !!(await tx.queryOne('SELECT 1 AS n FROM sync_queue WHERE entity = ? AND localId = ? LIMIT 1', [entity, localId]))
+
+// The body of an UPDATE with the row's values now (a transaction's is built when it is sent)
+async function updatePayloadIn(tx, entity, localId) {
+  if (entity === 'transaction') return {}
+  const row = await tx.queryOne(`SELECT * FROM ${entityTable(entity)} WHERE id = ?`, [localId])
+  if (entity === 'account') return { name: row.name, icon: row.icon, isCC: !!row.isCC }
+  return { name: row.name, type: row.type, icon: row.icon }
+}
+
+// The server has a row this device created (a create answered, or one it already had): record
+// its backendId. A row deleted here before that answer is deleted there too: its tombstone
+// becomes a DELETE. Returns the row ({ localVersion }), or null when it is gone.
+async function linkCreated(tx, entity, localId, backendId) {
+  const table = entityTable(entity)
+  const row = await tx.queryOne(`SELECT localVersion FROM ${table} WHERE id = ?`, [localId])
+  if (!row) {
+    const buried = await tx.run('DELETE FROM sync_tombstones WHERE entity = ? AND localId = ?', [entity, localId])
+    if (buried.changes > 0) await queueIn(tx, entity, 'DELETE', localId, { backendId })
+    return null
+  }
+  await tx.run(`UPDATE ${table} SET backendId = ? WHERE id = ?`, [backendId, localId])
+  return row
+}
+
+// A create is answered. The row is 'synced' unless something else of it waits, or it changed
+// after the values that went up were read (`sentVersion`): then its values now go up as an
+// UPDATE, so the pull doesn't put the old ones back. sentVersion null: the queue carries any
+// edit (stageChange queued an UPDATE behind the create).
+async function settleCreated(tx, entity, localId, backendId, sentVersion) {
+  const row = await linkCreated(tx, entity, localId, backendId)
+  if (!row) return
+  const queued = await hasQueued(tx, entity, localId)
+  const changed = sentVersion != null && Number(row.localVersion) !== Number(sentVersion)
+  if (changed && !queued) await queueIn(tx, entity, 'UPDATE', localId, await updatePayloadIn(tx, entity, localId))
+  await tx.run(`UPDATE ${entityTable(entity)} SET syncStatus = ? WHERE id = ?`,
+    [changed || queued ? 'pending' : 'synced', localId])
 }
 
 // A queued request is done: drop it and record the backendId. The row is 'synced' only once
@@ -50,7 +89,11 @@ async function settleItem(item, backendId) {
   await inTransaction(async (tx) => {
     await tx.run('DELETE FROM sync_queue WHERE id = ?', [item.id])
     if (item.operation === 'DELETE') return
-    const more = await tx.queryOne('SELECT 1 AS n FROM sync_queue WHERE entity = ? AND localId = ? LIMIT 1', [item.entity, item.localId])
+    if (item.operation === 'CREATE' && backendId) {
+      await settleCreated(tx, item.entity, item.localId, backendId, null)
+      return
+    }
+    const more = await hasQueued(tx, item.entity, item.localId)
     await tx.run(
       `UPDATE ${entityTable(item.entity)} SET backendId = COALESCE(?, backendId)${more ? '' : ", syncStatus = 'synced'"} WHERE id = ?`,
       [backendId ?? null, item.localId]
@@ -66,28 +109,31 @@ async function settleItem(item, backendId) {
 export async function stageChange(tx, entity, operation, localId, payload = {}) {
   const table = entityTable(entity)
   const row = await tx.queryOne(`SELECT backendId, syncStatus FROM ${table} WHERE id = ?`, [localId])
-  const enqueueHere = (op, body) => tx.run(
-    `INSERT INTO sync_queue (entity, operation, localId, payload, createdAt) VALUES (?, ?, ?, ?, ?)`,
-    [entity, op, localId, JSON.stringify(body), new Date().toISOString()]
-  )
 
   if (operation === 'DELETE') {
-    // A row that never reached the server is just deleted here: its queued create and edits go
-    if (!row?.backendId) {
+    if (!row) return
+    if (!row.backendId) {
+      // No backendId yet: its queued create and edits go. The create may still have reached the
+      // server (on its way now, or sent before and its answer lost), so the delete is remembered:
+      // that answer (linkCreated) or the next pull sends a DELETE for it.
       await tx.run('DELETE FROM sync_queue WHERE entity = ? AND localId = ?', [entity, localId])
+      await tx.run('INSERT OR REPLACE INTO sync_tombstones (entity, localId, createdAt) VALUES (?, ?, ?)',
+        [entity, localId, new Date().toISOString()])
       return
     }
     // The DELETE keeps the backendId: the row is deleted right after
-    await enqueueHere('DELETE', { backendId: row.backendId })
+    await queueIn(tx, entity, 'DELETE', localId, { backendId: row.backendId })
     return
   }
+  // An upload on its way compares this to the version it sent (settleCreated)
+  await tx.run(`UPDATE ${table} SET localVersion = localVersion + 1 WHERE id = ?`, [localId])
   // Not uploaded and no create queued (made without a session, or rejected): pushLocalOnly
   // uploads it with its new values
   if (operation === 'UPDATE' && !row?.backendId && (row?.syncStatus === 'local' || row?.syncStatus === 'failed')) {
     await tx.run(`UPDATE ${table} SET syncStatus = 'local' WHERE id = ?`, [localId])
     return
   }
-  await enqueueHere(operation, payload)
+  await queueIn(tx, entity, operation, localId, payload)
   await tx.run(`UPDATE ${table} SET syncStatus = 'pending' WHERE id = ?`, [localId])
 }
 
@@ -113,6 +159,22 @@ function findLocalRow(tx, entity, remote) {
      FROM ${entityTable(entity)} r WHERE r.backendId = ? OR (r.backendId IS NULL AND r.id = ?)`,
     [entity, remote.id, remote.clientId ?? null]
   )
+}
+
+// Local ids of rows deleted here before their create was answered (stageChange)
+async function tombstones(tx, entity) {
+  const rows = await tx.query('SELECT localId FROM sync_tombstones WHERE entity = ?', [entity])
+  return new Set(rows.map(r => r.localId))
+}
+
+// A server row whose create this device sent and whose local row was deleted before the answer:
+// it is deleted there too instead of coming back. Returns whether it was one.
+async function buryRemote(tx, entity, remote, buried) {
+  if (!remote.clientId || !buried.has(remote.clientId)) return false
+  buried.delete(remote.clientId)
+  await tx.run('DELETE FROM sync_tombstones WHERE entity = ? AND localId = ?', [entity, remote.clientId])
+  await queueIn(tx, entity, 'DELETE', remote.clientId, { backendId: remote.id })
+  return true
 }
 
 // backendIds of rows deleted here whose DELETE waits in the queue: the pull must not bring them back
@@ -165,6 +227,11 @@ function classify({ errorType, status, errorMessage }) {
 // Returns null while the account (or custom category) still waits to be uploaded.
 
 async function transactionBody(localId) {
+  return (await transactionPayload(localId))?.body ?? null
+}
+
+// The body and the localVersion it was built from (one read of the row)
+async function transactionPayload(localId) {
   const tx = await queryOneSQL('SELECT * FROM transactions WHERE id = ?', [localId])
   if (!tx) return null
   const acc = await queryOneSQL('SELECT backendId FROM accounts WHERE id = ?', [tx.accountId])
@@ -179,22 +246,31 @@ async function transactionBody(localId) {
   }
 
   return {
-    type: tx.type,
-    amount: Number(tx.amount),
-    date: tx.date,
-    description: tx.description ?? null,
-    idAccount: acc.backendId,
-    idCustomCategory,
-    idGlobalCategory: tx.globalCategoryId ?? null,
+    version: Number(tx.localVersion ?? 0),
+    body: {
+      type: tx.type,
+      amount: Number(tx.amount),
+      date: tx.date,
+      description: tx.description ?? null,
+      idAccount: acc.backendId,
+      idCustomCategory,
+      idGlobalCategory: tx.globalCategoryId ?? null,
+    },
   }
 }
 
 async function updateBody(entity, localId) {
-  if (entity === 'transaction') return {}
+  return (await updatePayload(entity, localId))?.body ?? null
+}
+
+// An account's or category's values for a PATCH, and the localVersion they were read at
+async function updatePayload(entity, localId) {
+  if (entity === 'transaction') return transactionPayload(localId)
   const row = await queryOneSQL(`SELECT * FROM ${entityTable(entity)} WHERE id = ?`, [localId])
   if (!row) return null
-  if (entity === 'account') return { name: row.name, icon: row.icon, isCC: !!row.isCC }
-  return { name: row.name, type: row.type, icon: row.icon }
+  const version = Number(row.localVersion ?? 0)
+  if (entity === 'account') return { version, body: { name: row.name, icon: row.icon, isCC: !!row.isCC } }
+  return { version, body: { name: row.name, type: row.type, icon: row.icon } }
 }
 
 // ─── API endpoint per entity/operation ────────────────────────────────────────
@@ -302,6 +378,17 @@ async function sendItem(item) {
     return { outcome: 'wait' } // waits for its CREATE
   }
 
+  // The server deletes an account's transactions with it. One queued before it to move out of the
+  // account (an UPDATE of a row the server has) must land first, or the server deletes it too.
+  if (item.entity === 'account' && item.operation === 'DELETE') {
+    const earlier = await queryOneSQL(
+      `SELECT 1 AS n FROM sync_queue q JOIN transactions t ON t.id = q.localId
+       WHERE q.entity = 'transaction' AND q.operation = 'UPDATE' AND q.id < ? AND t.backendId IS NOT NULL LIMIT 1`,
+      [item.id]
+    )
+    if (earlier) return { outcome: 'wait' }
+  }
+
   let body
   if (item.operation === 'DELETE') {
     body = undefined
@@ -337,15 +424,23 @@ async function sendItem(item) {
   return { outcome: 'done', res }
 }
 
-async function processQueueNow(cancelled = () => false) {
-  const items = await querySQL(
-    'SELECT * FROM sync_queue ORDER BY createdAt ASC, id ASC'
-  )
-  for (const item of items) {
-    if (cancelled()) return
-    const { outcome } = await sendItem(item)
-    if (outcome === 'stop') break
+// Sends the queue in the order it was staged (FIFO), including what is queued while it runs (an
+// answer can queue an UPDATE or a DELETE: settleCreated, linkCreated). An item that has to wait
+// stays, and the ones behind it still go, except an account's DELETE (see sendItem). Returns the
+// last result per row ("entity:localId") and the one that stopped the run, if any. `afterId`:
+// only what was queued after that item.
+async function processQueueNow(cancelled = () => false, afterId = 0) {
+  const results = new Map()
+  let lastId = afterId
+  while (!cancelled()) {
+    const item = await queryOneSQL('SELECT * FROM sync_queue WHERE id > ? ORDER BY id ASC LIMIT 1', [lastId])
+    if (!item) break
+    lastId = item.id
+    const result = await sendItem(item)
+    results.set(`${item.entity}:${item.localId}`, result)
+    if (result.outcome === 'stop') return { results, stopped: result }
   }
+  return { results, stopped: null }
 }
 
 export function processQueue() {
@@ -477,19 +572,25 @@ async function dropRows(tx, rows) {
   await deleteIds(tx, 'transaction', rows.map(r => r.id))
 }
 
+// Returns the local ids of the accounts it added: their balance is the server's until the rows
+// are down (writeBalances), so the pages don't add to it.
 async function upsertAccounts(tx, accounts) {
   const deleted = await queuedDeletes(tx, 'account')
+  const buried = await tombstones(tx, 'account')
+  const fresh = new Set()
   const remoteIds = []
   for (const acc of accounts) {
     remoteIds.push(String(acc.id))
     if (deleted.has(String(acc.id))) continue
     const local = await findLocalRow(tx, 'account', acc)
     if (!local) {
-      // The balance is set again once its transactions are down (writeBalances)
+      if (await buryRemote(tx, 'account', acc, buried)) continue
+      const id = generateId()
       await tx.run(
         'INSERT INTO accounts (id, backendId, name, icon, isCC, amount, syncStatus) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [generateId(), acc.id, acc.name, acc.icon, acc.isCC ? 1 : 0, acc.amount, 'synced']
+        [id, acc.id, acc.name, acc.icon, acc.isCC ? 1 : 0, acc.amount, 'synced']
       )
+      fresh.add(id)
       continue
     }
     const same = local.name === acc.name && local.icon === acc.icon && !!local.isCC === !!acc.isCC
@@ -511,16 +612,19 @@ async function upsertAccounts(tx, accounts) {
   await tx.run(`DELETE FROM sync_queue WHERE entity = 'transaction' AND localId IN (SELECT id FROM transactions WHERE accountId IN (${gone}))`, remoteIds)
   await tx.run(`DELETE FROM transactions WHERE accountId IN (${gone})`, remoteIds)
   await tx.run(`DELETE FROM accounts WHERE id IN (${gone})`, remoteIds)
+  return fresh
 }
 
 async function upsertCategories(tx, categories) {
   const deleted = await queuedDeletes(tx, 'customCategory')
+  const buried = await tombstones(tx, 'customCategory')
   const remoteIds = []
   for (const cat of categories) {
     remoteIds.push(String(cat.id))
     if (deleted.has(String(cat.id))) continue
     const local = await findLocalRow(tx, 'customCategory', cat)
     if (!local) {
+      if (await buryRemote(tx, 'customCategory', cat, buried)) continue
       await tx.run(
         'INSERT INTO custom_categories (id, backendId, name, type, icon, syncStatus) VALUES (?, ?, ?, ?, ?, ?)',
         [generateId(), cat.id, cat.name, cat.type, cat.icon, 'synced']
@@ -546,12 +650,21 @@ async function upsertCategories(tx, categories) {
   )
 }
 
+// Moves an account's balance with a row the pull writes, so it stays right if writeBalances can't
+// work it out (the lists moved while they were read). Not for accounts this pull added: theirs
+// is still the server's, which counts the rows already.
+async function shiftBalance(tx, accountId, delta, fresh) {
+  if (delta === 0 || fresh.has(accountId)) return
+  await tx.run('UPDATE accounts SET amount = ROUND(amount + ?, 2) WHERE id = ?', [delta, accountId])
+}
+
 // Writes one page of an account's transactions. `seen` collects, per backendId, what each
 // server row adds to the balance; `state.moved` notes that the list moved while it was being
 // read (a row came twice). Returns false when the account is gone from the device.
 async function writeTransactionPage(tx, acc, txList, seen, state) {
   const accRow = await tx.queryOne('SELECT id FROM accounts WHERE backendId = ?', [acc.id])
   if (!accRow) return false
+  const buried = await tombstones(tx, 'transaction')
 
   const categoryByBackendId = new Map(
     (await tx.query('SELECT id, backendId FROM custom_categories WHERE backendId IS NOT NULL'))
@@ -610,6 +723,10 @@ async function writeTransactionPage(tx, acc, txList, seen, state) {
     if (!local && remote.clientId) local = byClientId.get(remote.clientId) ?? null
 
     if (!local) {
+      if (await buryRemote(tx, 'transaction', remote, buried)) {
+        deleted.add(key)
+        continue
+      }
       await tx.run(
         `INSERT INTO transactions
            (id, backendId, type, amount, date, description, accountId, globalCategoryId, customCategoryId, syncStatus)
@@ -617,6 +734,7 @@ async function writeTransactionPage(tx, acc, txList, seen, state) {
         [generateId(), remote.id, values.type, values.amount, values.date, values.description,
          values.accountId, values.globalCategoryId, values.customCategoryId]
       )
+      await shiftBalance(tx, accRow.id, txDelta(values), state.fresh)
       continue
     }
     const same = Object.entries(values).every(([k, v]) =>
@@ -630,6 +748,9 @@ async function writeTransactionPage(tx, acc, txList, seen, state) {
         [remote.id, values.type, values.amount, values.date, values.description,
          values.accountId, values.globalCategoryId, values.customCategoryId, local.id]
       )
+      // Its old share leaves the account it was in, its new one goes to this one
+      await shiftBalance(tx, local.accountId, -txDelta(local), state.fresh)
+      await shiftBalance(tx, accRow.id, txDelta(values), state.fresh)
     } else if (!local.backendId) {
       await tx.run('UPDATE transactions SET backendId = ? WHERE id = ?', [remote.id, local.id])
     }
@@ -673,8 +794,9 @@ async function checkUnseen(paged, cancelled) {
   return { gone, unsure }
 }
 
-// After the pages: drop the rows the server confirmed gone, and set each balance that can be
-// worked out. Returns how many accounts' balances could not be.
+// After the pages: drop the rows that are gone from the server, and set each balance that can be
+// worked out. Returns how many accounts' balances could not be. Where it can't, the balance stays
+// as the pages left it: they moved it with each row they wrote (shiftBalance).
 //
 // The balance is worked out from the rows, never added to what is there, so it can't count a
 // row twice whenever the user saves: the server's balance, minus what the server's rows add,
@@ -702,18 +824,17 @@ async function writeBalances(tx, before, after, paged, checked) {
          AND id NOT IN (SELECT localId FROM sync_queue WHERE entity = 'transaction')`,
       [accRow.id]
     )
-    // Read by cursor, a row the server had during the whole read was listed: one that wasn't
-    // is gone. Read by offset, only the ones the server confirmed (checkUnseen).
-    const gone = state.byCursor
-      ? synced.filter(r => !state.seen.has(String(r.backendId)))
-      : synced.filter(r => checked.gone.has(String(r.backendId)))
-    await dropRows(tx, gone)
+    // Read by offset: the rows the server confirmed gone (checkUnseen)
+    if (!state.byCursor) await dropRows(tx, synced.filter(r => checked.gone.has(String(r.backendId))))
 
     const stable = !state.moved && before.get(key) === Number(acc.amount) && !checked.unsure.has(key)
     if (!stable) {
       unsettled++
       continue
     }
+    // Read by cursor while nothing moved, a row the server has was listed: one that wasn't is
+    // gone. Not when something moved: a row moved to an account read earlier is in no list.
+    if (state.byCursor) await dropRows(tx, synced.filter(r => !state.seen.has(String(r.backendId))))
 
     let serverRows = 0
     for (const delta of state.seen.values()) serverRows += delta
@@ -725,10 +846,17 @@ async function writeBalances(tx, before, after, paged, checked) {
     await tx.run('UPDATE accounts SET amount = ? WHERE id = ?',
       [round2(Number(acc.amount) - serverRows + Number(local)), accRow.id])
   }
+  // Every account read to the end: a tombstone this pull didn't meet is for a create that never
+  // reached the server. Kept a day, for a request the server may still have been working on.
+  if ([...paged.values()].every(state => state.complete)) {
+    await tx.run('DELETE FROM sync_tombstones WHERE createdAt < ?', [new Date(Date.now() - 86400000).toISOString()])
+  }
   return unsettled
 }
 
 async function pullFromBackend(cancelled = () => false) {
+  // Try the cursor again each time: a server updated since the last sync pages by it
+  cursorUnsupported = false
 
   // 1. Pull accounts
   const { data: accData, errorType: accErr } = await callAPI('/api/accounts', { method: 'GET' })
@@ -740,16 +868,17 @@ async function pullFromBackend(cancelled = () => false) {
   if (catErr || !Array.isArray(catData?.categories)) return false
   if (cancelled()) return false
 
-  await inTransaction(async (tx) => {
-    await upsertAccounts(tx, accData.accounts)
+  const fresh = await inTransaction(async (tx) => {
+    const added = await upsertAccounts(tx, accData.accounts)
     await upsertCategories(tx, catData.categories)
+    return added
   })
 
   // 3. Pull transactions per account — avoids depending on idAccount in the response
   //    (deployed backend strips idAccount via formatter; ?accountId filter works in all versions)
   const paged = new Map()
   for (const acc of accData.accounts) {
-    const state = { seen: new Map(), moved: false, complete: false, byCursor: false }
+    const state = { seen: new Map(), moved: false, complete: false, byCursor: false, fresh }
     paged.set(String(acc.id), state)
     // Abort before the cleanup below if any page fails
     if (!(await readAccountRows(acc, state, cancelled))) return false
@@ -777,26 +906,37 @@ async function pullFromBackend(cancelled = () => false) {
 // A create the server already had (an earlier request landed but its response was lost)
 // comes back with the values of that first request. Send the row as it is now, or the
 // pull that follows would put the old values back. Returns false when the run must stop.
-async function settleReplay(entity, localId, backendId, body) {
-  const patch = entity === 'transaction' ? body : await updateBody(entity, localId)
+async function settleReplay(entity, localId, backendId) {
+  const current = await updatePayload(entity, localId)
+  if (!current) {
+    // Deleted here meanwhile, or a transaction whose category is still on its way: no PATCH now.
+    // One that is still here sends its values from the queue.
+    await inTransaction(async (tx) => {
+      if (!(await linkCreated(tx, entity, localId, backendId))) return
+      if (!(await hasQueued(tx, entity, localId))) await queueIn(tx, entity, 'UPDATE', localId, await updatePayloadIn(tx, entity, localId))
+      await tx.run(`UPDATE ${entityTable(entity)} SET syncStatus = 'pending' WHERE id = ?`, [localId])
+    })
+    return true
+  }
   const [patchEndpoint, method] = resolveEndpoint(entity, 'UPDATE', {}, backendId)
-  const patched = await callAPI(patchEndpoint, { method, body: JSON.stringify(patch) })
+  const patched = await callAPI(patchEndpoint, { method, body: JSON.stringify(current.body) })
   const patchOutcome = classify(patched)
-  if (patchOutcome === 'ok') {
-    await markSynced(entity, localId, backendId)
-    return true
-  }
-  await runSQL('UPDATE ' + entityTable(entity) + ' SET backendId = ? WHERE id = ?', [backendId, localId])
-  if (patchOutcome === 'rejected') {
-    await markFailed(entity, localId)
-    return true
-  }
-  await enqueue(entity, 'UPDATE', localId, patch)
-  await setStatus(entity, localId, 'pending')
-  return patchOutcome === 'later'
+  await inTransaction(async (tx) => {
+    if (patchOutcome === 'ok') return settleCreated(tx, entity, localId, backendId, current.version)
+    const row = await linkCreated(tx, entity, localId, backendId)
+    if (!row) return
+    if (patchOutcome === 'rejected') {
+      await tx.run(`UPDATE ${entityTable(entity)} SET syncStatus = 'failed' WHERE id = ?`, [localId])
+      return
+    }
+    if (!(await hasQueued(tx, entity, localId))) await queueIn(tx, entity, 'UPDATE', localId, await updatePayloadIn(tx, entity, localId))
+    await tx.run(`UPDATE ${entityTable(entity)} SET syncStatus = 'pending' WHERE id = ?`, [localId])
+  })
+  return patchOutcome === 'ok' || patchOutcome === 'rejected' || patchOutcome === 'later'
 }
 
-async function pushRow(entity, localId, endpoint, body) {
+// `version`: the row's localVersion when `body` was read from it
+async function pushRow(entity, localId, endpoint, body, version) {
   const res = await callAPI(endpoint, {
     method: 'POST',
     body: JSON.stringify({ ...body, clientId: localId }),
@@ -806,8 +946,8 @@ async function pushRow(entity, localId, endpoint, body) {
     const backendId = responseId(res.data)
     if (!backendId) return true
     // A 200 is a replay (a 201 is a new row)
-    if (res.status === 200) return settleReplay(entity, localId, backendId, body)
-    await markSynced(entity, localId, backendId)
+    if (res.status === 200) return settleReplay(entity, localId, backendId)
+    await inTransaction(tx => settleCreated(tx, entity, localId, backendId, version))
     return true
   }
   if (outcome === 'rejected') {
@@ -842,8 +982,8 @@ function sameTransaction(remote, body) {
 
 // One by one, as before the batch route existed. Returns false when the run must stop.
 async function pushTransactionsOneByOne(rows) {
-  for (const { id, body } of rows) {
-    const ok = await pushRow('transaction', id, '/api/transactions', body)
+  for (const { id, body, version } of rows) {
+    const ok = await pushRow('transaction', id, '/api/transactions', body, version)
     if (!ok) return false
   }
   return true
@@ -880,13 +1020,14 @@ async function pushBatch(rows) {
         if (result.status === 'existing' && !sameTransaction(result.transaction, row.body)) {
           replays.push({ row, backendId: result.transaction.id })
         } else {
-          await tx.run("UPDATE transactions SET syncStatus = 'synced', backendId = ? WHERE id = ?", [result.transaction.id, row.id])
+          // Edited or deleted here while the batch was on its way: settleCreated sends that too
+          await settleCreated(tx, 'transaction', row.id, result.transaction.id, row.version)
         }
       }
     }
   })
   for (const { row, backendId } of replays) {
-    if (!(await settleReplay('transaction', row.id, backendId, row.body))) return false
+    if (!(await settleReplay('transaction', row.id, backendId))) return false
   }
   return true
 }
@@ -903,9 +1044,9 @@ async function pushLocalTransactions(cancelled) {
     return batchUnsupported ? pushTransactionsOneByOne(batch) : pushBatch(batch)
   }
   for (const tx of localTransactions) {
-    const body = await transactionBody(tx.id)
-    if (!body) continue // its account is not on the server yet
-    rows.push({ id: tx.id, body })
+    const payload = await transactionPayload(tx.id)
+    if (!payload) continue // its account is not on the server yet
+    rows.push({ id: tx.id, body: payload.body, version: payload.version })
     if (rows.length === BATCH_SIZE) {
       if (cancelled() || !(await flush())) return false
     }
@@ -925,7 +1066,7 @@ async function pushLocalOnly(cancelled = () => false) {
     const opening = round2(Number(acc.amount) - txs.reduce((sum, tx) => sum + txDelta(tx), 0))
     const ok = await pushRow('account', acc.id, '/api/accounts', {
       name: acc.name, icon: acc.icon, isCC: !!acc.isCC, amount: opening,
-    })
+    }, Number(acc.localVersion ?? 0))
     if (!ok) return false
   }
 
@@ -934,7 +1075,7 @@ async function pushLocalOnly(cancelled = () => false) {
     if (cancelled()) return false
     const ok = await pushRow('customCategory', cat.id, '/api/categories/custom', {
       name: cat.name, type: cat.type, icon: cat.icon,
-    })
+    }, Number(cat.localVersion ?? 0))
     if (!ok) return false
   }
 
@@ -953,8 +1094,12 @@ export function syncAll() {
     fullSyncInFlight = guarded(async (cancelled) => {
       setSyncing(true)
       try {
-        await processQueueNow(cancelled)
+        const queued = await processQueueNow(cancelled)
+        const mark = (await queryOneSQL('SELECT MAX(id) AS id FROM sync_queue'))?.id ?? 0
         const pushed = await pushLocalOnly(cancelled)
+        // What was queued while the rows went up: an edit or a delete made while one was on its
+        // way (settleCreated, linkCreated), or a save. Not what already failed in this run.
+        if (pushed && !queued.stopped) await processQueueNow(cancelled, mark)
         if (cancelled()) return false
         const pulled = await pullFromBackend(cancelled)
         if (pulled) settleResync(pulled.unsettled)
@@ -1061,6 +1206,7 @@ export async function wipeLocalData() {
   cancelSync()
   await exclusive(async () => {
     await runSQL('DELETE FROM sync_queue')
+    await runSQL('DELETE FROM sync_tombstones')
     await runSQL('DELETE FROM transactions')
     await runSQL('DELETE FROM custom_categories')
     await runSQL('DELETE FROM accounts')
@@ -1074,6 +1220,7 @@ export async function dropOtherAccountData() {
   cancelSync()
   await exclusive(async () => {
     await runSQL('DELETE FROM sync_queue')
+    await runSQL('DELETE FROM sync_tombstones')
     await runSQL("DELETE FROM accounts WHERE syncStatus != 'local'")
     await runSQL("DELETE FROM transactions WHERE syncStatus != 'local'")
     await runSQL("DELETE FROM custom_categories WHERE syncStatus != 'local'")
@@ -1081,20 +1228,29 @@ export async function dropOtherAccountData() {
   })
 }
 
-// ─── Sending one change right away (after each save) ──────────────────────────
-// The change is already staged (stageChange): this only sends what waits for that row, in
-// order. It runs in the sync chain, so it never overlaps a pull: an upload still on its way
-// while the pull reads the balances would make them disagree with the rows it saw.
+// ─── Sending changes right away (after each save) ─────────────────────────────
+// The change is already staged (stageChange). This sends the queue in order up to and past it, so
+// nothing goes ahead of what was staged before it (an account's DELETE after a move out of it).
+// It runs in the sync chain, so it never overlaps a pull: an upload still on its way while the
+// pull reads the balances would make them disagree with the rows it saw. The app doesn't wait
+// for it: a save ends when it is in SQLite. Returns the error to show for these rows, or null.
 
-export async function pushChange(entity, localId, isOnline) {
-  const items = await querySQL(
-    'SELECT * FROM sync_queue WHERE entity = ? AND localId = ? ORDER BY createdAt ASC, id ASC',
-    [entity, localId]
+const ERROR_RANK = [ErrorType.NETWORK, ErrorType.CLIENT, ErrorType.SESSION_EXPIRED]
+const worse = (a, b) => (ERROR_RANK.indexOf(b) > ERROR_RANK.indexOf(a) ? b : a)
+
+export async function pushChanges(entity, localIds, isOnline) {
+  if (localIds.length === 0) return null
+  const queuedFor = ids => querySQL(
+    `SELECT DISTINCT localId FROM sync_queue WHERE entity = ? AND localId IN (${placeholders(ids)})`,
+    [entity, ...ids]
   )
-  if (items.length === 0) {
+  if ((await queuedFor(localIds)).length === 0) {
     // Nothing to send now: a row made without a session (or rejected) goes up with the next sync
-    const row = await queryOneSQL(`SELECT syncStatus FROM ${entityTable(entity)} WHERE id = ?`, [localId])
-    return row?.syncStatus === 'local' ? ErrorType.NETWORK : null
+    const local = await queryOneSQL(
+      `SELECT 1 AS n FROM ${entityTable(entity)} WHERE syncStatus = 'local' AND id IN (${placeholders(localIds)}) LIMIT 1`,
+      localIds
+    )
+    return local ? ErrorType.NETWORK : null
   }
   if (!isOnline) return ErrorType.NETWORK
 
@@ -1106,20 +1262,21 @@ export async function pushChange(entity, localId, isOnline) {
   }
 
   return guarded(async (cancelled) => {
-    let last = { outcome: 'done' }
-    for (const item of items) {
-      if (cancelled()) return ErrorType.NETWORK
-      // Read again: the sync that ran before this one may have sent it already
-      const current = await queryOneSQL('SELECT * FROM sync_queue WHERE id = ?', [item.id])
-      if (!current) continue
-      last = await sendItem(current)
-      if (last.outcome !== 'done') break
+    const { results, stopped } = await processQueueNow(cancelled)
+    const left = new Set((await queuedFor(localIds)).map(r => r.localId))
+    let error = null
+    for (const id of localIds) {
+      const result = results.get(`${entity}:${id}`)
+      if (result?.outcome === 'rejected') error = worse(error, ErrorType.CLIENT)
+      if (!left.has(id)) continue
+      // Still queued: no network, a 5xx, waiting for its create or account, or the run stopped
+      const expired = (result ?? stopped)?.res?.errorType === ErrorType.SESSION_EXPIRED
+      error = worse(error, expired ? ErrorType.SESSION_EXPIRED : ErrorType.NETWORK)
     }
-    switch (last.outcome) {
-      case 'done': return null
-      case 'rejected': return ErrorType.CLIENT
-      case 'stop': return last.res?.errorType === ErrorType.SESSION_EXPIRED ? ErrorType.SESSION_EXPIRED : ErrorType.NETWORK
-      default: return ErrorType.NETWORK // 'wait' or 'later': kept for the next sync
-    }
+    return error
   })
+}
+
+export function pushChange(entity, localId, isOnline) {
+  return pushChanges(entity, [localId], isOnline)
 }

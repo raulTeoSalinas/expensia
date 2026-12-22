@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { initDB, runSQL, querySQL, queryOneSQL, inTransaction } from '../services/db'
-import { stageChange, pushChange } from '../services/syncService'
+import { stageChange, pushChanges } from '../services/syncService'
 import { ErrorType } from '../services/apiService'
 import { getIsOnline } from '../hooks/useNetworkStatus'
 import { useAuth } from './authContext'
@@ -184,6 +184,7 @@ const ExpensiaContextProvider = ({ children }) => {
     await runSQL('DELETE FROM accounts')
     await runSQL('DELETE FROM custom_categories')
     await runSQL('DELETE FROM sync_queue')
+    await runSQL('DELETE FROM sync_tombstones')
     setUser(null)
     qc.clear()
   }
@@ -197,8 +198,21 @@ const ExpensiaContextProvider = ({ children }) => {
 
   // With a session, each change is staged (stageChange) in the same SQLite transaction as the
   // change itself, so a sync running meanwhile always finds it waiting and never puts the
-  // server's copy over it. sendChange then tries to send it right away.
-  const sendChange = async (entity, id) => pushChange(entity, id, await getIsOnline())
+  // server's copy over it. sendChange then sends it behind the save: a save ends when it is in
+  // SQLite, never waiting for the network or the uploads ahead of it. The toast comes when the
+  // upload ends; `after` refreshes what its answer changed (the cloud icons).
+  function sendChange(entity, ids, after) {
+    void (async () => {
+      let errorType
+      try {
+        errorType = await pushChanges(entity, ids, await getIsOnline())
+      } catch {
+        errorType = ErrorType.NETWORK
+      }
+      after?.()
+      showToast(errorType, true, logout, toastT())
+    })()
+  }
 
   async function addAccount(name, icon, isCC, initialAmount = 0) {
     const id = generateId()
@@ -213,9 +227,7 @@ const ExpensiaContextProvider = ({ children }) => {
       invalidateAccountQueries()
 
       if (isLoggedIn) {
-        const errorType = await sendChange('account', id)
-        invalidateAccountQueries()
-        showToast(errorType, isLoggedIn, logout, toastT())
+        sendChange('account', [id], invalidateAccountQueries)
       } else {
         showToast(null, false, logout, toastT())
       }
@@ -235,8 +247,7 @@ const ExpensiaContextProvider = ({ children }) => {
       invalidateAccountQueries()
 
       if (isLoggedIn) {
-        const errorType = await sendChange('account', id)
-        showToast(errorType, isLoggedIn, logout, toastT())
+        sendChange('account', [id], invalidateAccountQueries)
       } else {
         showToast(null, false, logout, toastT())
       }
@@ -249,11 +260,22 @@ const ExpensiaContextProvider = ({ children }) => {
   async function deleteAccount(id) {
     try {
       await inTransaction(async (tx) => {
-        if (isLoggedIn) await stageChange(tx, 'account', 'DELETE', id)
+        if (isLoggedIn) {
+          // The server deletes the account's transactions with it, but only the ones it has in
+          // this account. A row with a change of its own still waiting (moved here, and the move
+          // not sent yet) or refused (failed) may be in another account there: each of those
+          // gets its own DELETE, ahead of the account's. One not uploaded yet gets a tombstone.
+          const own = await tx.query(
+            `SELECT id FROM transactions WHERE accountId = ? AND (syncStatus != 'synced'
+               OR id IN (SELECT localId FROM sync_queue WHERE entity = 'transaction'))`,
+            [id]
+          )
+          for (const t of own) await stageChange(tx, 'transaction', 'DELETE', t.id)
+          await stageChange(tx, 'account', 'DELETE', id)
+        }
         // ON DELETE CASCADE does not run inside a transaction (see inTransaction): its
-        // transactions go by hand, with anything queued for them. The server deletes its own
-        // copies with the account.
-        await tx.run(`DELETE FROM sync_queue WHERE entity = 'transaction'
+        // transactions go by hand, with what is queued for them, except their DELETEs.
+        await tx.run(`DELETE FROM sync_queue WHERE entity = 'transaction' AND operation != 'DELETE'
           AND localId IN (SELECT id FROM transactions WHERE accountId = ?)`, [id])
         await tx.run('DELETE FROM transactions WHERE accountId = ?', [id])
         await tx.run('DELETE FROM accounts WHERE id = ?', [id])
@@ -261,7 +283,7 @@ const ExpensiaContextProvider = ({ children }) => {
       invalidateAccountQueries()
       invalidateTransactionQueries()
       if (isLoggedIn) {
-        showToast(await sendChange('account', id), isLoggedIn, logout, toastT())
+        sendChange('account', [id])
       } else {
         showToast(null, false, logout, toastT())
       }
@@ -317,10 +339,7 @@ const ExpensiaContextProvider = ({ children }) => {
       invalidateAccountQueries()
 
       if (isLoggedIn) {
-        await sendChange('transaction', expenseId)
-        const errorType = await sendChange('transaction', incomeId)
-        invalidateTransactionQueries()
-        showToast(errorType, isLoggedIn, logout, toastT())
+        sendChange('transaction', [expenseId, incomeId], invalidateTransactionQueries)
       } else {
         showToast(null, false, logout, toastT())
       }
@@ -349,9 +368,7 @@ const ExpensiaContextProvider = ({ children }) => {
       invalidateAccountQueries()
 
       if (isLoggedIn) {
-        const errorType = await sendChange('transaction', id)
-        invalidateTransactionQueries()
-        showToast(errorType, isLoggedIn, logout, toastT())
+        sendChange('transaction', [id], invalidateTransactionQueries)
       } else {
         showToast(null, false, logout, toastT())
       }
@@ -390,13 +407,8 @@ const ExpensiaContextProvider = ({ children }) => {
       invalidateAccountQueries()
 
       if (isLoggedIn) {
-        let lastErrorType = null
-        for (const t of inserted) {
-          const errorType = await sendChange('transaction', t.id)
-          if (errorType) lastErrorType = errorType
-        }
-        invalidateTransactionQueries()
-        showToast(lastErrorType, isLoggedIn, logout, toastT())
+        // One run for all of them, behind the save
+        sendChange('transaction', inserted.map(t => t.id), invalidateTransactionQueries)
       } else {
         showToast(null, false, logout, toastT())
       }
@@ -436,8 +448,7 @@ const ExpensiaContextProvider = ({ children }) => {
       invalidateAccountQueries()
 
       if (isLoggedIn) {
-        const errorType = await sendChange('transaction', id)
-        showToast(errorType, isLoggedIn, logout, toastT())
+        sendChange('transaction', [id], invalidateTransactionQueries)
       } else {
         showToast(null, false, logout, toastT())
       }
@@ -464,8 +475,7 @@ const ExpensiaContextProvider = ({ children }) => {
       invalidateTransactionQueries()
       invalidateAccountQueries()
       if (isLoggedIn) {
-        // A DELETE the server refuses can't keep the row here: the next pull brings it back
-        showToast(await sendChange('transaction', id), isLoggedIn, logout, toastT())
+        sendChange('transaction', [id])
       } else {
         showToast(null, false, logout, toastT())
       }
@@ -490,8 +500,7 @@ const ExpensiaContextProvider = ({ children }) => {
       qc.invalidateQueries({ queryKey: QK.customCategories })
 
       if (isLoggedIn) {
-        const errorType = await sendChange('customCategory', id)
-        showToast(errorType, isLoggedIn, logout, toastT())
+        sendChange('customCategory', [id], () => qc.invalidateQueries({ queryKey: QK.customCategories }))
       } else {
         showToast(null, false, logout, toastT())
       }
@@ -511,8 +520,7 @@ const ExpensiaContextProvider = ({ children }) => {
       qc.invalidateQueries({ queryKey: QK.customCategories })
 
       if (isLoggedIn) {
-        const errorType = await sendChange('customCategory', id)
-        showToast(errorType, isLoggedIn, logout, toastT())
+        sendChange('customCategory', [id], () => qc.invalidateQueries({ queryKey: QK.customCategories }))
       } else {
         showToast(null, false, logout, toastT())
       }
@@ -530,7 +538,7 @@ const ExpensiaContextProvider = ({ children }) => {
       })
       qc.invalidateQueries({ queryKey: QK.customCategories })
       if (isLoggedIn) {
-        showToast(await sendChange('customCategory', id), isLoggedIn, logout, toastT())
+        sendChange('customCategory', [id])
       } else {
         showToast(null, false, logout, toastT())
       }
