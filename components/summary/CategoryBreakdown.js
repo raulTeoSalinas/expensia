@@ -9,7 +9,7 @@ import Category from '@utils/category'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import { useCustomCategories, usePieChartCategoryTransactions } from '@hooks/queries'
 import { useColors } from '@context/themeContext'
-import { expenseSpectrum, incomeSpectrum, palette } from '@theme/colors'
+import { expenseSpectrum, incomeSpectrum, palette, pickedColor } from '@theme/colors'
 import { radius, space } from '@theme/tokens'
 
 /** Text tab with an underline in its own color; replaces the gray segmented control. */
@@ -63,7 +63,11 @@ export default function CategoryBreakdown({ breakdown, month }) {
   const keys = Object.keys(data)
   const values = Object.values(data)
   const total = values.reduce((s, v) => s + v, 0)
-  const segmentColors = useMemo(() => spectrum(type, keys.length), [type, keys.length])
+  // The type's ramp by position, except custom categories with a picked color, which keep it
+  const segmentColors = useMemo(() => {
+    const ramp = spectrum(type, keys.length)
+    return keys.map((key, i) => pickedColor(customCats.find((c) => c.id === key)?.color, type === 'i' ? 'income' : 'expense') ?? ramp[i])
+  }, [type, keys.join('|'), customCats])
 
   const categoryIsCustom = selected ? !Category.some((c) => c.id === selected.key) : false
   const { data: drill = [], isPending } = usePieChartCategoryTransactions(month, type, selected?.key ?? null, categoryIsCustom)

@@ -133,6 +133,7 @@ const TransactionsScreen = () => {
             customCategoryId={item.customCategoryId}
             customCategoryName={item.customCategoryName}
             customCategoryIcon={item.customCategoryIcon}
+            customCategoryColor={item.customCategoryColor}
             syncStatus={item.syncStatus}
             position={positionOf(index, section.data.length)}
           />

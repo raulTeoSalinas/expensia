@@ -1,12 +1,14 @@
 import { use, useEffect, useState } from 'react'
 import { View } from 'react-native'
 import SegmentedControl from '@expo/ui/community/segmented-control'
-import { Button, FieldLabel, HapticPressable, MappedIcon, Sheet, TextField } from '@components/ui'
-import { ExpensiaContext } from '@context/expensiaContext'
+import { Button, ColorTile, FieldLabel, HapticPressable, MappedIcon, Sheet, TextField } from '@components/ui'
+import ColorSwatches from '@components/ColorSwatches'
+import { ExpensiaContext, generateId } from '@context/expensiaContext'
 import { useColors } from '@context/themeContext'
 import { useTranslation } from '@hooks/useTranslation'
 import { CATEGORY_ICON_OPTIONS } from '@constants/categoryIcons'
 import haptics from '@utils/haptics'
+import { categoryColor, categoryInk, categoryPalette, colorInPalette } from '@theme/colors'
 import { radius, space } from '@theme/tokens'
 
 export default function CreateCategorySheet({
@@ -14,7 +16,7 @@ export default function CreateCategorySheet({
   onClose,
   onSaved,
   initialType, // 'e' | 'i' | null — pre-selects type (hides toggle if set)
-  editingCategory, // null = create mode | {id, name, type, icon} = edit mode
+  editingCategory, // null = create mode | {id, name, type, icon, color} = edit mode
 }) {
   const colors = useColors()
   const { addCustomCategory, editCustomCategory } = use(ExpensiaContext)
@@ -23,6 +25,9 @@ export default function CreateCategorySheet({
   const [name, setName] = useState('')
   const [type, setType] = useState('e')
   const [icon, setIcon] = useState(null)
+  const [color, setColor] = useState(null) // a picked color's name, null = automatic
+  // A new category's id, made when the sheet opens: its automatic color comes from it
+  const [draftId, setDraftId] = useState(generateId)
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
@@ -30,6 +35,8 @@ export default function CreateCategorySheet({
       setName(editingCategory?.name ?? '')
       setType(editingCategory?.type ?? initialType ?? 'e')
       setIcon(editingCategory?.icon ?? null)
+      setColor(colorInPalette(editingCategory?.color, categoryPalette(editingCategory ?? { type: initialType ?? 'e' })))
+      if (!editingCategory) setDraftId(generateId())
       setSaving(false)
     }
   }, [visible])
@@ -38,6 +45,8 @@ export default function CreateCategorySheet({
   const showTypeToggle = !isEditing && !initialType
   const canSave = name.trim().length > 0 && icon !== null
   const tone = type === 'i' ? colors.income : colors.expense
+  const preview = { id: editingCategory?.id ?? draftId, type, isCustom: true, color }
+  const autoColor = categoryColor({ ...preview, color: null })
 
   const handleSave = async () => {
     if (!canSave) {
@@ -48,10 +57,10 @@ export default function CreateCategorySheet({
     try {
       let category
       if (isEditing) {
-        await editCustomCategory(editingCategory.id, name.trim(), icon)
-        category = { ...editingCategory, name: name.trim(), icon }
+        await editCustomCategory(editingCategory.id, name.trim(), icon, color)
+        category = { ...editingCategory, name: name.trim(), icon, color }
       } else {
-        category = await addCustomCategory(name.trim(), type, icon)
+        category = await addCustomCategory(name.trim(), type, icon, color, draftId)
       }
       haptics.success()
       onSaved?.(category)
@@ -76,7 +85,7 @@ export default function CreateCategorySheet({
         placeholder={t.namePlaceholder}
         maxLength={40}
         returnKeyType="done"
-        leading={icon ? <MappedIcon name={icon} size={20} color={tone} /> : null}
+        leading={icon ? <ColorTile color={categoryColor(preview)} size={28} icon={icon} iconSize={16} ink={categoryInk(preview)} /> : null}
       />
 
       {showTypeToggle ? (
@@ -87,7 +96,10 @@ export default function CreateCategorySheet({
             selectedIndex={type === 'e' ? 0 : 1}
             onChange={(e) => {
               haptics.selection()
-              setType(e.nativeEvent.selectedSegmentIndex === 0 ? 'e' : 'i')
+              const next = e.nativeEvent.selectedSegmentIndex === 0 ? 'e' : 'i'
+              setType(next)
+              // Each type has its own palette: a color from the other one goes back to automatic
+              setColor((c) => colorInPalette(c, categoryPalette({ type: next })))
             }}
             style={{ height: 34 }}
           />
@@ -123,6 +135,8 @@ export default function CreateCategorySheet({
           })}
         </View>
       </View>
+
+      <ColorSwatches value={color} onChange={setColor} autoColor={autoColor} palette={categoryPalette({ type })} />
     </Sheet>
   )
 }

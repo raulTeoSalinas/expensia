@@ -7,7 +7,7 @@ import { ColorTile, HapticPressable, Money } from '@components/ui'
 import { useColors } from '@context/themeContext'
 import Category from '@utils/category'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
-import { categoryColor, palette } from '@theme/colors'
+import { categoryColor, palette, pickedColor } from '@theme/colors'
 import { radius, space } from '@theme/tokens'
 
 const CORNERS = {
@@ -31,6 +31,7 @@ const TransactionCard = ({
   customCategoryId,
   customCategoryName,
   customCategoryIcon,
+  customCategoryColor,
   position = 'single',
 }) => {
   const colors = useColors()
@@ -50,11 +51,11 @@ const TransactionCard = ({
       return {
         categoryName: customCategoryName ?? '',
         categoryIcon: customCategoryIcon || 'tag-outline',
-        categoryFill: categoryColor({ id: customCategoryId, type, isCustom: true }),
+        categoryFill: categoryColor({ id: customCategoryId, type, isCustom: true, color: customCategoryColor }),
       }
     }
     return { categoryName: '', categoryIcon: 'help-circle-outline', categoryFill: colors.surfaceStrong }
-  }, [globalCategoryId, customCategoryId, customCategoryName, customCategoryIcon, lang, type, colors.scheme])
+  }, [globalCategoryId, customCategoryId, customCategoryName, customCategoryIcon, customCategoryColor, lang, type, colors.scheme])
 
   const isIncome = type === 'i'
   const title = description && String(description).trim() ? description : categoryName || strings.transactionCard.noDescription
@@ -69,7 +70,7 @@ const TransactionCard = ({
       style={[{ backgroundColor: colors.surface, borderCurve: 'continuous' }, CORNERS[position]]}
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, paddingHorizontal: space.l, paddingVertical: space.m }}>
-        <ColorTile color={categoryFill} size={40} icon={categoryIcon} iconSize={19} ink={isIncome ? colors.onTint : palette.white} />
+        <ColorTile color={categoryFill} size={40} icon={categoryIcon} iconSize={19} ink={pickedColor(customCategoryId ? customCategoryColor : null, isIncome ? 'income' : 'expense') ? undefined : isIncome ? colors.onTint : palette.white} />
         <View style={{ flex: 1, gap: 2 }}>
           <Text variant="body" weight="medium" numberOfLines={1}>{title}</Text>
           {subtitle ? <Text variant="footnote" color="secondaryLabel" numberOfLines={1}>{subtitle}</Text> : null}

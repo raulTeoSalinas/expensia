@@ -52,7 +52,7 @@ export function useTransactions({ type = 'all' } = {}) {
       return querySQL(
         `SELECT t.*,
            a.name AS accountName, a.icon AS accountIcon,
-           c.name AS customCategoryName, c.icon AS customCategoryIcon, c.type AS customCategoryType
+           c.name AS customCategoryName, c.icon AS customCategoryIcon, c.type AS customCategoryType, c.color AS customCategoryColor
          FROM transactions t
          LEFT JOIN accounts a ON t.accountId = a.id
          LEFT JOIN custom_categories c ON t.customCategoryId = c.id
@@ -153,7 +153,7 @@ export function useTransactionSearch(text, filters = {}) {
     queryFn: () => querySQL(
       `SELECT t.*,
          a.name AS accountName, a.icon AS accountIcon,
-         c.name AS customCategoryName, c.icon AS customCategoryIcon, c.type AS customCategoryType
+         c.name AS customCategoryName, c.icon AS customCategoryIcon, c.type AS customCategoryType, c.color AS customCategoryColor
        FROM transactions t
        LEFT JOIN accounts a ON t.accountId = a.id
        LEFT JOIN custom_categories c ON t.customCategoryId = c.id
@@ -209,7 +209,7 @@ export function useFilteredTransactions(filters = {}, { enabled = true } = {}) {
     queryFn: () => querySQL(
       `SELECT t.*,
          a.name AS accountName, a.icon AS accountIcon,
-         c.name AS customCategoryName, c.icon AS customCategoryIcon, c.type AS customCategoryType
+         c.name AS customCategoryName, c.icon AS customCategoryIcon, c.type AS customCategoryType, c.color AS customCategoryColor
        FROM transactions t
        LEFT JOIN accounts a ON t.accountId = a.id
        LEFT JOIN custom_categories c ON t.customCategoryId = c.id
@@ -374,7 +374,7 @@ export function useDayTransactions(date) {
     queryFn: () => querySQL(
       `SELECT t.*,
          a.name AS accountName, a.icon AS accountIcon,
-         c.name AS customCategoryName, c.icon AS customCategoryIcon, c.type AS customCategoryType
+         c.name AS customCategoryName, c.icon AS customCategoryIcon, c.type AS customCategoryType, c.color AS customCategoryColor
        FROM transactions t
        LEFT JOIN accounts a ON t.accountId = a.id
        LEFT JOIN custom_categories c ON t.customCategoryId = c.id
@@ -404,7 +404,7 @@ export function useTransaction(id) {
     queryFn: () => queryOneSQL(
       `SELECT t.*,
          a.name AS accountName, a.icon AS accountIcon,
-         c.name AS customCategoryName, c.icon AS customCategoryIcon, c.type AS customCategoryType
+         c.name AS customCategoryName, c.icon AS customCategoryIcon, c.type AS customCategoryType, c.color AS customCategoryColor
        FROM transactions t
        LEFT JOIN accounts a ON t.accountId = a.id
        LEFT JOIN custom_categories c ON t.customCategoryId = c.id

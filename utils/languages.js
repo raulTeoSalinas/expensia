@@ -512,6 +512,20 @@ export const es = {
         deleteCatTitle: "¿Borrar categoría?",
         deleteCatDesc: "La categoría se eliminará. Las transacciones existentes no se verán afectadas.",
     },
+    // The color row under the icons, for accounts and custom categories
+    colorPicker: {
+        label: "Color",
+        auto: "Automático",
+        names: {
+            lime: "Lima", limeBright: "Lima brillante", limeSoft: "Lima claro", limeDeep: "Lima intenso",
+            olive: "Oliva", green: "Verde", teal: "Verde azulado", tealSoft: "Verde azulado claro",
+            tealPale: "Verde agua", tealDeep: "Verde azulado oscuro",
+            lavender: "Lavanda", lavenderSoft: "Lavanda claro", lavenderDeep: "Lavanda intenso", lilac: "Lila",
+            periwinkle: "Pervinca", violet: "Violeta", violetDeep: "Violeta intenso",
+            coral: "Coral", coralSoft: "Coral claro", coralDeep: "Coral intenso", coralLight: "Coral suave",
+            salmon: "Salmón", blush: "Rosa pálido", brick: "Ladrillo", maroon: "Granate",
+        },
+    },
     createCategorySheet: {
         createTitle: "Nueva categoría",
         editTitle: "Editar categoría",
@@ -1127,6 +1141,19 @@ export const en = {
         empty: "You have no custom categories yet.",
         deleteCatTitle: "Delete category?",
         deleteCatDesc: "The category will be deleted. Existing transactions will not be affected.",
+    },
+    colorPicker: {
+        label: "Color",
+        auto: "Automatic",
+        names: {
+            lime: "Lime", limeBright: "Bright lime", limeSoft: "Light lime", limeDeep: "Deep lime",
+            olive: "Olive", green: "Green", teal: "Teal", tealSoft: "Light teal",
+            tealPale: "Aqua", tealDeep: "Deep teal",
+            lavender: "Lavender", lavenderSoft: "Light lavender", lavenderDeep: "Deep lavender", lilac: "Lilac",
+            periwinkle: "Periwinkle", violet: "Violet", violetDeep: "Deep violet",
+            coral: "Coral", coralSoft: "Light coral", coralDeep: "Deep coral", coralLight: "Soft coral",
+            salmon: "Salmon", blush: "Blush", brick: "Brick", maroon: "Maroon",
+        },
     },
     createCategorySheet: {
         createTitle: "New category",

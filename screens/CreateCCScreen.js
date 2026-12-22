@@ -34,13 +34,13 @@ const CreateCCScreen = () => {
     setAccounts((prev) => prev.filter((a) => a.id !== id))
   }
 
-  const handleAddAccount = ({ name, icon }) => {
-    setAccounts((prev) => appendAccount(prev, { name, icon, isCC: true }, nextIdAfterLiquid))
+  const handleAddAccount = ({ name, icon, color = null }) => {
+    setAccounts((prev) => appendAccount(prev, { name, icon, color, isCC: true }, nextIdAfterLiquid))
   }
 
-  const handleSave = ({ name, icon }) => {
-    if (editing === 'new') handleAddAccount({ name, icon })
-    else setAccounts((prev) => prev.map((a) => (a.id === editing.id ? { ...a, name, icon } : a)))
+  const handleSave = ({ name, icon, color }) => {
+    if (editing === 'new') handleAddAccount({ name, icon, color })
+    else setAccounts((prev) => prev.map((a) => (a.id === editing.id ? { ...a, name, icon, color } : a)))
     setEditing(null)
   }
 

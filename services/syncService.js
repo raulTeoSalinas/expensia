@@ -50,8 +50,8 @@ const hasQueued = async (tx, entity, localId) =>
 async function updatePayloadIn(tx, entity, localId) {
   if (entity === 'transaction') return {}
   const row = await tx.queryOne(`SELECT * FROM ${entityTable(entity)} WHERE id = ?`, [localId])
-  if (entity === 'account') return { name: row.name, icon: row.icon, isCC: !!row.isCC }
-  return { name: row.name, type: row.type, icon: row.icon }
+  if (entity === 'account') return { name: row.name, icon: row.icon, isCC: !!row.isCC, color: row.color ?? null }
+  return { name: row.name, type: row.type, icon: row.icon, color: row.color ?? null }
 }
 
 // The server has a row this device created (a create answered, or one it already had): record
@@ -285,8 +285,8 @@ async function updatePayload(entity, localId) {
   const row = await queryOneSQL(`SELECT * FROM ${entityTable(entity)} WHERE id = ?`, [localId])
   if (!row) return null
   const version = Number(row.localVersion ?? 0)
-  if (entity === 'account') return { version, body: { name: row.name, icon: row.icon, isCC: !!row.isCC } }
-  return { version, body: { name: row.name, type: row.type, icon: row.icon } }
+  if (entity === 'account') return { version, body: { name: row.name, icon: row.icon, isCC: !!row.isCC, color: row.color ?? null } }
+  return { version, body: { name: row.name, type: row.type, icon: row.icon, color: row.color ?? null } }
 }
 
 // ─── API endpoint per entity/operation ────────────────────────────────────────
@@ -609,17 +609,18 @@ async function upsertAccounts(tx, accounts) {
       if (await buryRemote(tx, 'account', acc, buried)) continue
       const id = generateId()
       await tx.run(
-        'INSERT INTO accounts (id, backendId, name, icon, isCC, amount, syncStatus) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [id, acc.id, acc.name, acc.icon, acc.isCC ? 1 : 0, acc.amount, 'synced']
+        'INSERT INTO accounts (id, backendId, name, icon, isCC, amount, color, syncStatus) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [id, acc.id, acc.name, acc.icon, acc.isCC ? 1 : 0, acc.amount, remoteColor(acc, null), 'synced']
       )
       fresh.add(id)
       continue
     }
-    const same = local.name === acc.name && local.icon === acc.icon && !!local.isCC === !!acc.isCC
+    const color = remoteColor(acc, local.color)
+    const same = local.name === acc.name && local.icon === acc.icon && !!local.isCC === !!acc.isCC && (local.color ?? null) === color
     if (pullAction(local, same) === 'overwrite') {
       await tx.run(
-        `UPDATE accounts SET backendId = ?, name = ?, icon = ?, isCC = ?, syncStatus = 'synced' WHERE id = ?`,
-        [acc.id, acc.name, acc.icon, acc.isCC ? 1 : 0, local.id]
+        `UPDATE accounts SET backendId = ?, name = ?, icon = ?, isCC = ?, color = ?, syncStatus = 'synced' WHERE id = ?`,
+        [acc.id, acc.name, acc.icon, acc.isCC ? 1 : 0, color, local.id]
       )
     } else if (!local.backendId) {
       await tx.run('UPDATE accounts SET backendId = ? WHERE id = ?', [acc.id, local.id])
@@ -637,6 +638,13 @@ async function upsertAccounts(tx, accounts) {
   return fresh
 }
 
+// A row's color as the server sent it: an API from before colors sends no `color` field, and then
+// the device keeps its own (the colors picked here stay until an API that stores them is out).
+function remoteColor(remote, localColor) {
+  if (!Object.prototype.hasOwnProperty.call(remote, 'color')) return localColor ?? null
+  return typeof remote.color === 'string' && remote.color ? remote.color : null
+}
+
 async function upsertCategories(tx, categories) {
   const deleted = await queuedDeletes(tx, 'customCategory')
   const buried = await tombstones(tx, 'customCategory')
@@ -648,16 +656,17 @@ async function upsertCategories(tx, categories) {
     if (!local) {
       if (await buryRemote(tx, 'customCategory', cat, buried)) continue
       await tx.run(
-        'INSERT INTO custom_categories (id, backendId, name, type, icon, syncStatus) VALUES (?, ?, ?, ?, ?, ?)',
-        [generateId(), cat.id, cat.name, cat.type, cat.icon, 'synced']
+        'INSERT INTO custom_categories (id, backendId, name, type, icon, color, syncStatus) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [generateId(), cat.id, cat.name, cat.type, cat.icon, remoteColor(cat, null), 'synced']
       )
       continue
     }
-    const same = local.name === cat.name && local.type === cat.type && local.icon === cat.icon
+    const color = remoteColor(cat, local.color)
+    const same = local.name === cat.name && local.type === cat.type && local.icon === cat.icon && (local.color ?? null) === color
     if (pullAction(local, same) === 'overwrite') {
       await tx.run(
-        `UPDATE custom_categories SET backendId = ?, name = ?, type = ?, icon = ?, syncStatus = 'synced' WHERE id = ?`,
-        [cat.id, cat.name, cat.type, cat.icon, local.id]
+        `UPDATE custom_categories SET backendId = ?, name = ?, type = ?, icon = ?, color = ?, syncStatus = 'synced' WHERE id = ?`,
+        [cat.id, cat.name, cat.type, cat.icon, color, local.id]
       )
     } else if (!local.backendId) {
       await tx.run('UPDATE custom_categories SET backendId = ? WHERE id = ?', [cat.id, local.id])
@@ -1096,7 +1105,7 @@ async function pushLocalOnly(cancelled = () => false) {
     const txs = await querySQL('SELECT type, amount FROM transactions WHERE accountId = ?', [acc.id])
     const opening = round2(Number(acc.amount) - txs.reduce((sum, tx) => sum + txDelta(tx), 0))
     const ok = await pushRow('account', acc.id, '/api/accounts', {
-      name: acc.name, icon: acc.icon, isCC: !!acc.isCC, amount: opening,
+      name: acc.name, icon: acc.icon, isCC: !!acc.isCC, amount: opening, color: acc.color ?? null,
     }, Number(acc.localVersion ?? 0))
     if (!ok) return false
   }
@@ -1105,7 +1114,7 @@ async function pushLocalOnly(cancelled = () => false) {
   for (const cat of localCategories) {
     if (cancelled()) return false
     const ok = await pushRow('customCategory', cat.id, '/api/categories/custom', {
-      name: cat.name, type: cat.type, icon: cat.icon,
+      name: cat.name, type: cat.type, icon: cat.icon, color: cat.color ?? null,
     }, Number(cat.localVersion ?? 0))
     if (!ok) return false
   }
