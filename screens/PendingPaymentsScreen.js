@@ -3,10 +3,10 @@ import { View } from 'react-native'
 import { router, Stack, useLocalSearchParams } from 'expo-router'
 import { useQueryClient } from '@tanstack/react-query'
 import Text from '@components/Text'
-import ModalDelete from '@components/ModalDelete'
 import { HapticPressable, Icon, IconBadge, Money, Panel, Screen, Separator } from '@components/ui'
 import { ExpensiaContext } from '@context/expensiaContext'
 import { useColors } from '@context/themeContext'
+import haptics from '@utils/haptics'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import { QK, useAccounts, usePendingPayments } from '@hooks/queries'
 import { queryOneSQL } from '../services/db'
@@ -23,7 +23,20 @@ const PendingPaymentsScreen = () => {
   const qc = useQueryClient()
   const { data: pending, isSuccess } = usePendingPayments()
   const { data: accounts = [] } = useAccounts()
-  const [discarding, setDiscarding] = useState(null)
+  // Discard asks on the row itself: the trash turns into a Discard button and a second tap removes
+  // it. No system alert, so discarding several in a row never stacks one alert window on another.
+  const [confirmingId, setConfirmingId] = useState(null)
+  useEffect(() => {
+    if (!confirmingId) return
+    const timer = setTimeout(() => setConfirmingId(null), 4000)
+    return () => clearTimeout(timer)
+  }, [confirmingId])
+  const discard = async (id) => {
+    setConfirmingId(null)
+    haptics.warning()
+    await deletePendingPayment(id).catch(() => {})
+    qc.invalidateQueries({ queryKey: QK.pendingPayments })
+  }
   const { addTransaction } = use(ExpensiaContext)
   // expensia://pending?id=... (a tap on the Live Activity): bring the payment in, then open it in
   // the form. With a category chosen on the activity it's already a transaction: nothing to open.
@@ -74,14 +87,14 @@ const PendingPaymentsScreen = () => {
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, paddingVertical: space.m }}>
                 <HapticPressable
                   pressScale={0.98}
-                  onPress={() => openPendingPayment(p)}
+                  onPress={() => (confirmingId ? setConfirmingId(null) : openPendingPayment(p))}
                   accessibilityRole="button"
                   style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.m }}
                 >
                   <IconBadge icon="creditcard.fill" md="credit_card" color={colors.tint} size={36} />
                   <View style={{ flex: 1, gap: 2 }}>
                     <Text variant="body" weight="medium" numberOfLines={1}>
-                      {p.merchant || 'Apple Pay'}
+                      {p.merchant || t.untitled}
                     </Text>
                     <Text variant="footnote" color="secondaryLabel" numberOfLines={1}>
                       {detail}
@@ -89,28 +102,37 @@ const PendingPaymentsScreen = () => {
                   </View>
                   <Money amount={p.amount} variant="amountS" style={{ fontSize: 16 }} />
                 </HapticPressable>
-                <HapticPressable haptic="none" hitSlop={10} onPress={() => setDiscarding(p)} accessibilityLabel={t.discard}>
-                  <Icon name="trash" md="delete" size={17} color={colors.danger} />
-                </HapticPressable>
+                {confirmingId === p.id ? (
+                  <HapticPressable
+                    haptic="none"
+                    hitSlop={8}
+                    onPress={() => discard(p.id)}
+                    accessibilityRole="button"
+                    accessibilityLabel={t.discard}
+                    accessibilityHint={t.discardDesc}
+                    style={{ backgroundColor: colors.danger, borderRadius: 999, paddingHorizontal: space.m, paddingVertical: 6 }}
+                  >
+                    <Text variant="footnote" weight="semibold" style={{ color: '#ffffff' }}>
+                      {t.discard}
+                    </Text>
+                  </HapticPressable>
+                ) : (
+                  <HapticPressable
+                    haptic="selection"
+                    hitSlop={10}
+                    onPress={() => setConfirmingId(p.id)}
+                    accessibilityRole="button"
+                    accessibilityLabel={t.discard}
+                  >
+                    <Icon name="trash" md="delete" size={17} color={colors.danger} />
+                  </HapticPressable>
+                )}
               </View>
             </View>
           )
         })}
       </Panel>
 
-      <ModalDelete
-        title={t.discardTitle}
-        description={t.discardDesc}
-        confirmButtonLabel={t.discard}
-        modalVisible={!!discarding}
-        setModalVisible={(v) => {
-          if (!v) setDiscarding(null)
-        }}
-        onPressDelete={async () => {
-          if (discarding) await deletePendingPayment(discarding.id)
-          qc.invalidateQueries({ queryKey: QK.pendingPayments })
-        }}
-      />
     </Screen>
   )
 }

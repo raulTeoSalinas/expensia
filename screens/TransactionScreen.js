@@ -270,6 +270,8 @@ const TransactionScreen = () => {
     useEffect(() => {
         if (!accounts.length || idTransactionClicked) return
         if (hasAIPrefill && (prefillAccountId || prefillLocalAccountId)) return  // AI prefill effect handles this
+        // An Apple Pay payment whose card matched no account: the user picks it, no guess
+        if (pendingId) return
         if (!lastUsedLoaded) return  // wait for SecureStore read to avoid flickering
 
         setSelectedValue((prev) => {
@@ -287,7 +289,7 @@ const TransactionScreen = () => {
             if (!accounts.some((a) => a.id === prev.id)) return first
             return prev
         })
-    }, [accounts, idTransactionClicked, hasAIPrefill, prefillAccountId, prefillLocalAccountId, typeTrans, lastUsedLoaded])
+    }, [accounts, idTransactionClicked, hasAIPrefill, prefillAccountId, prefillLocalAccountId, pendingId, typeTrans, lastUsedLoaded])
 
     const handleChangeText = (value) => {
         setTxtEmptyLoad(true)
@@ -306,7 +308,12 @@ const TransactionScreen = () => {
             requestAnimationFrame(() => setTxtEmptyLoad(false))
             return
         }
-        if (!selectedValue?.id) return
+        if (!selectedValue?.id) {
+            // No account yet (an Apple Pay payment whose card matched none): ask for it
+            haptics.warning()
+            setModalSelectVisible(true)
+            return
+        }
         const amount = text.replace(/,/g, '')
         setIsSaving(true)
 
