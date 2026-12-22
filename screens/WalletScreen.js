@@ -33,8 +33,8 @@ import haptics from '@utils/haptics'
 import { accountColorMap, accountInk, accountPalette, colorInPalette, pickedColor } from '@theme/colors'
 import ColorSwatches from '@components/ColorSwatches'
 import AccountTile from '@components/AccountTile'
-import BankPickerSheet, { BankField } from '@components/BankPicker'
-import { bankIcon, bankOf } from '@utils/banks'
+import { useBankChoice } from '@components/BankPicker'
+import { accountFallbackIcon } from '@utils/banks'
 import { useColors } from '@context/themeContext'
 import { radius, space } from '@theme/tokens'
 
@@ -184,14 +184,12 @@ const WalletScreen = () => {
   const [isCC, setIsCC] = useState(false)
   const [balance, setBalance] = useState('')
   const [deleteVisible, setDeleteVisible] = useState(false)
-  const [bankVisible, setBankVisible] = useState(false)
-  const bank = bankOf(icon) // a bank logo instead of an icon: its brand color replaces the swatches
 
   // Each section adds its own kind: a liquid account or a credit card
   const openAdd = (asCard = false) => {
     setEditing(null)
     setName('')
-    setIcon(asCard ? 'credit-card-outline' : 'bank')
+    setIcon(accountFallbackIcon(asCard))
     setColor(null)
     setIsCC(asCard)
     setBalance('')
@@ -220,6 +218,20 @@ const WalletScreen = () => {
     return accountColorMap(editing ? auto : [...auto, { id: NEW, isCC }]).get(editing ? editing.id : NEW)
   }, [accounts, editing, isCC])
 
+  // A bank logo instead of an icon: its brand color replaces the swatches
+  const bankChoice = useBankChoice({
+    icon,
+    setIcon,
+    name,
+    setName: (v) => {
+      setName(v)
+      setNameError(false)
+    },
+    isCC: kind === 'credit',
+    color,
+    strings: strings.bankPicker,
+  })
+
   const saveAccount = () => {
     if (!name.trim() || name === '.') {
       setNameError(true)
@@ -227,10 +239,10 @@ const WalletScreen = () => {
       return
     }
     if (editing) {
-      editAccount(editing.id, name.trim(), icon, bank ? null : color)
+      editAccount(editing.id, name.trim(), icon, bankChoice.colorToSave)
     } else {
       const raw = parseAmountInput(balance)
-      addAccount(name.trim(), icon, isCC, isCC ? -Math.abs(raw) : raw, bank ? null : color)
+      addAccount(name.trim(), icon, isCC, isCC ? -Math.abs(raw) : raw, bankChoice.colorToSave)
     }
     haptics.success()
     setSheetVisible(false)
@@ -313,7 +325,7 @@ const WalletScreen = () => {
           error={nameError}
           maxLength={50}
           returnKeyType="done"
-          leading={<AccountTile color={pickedColor(color, kind) ?? autoColor} size={28} icon={icon} iconSize={16} ink={accountInk({ color, isCC: kind === 'credit' })} />}
+          leading={<AccountTile color={pickedColor(bankChoice.colorToSave, kind) ?? autoColor} size={28} icon={icon} iconSize={16} ink={accountInk({ color: bankChoice.colorToSave, isCC: kind === 'credit' })} />}
         />
 
         {!editing ? (
@@ -332,7 +344,7 @@ const WalletScreen = () => {
           </>
         ) : null}
 
-        <BankField icon={icon} strings={strings.bankPicker} onPress={() => setBankVisible(true)} onClear={() => setIcon(kind === 'credit' ? 'credit-card-outline' : 'bank')} />
+        {bankChoice.field}
 
         <View style={{ gap: space.m }}>
           <FieldLabel>{t.chooseIconTxt}</FieldLabel>
@@ -364,7 +376,7 @@ const WalletScreen = () => {
           </View>
         </View>
 
-        {bank ? null : <ColorSwatches value={color} onChange={setColor} autoColor={autoColor} palette={kind} />}
+        {bankChoice.hasBank ? null : <ColorSwatches value={color} onChange={setColor} autoColor={autoColor} palette={kind} />}
 
         {/* Read from the live list so the status updates after a retry */}
         {editing ? (
@@ -372,20 +384,7 @@ const WalletScreen = () => {
         ) : null}
       </Sheet>
 
-      <BankPickerSheet
-        visible={bankVisible}
-        onClose={() => setBankVisible(false)}
-        selectedIcon={icon}
-        strings={strings.bankPicker}
-        onPick={(picked) => {
-          setIcon(bankIcon(picked.id))
-          if (!name.trim()) {
-            setName(picked.name)
-            setNameError(false)
-          }
-          setBankVisible(false)
-        }}
-      />
+      {bankChoice.picker}
 
       <ModalDelete
         modalVisible={deleteVisible}

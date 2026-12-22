@@ -1,6 +1,7 @@
 // Category and account icons are stored (locally and on the backend) as
 // MaterialCommunityIcons names. Map them to SF Symbols (iOS) + Material Symbols (Android).
-// Unknown names fall back to the original MaterialCommunityIcons glyph.
+// Unmapped names fall back to the original MaterialCommunityIcons glyph, and names neither knows to
+// GENERIC_SYMBOL (see MappedIcon).
 
 const MAP = {
   // Categories
@@ -59,8 +60,16 @@ const MAP = {
   cellphone: ['iphone', 'smartphone'],
 }
 
-/** @returns {{ sf: string, md: string } | null} */
+/** What an icon name nothing here knows is drawn as: the same glyph as 'shape-outline'. */
+export const GENERIC_SYMBOL = { sf: MAP['shape-outline'][0], md: MAP['shape-outline'][1] }
+
+/**
+ * The SF / Material symbol for a stored icon name. A `bank:<id>` logo reference (drawn by
+ * AccountTile where it can be) reads as the bank icon. Null for a name with no mapping: the caller
+ * draws its MaterialCommunityIcons glyph, or GENERIC_SYMBOL if there is none.
+ * @returns {{ sf: string, md: string } | null}
+ */
 export function symbolFor(mciName) {
-  const hit = MAP[mciName]
+  const hit = MAP[typeof mciName === 'string' && mciName.startsWith('bank:') ? 'bank' : mciName]
   return hit ? { sf: hit[0], md: hit[1] } : null
 }

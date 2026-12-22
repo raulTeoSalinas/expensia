@@ -3,7 +3,8 @@ import { View } from 'react-native'
 import { Image } from 'expo-image'
 import Text from '@components/Text'
 import { ColorTile } from '@components/ui'
-import { BANK_ICON_PREFIX, bankInitials, bankLogo, bankOf } from '@utils/banks'
+import { BANK_LOGOS } from '@constants/bankLogos'
+import { bankIdOf, bankInitials, bankOf } from '@utils/banks'
 import { brandEdge, inkOn, palette } from '@theme/colors'
 import { useColors } from '@context/themeContext'
 
@@ -14,9 +15,10 @@ import { useColors } from '@context/themeContext'
  */
 export function BankTile({ bank, size = 40 }) {
   useColors() // re-render on theme change: the fallback's outline depends on it
-  const [failed, setFailed] = useState(false)
-  const source = bankLogo(bank)
-  const showLogo = source && !failed
+  // Remembered per bank: the same tile showing another bank (a sheet's preview) tries its logo again
+  const [failedId, setFailedId] = useState(null)
+  const source = bank ? BANK_LOGOS[bank.id] ?? null : null
+  const showLogo = source && failedId !== bank.id
   const tile = {
     width: size,
     height: size,
@@ -30,7 +32,7 @@ export function BankTile({ bank, size = 40 }) {
   if (showLogo) {
     return (
       <View style={tile} accessibilityLabel={bank.name}>
-        <Image source={source} style={{ width: size, height: size }} contentFit="cover" onError={() => setFailed(true)} />
+        <Image source={source} style={{ width: size, height: size }} contentFit="cover" onError={() => setFailedId(bank.id)} />
       </View>
     )
   }
@@ -53,6 +55,6 @@ export default function AccountTile({ icon, color, size = 40, iconSize, ink }) {
   const bank = bankOf(icon)
   if (bank) return <BankTile bank={bank} size={size} />
   // A bank id this build doesn't know (say, from a newer catalog) shows the plain bank icon
-  const glyph = !icon || icon.startsWith(BANK_ICON_PREFIX) ? 'bank' : icon
+  const glyph = !icon || bankIdOf(icon) !== null ? 'bank' : icon
   return <ColorTile color={color} size={size} icon={glyph} iconSize={iconSize} ink={ink} />
 }

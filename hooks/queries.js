@@ -2,6 +2,7 @@ import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from '@tansta
 import { querySQL, queryOneSQL } from '../services/db'
 import Colors from '../constants/colors'
 import Category, { TRANSFER_CATEGORY_IDS } from '../utils/category'
+import { normalizeText } from '@utils/normalizeText'
 
 const TRANSFER_EXCLUSION = `AND (globalCategoryId IS NULL OR globalCategoryId NOT IN (${TRANSFER_CATEGORY_IDS.map(() => '?').join(',')}))`
 
@@ -69,15 +70,7 @@ export function useTransactions({ type = 'all' } = {}) {
   })
 }
 
-// ─── Accent normalization helpers ─────────────────────────────────────────────
-
-export function normalizeText(str) {
-  return str
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .trim()
-}
+// ─── Search text helpers (normalizeText lives in utils/normalizeText) ──────────
 
 // For LIKE ... ESCAPE '\\': makes %, _ and \\ in user text literal
 function escapeLike(str) {

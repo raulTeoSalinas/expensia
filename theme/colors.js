@@ -370,11 +370,14 @@ export function legibleOn(hex, background, min) {
 // on white cards the pale yellows and pastels (Banfeliz, Robinhood, Wise...).
 const BRAND_EDGE = { dark: { below: 2, edge: 3 }, light: { below: 1.6, edge: 2.2 } }
 
-/** The edge color for something filled with `hex` on the current theme's cards, or null if it reads on its own. */
-export function brandEdge(hex) {
+/**
+ * The edge color for something filled with `hex`, or null if it reads on its own. Measured against
+ * `background`, what is actually behind it: the theme's cards unless told otherwise.
+ */
+export function brandEdge(hex, background = colors.surfaceSolid) {
   const t = BRAND_EDGE[colors.scheme] ?? BRAND_EDGE.dark
-  if (!hex || contrastRatio(hex, colors.surfaceSolid) >= t.below) return null
-  return legibleOn(hex, colors.surfaceSolid, t.edge)
+  if (!hex || contrastRatio(hex, background) >= t.below) return null
+  return legibleOn(hex, background, t.edge)
 }
 
 /**
@@ -384,8 +387,11 @@ export function brandEdge(hex) {
  */
 export const bankColor = (account) => bankOf(account?.icon)?.brandColor ?? null
 
-/** The outline for an account's painted shapes when its brand color has too little contrast; null otherwise. */
-export const accountEdge = (account) => brandEdge(bankColor(account))
+/**
+ * The outline for an account's painted shapes when its brand color has too little contrast with
+ * `background` (the cards by default); null otherwise.
+ */
+export const accountEdge = (account, background) => brandEdge(bankColor(account), background)
 
 /** Each account keeps one color everywhere: its icon tile, its slice of split bars. */
 export const accountColor = (account) => {
@@ -421,13 +427,8 @@ export const accountColorMap = (accounts) => {
  */
 const LIGHT_FILL = 0.36
 export function inkOn(hex) {
-  const lin = (c) => {
-    const v = parseInt(c, 16) / 255
-    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
-  }
   const h = String(hex).replace('#', '')
-  const l = 0.2126 * lin(h.slice(0, 2)) + 0.7152 * lin(h.slice(2, 4)) + 0.0722 * lin(h.slice(4, 6))
-  if (l <= LIGHT_FILL) return palette.white
+  if (relLuminance(h) <= LIGHT_FILL) return palette.white
   const shade = (i) => Math.round(parseInt(h.slice(i, i + 2), 16) * 0.22).toString(16).padStart(2, '0')
   return `#${shade(0)}${shade(2)}${shade(4)}`
 }

@@ -13,8 +13,8 @@ import { es, en } from '@utils/languages'
 import haptics from '@utils/haptics'
 import { accountColor, accountEdge, accountInk, colorInPalette, palette } from '@theme/colors'
 import AccountTile, { BankTile } from '@components/AccountTile'
-import BankPickerSheet, { BankField } from '@components/BankPicker'
-import { bankIcon, bankOf } from '@utils/banks'
+import { useBankChoice } from '@components/BankPicker'
+import { accountFallbackIcon, bankOf } from '@utils/banks'
 import ColorSwatches from '@components/ColorSwatches'
 import { font, radius, space } from '@theme/tokens'
 
@@ -242,20 +242,24 @@ export function SplitBar({ label, accounts, isCC = false }) {
         </Text>
       </View>
       <View style={{ flexDirection: 'row', height: 10, gap: 3 }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        {accounts.map((a, i) => (
-          <Animated.View
-            key={a.id}
-            layout={rowLayout}
-            style={{
-              flex: empty ? 1 : Math.max(amounts[i], total * 0.02),
-              borderRadius: 5,
-              backgroundColor: accountColor(a),
-              borderWidth: accountEdge(a) ? 1 : 0,
-              borderColor: accountEdge(a) ?? 'transparent',
-              opacity: empty || amounts[i] === 0 ? 0.35 : 1,
-            }}
-          />
-        ))}
+        {accounts.map((a, i) => {
+          // The bar sits on the screen's own background, not on a card: measure the brand color there
+          const edge = accountEdge(a, colors.background)
+          return (
+            <Animated.View
+              key={a.id}
+              layout={rowLayout}
+              style={{
+                flex: empty ? 1 : Math.max(amounts[i], total * 0.02),
+                borderRadius: 5,
+                backgroundColor: accountColor(a),
+                borderWidth: edge ? 1 : 0,
+                borderColor: edge ?? 'transparent',
+                opacity: empty || amounts[i] === 0 ? 0.35 : 1,
+              }}
+            />
+          )
+        })}
       </View>
     </View>
   )
@@ -303,14 +307,25 @@ export function AccountSheet({ visible, onClose, onSave, onDelete, account, prev
   const colors = useColors()
   const t = strings.createAccountsScreen
   const editing = !!account
-  const fallbackIcon = isCC ? 'credit-card-outline' : 'bank'
+  const fallbackIcon = accountFallbackIcon(isCC)
   const [name, setName] = useState('')
   const [icon, setIcon] = useState(fallbackIcon)
   const [color, setColor] = useState(null) // a picked color's name, null = automatic
   const kind = isCC ? 'credit' : 'liquid'
   const [nameError, setNameError] = useState(false)
-  const [bankVisible, setBankVisible] = useState(false)
-  const bank = bankOf(icon) // a bank logo instead of an icon: its brand color replaces the swatches
+  // A bank logo instead of an icon: its brand color replaces the swatches
+  const bankChoice = useBankChoice({
+    icon,
+    setIcon,
+    name,
+    setName: (v) => {
+      setName(v)
+      setNameError(false)
+    },
+    isCC,
+    color,
+    strings: strings.bankPicker,
+  })
 
   // Start from the tapped account each time the sheet opens.
   useEffect(() => {
@@ -322,8 +337,8 @@ export function AccountSheet({ visible, onClose, onSave, onDelete, account, prev
   }, [visible, account, fallbackIcon, kind])
 
   const autoTone = accountColor({ id: account?.id ?? previewId ?? 1, isCC })
-  const tone = accountColor({ id: account?.id ?? previewId ?? 1, isCC, color: bank ? null : color })
-  const ink = accountInk({ color, isCC })
+  const tone = accountColor({ id: account?.id ?? previewId ?? 1, isCC, color: bankChoice.colorToSave })
+  const ink = accountInk({ color: bankChoice.colorToSave, isCC })
   const title = editing ? (isCC ? t.editCardTitle : t.editAccountTitle) : isCC ? t.newCardTitle : t.modalAddAccountTitle
 
   const submit = () => {
@@ -334,30 +349,14 @@ export function AccountSheet({ visible, onClose, onSave, onDelete, account, prev
       return
     }
     haptics.success()
-    onSave({ name: trimmed, icon, color: bank ? null : color })
+    onSave({ name: trimmed, icon, color: bankChoice.colorToSave })
   }
 
   return (
     <>
     <Sheet visible={visible} onClose={onClose} title={title} footer={<Button title={editing ? t.saveBtn : t.createBtnTxt} onPress={submit} />}>
       <View style={{ alignItems: 'center', gap: space.l, paddingTop: space.s }}>
-        {bank ? (
-          <BankTile bank={bank} size={76} />
-        ) : (
-          <View
-            style={{
-              width: 76,
-              height: 76,
-              borderRadius: 22,
-              borderCurve: 'continuous',
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: tone,
-            }}
-          >
-            <MappedIcon name={icon} size={36} color={ink} />
-          </View>
-        )}
+        <AccountTile icon={icon} color={tone} size={76} iconSize={36} ink={ink} />
         <BottomSheetTextInput
           value={name}
           onChangeText={(v) => {
@@ -390,7 +389,7 @@ export function AccountSheet({ visible, onClose, onSave, onDelete, account, prev
         />
       </View>
 
-      <BankField icon={icon} strings={strings.bankPicker} onPress={() => setBankVisible(true)} onClear={() => setIcon(fallbackIcon)} />
+      {bankChoice.field}
 
       <View style={{ gap: space.m }}>
         <FieldLabel>{t.chooseIconTxt}</FieldLabel>
@@ -422,7 +421,7 @@ export function AccountSheet({ visible, onClose, onSave, onDelete, account, prev
         </View>
       </View>
 
-      {bank ? null : <ColorSwatches value={color} onChange={setColor} autoColor={autoTone} palette={kind} />}
+      {bankChoice.hasBank ? null : <ColorSwatches value={color} onChange={setColor} autoColor={autoTone} palette={kind} />}
 
       {editing ? (
         <HapticPressable
@@ -439,20 +438,7 @@ export function AccountSheet({ visible, onClose, onSave, onDelete, account, prev
         </HapticPressable>
       ) : null}
     </Sheet>
-    <BankPickerSheet
-      visible={bankVisible}
-      onClose={() => setBankVisible(false)}
-      selectedIcon={icon}
-      strings={strings.bankPicker}
-      onPick={(picked) => {
-        setIcon(bankIcon(picked.id))
-        if (!name.trim()) {
-          setName(picked.name)
-          setNameError(false)
-        }
-        setBankVisible(false)
-      }}
-    />
+    {bankChoice.picker}
     </>
   )
 }

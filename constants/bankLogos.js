@@ -1,4 +1,4 @@
-// Generated from constants/banks.json: one bundled 128x128 logo per institution (assets/banks/<id>.png).
+// Generated from constants/banks.json: one bundled 256x256 logo per institution (assets/banks/<id>.png).
 // Metro needs a literal require for each image, so this map lists them all.
 export const BANK_LOGOS = {
   'acorns-us': require('../assets/banks/acorns-us.png'),
