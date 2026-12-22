@@ -140,6 +140,8 @@ function RootStack() {
           }}
         />
         <Stack.Screen name="transaction" options={{ ...inlineHeaderOptions(), presentation: 'modal', title: '' }} />
+        {/* Pay a card or move money between accounts (screens/PayScreen) */}
+        <Stack.Screen name="pay" options={{ ...inlineHeaderOptions(), presentation: 'modal', title: '' }} />
         <Stack.Screen
           name="day/[date]"
           options={{
