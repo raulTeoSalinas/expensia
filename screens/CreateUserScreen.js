@@ -1,6 +1,6 @@
-import { useState } from 'react'
-import { KeyboardAvoidingView, ScrollView, TextInput, View } from 'react-native'
-import { SafeAreaView } from 'react-native-safe-area-context'
+import { useEffect, useState } from 'react'
+import { Keyboard, KeyboardAvoidingView, ScrollView, TextInput, View } from 'react-native'
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated'
 import { router } from 'expo-router'
 import Text from '@components/Text'
@@ -34,6 +34,17 @@ const CreateUserScreen = () => {
   const [focused, setFocused] = useState(false)
   const [language, setLanguage] = useState(deviceLanguage)
   const [showLanguages, setShowLanguages] = useState(false)
+  const insets = useSafeAreaInsets()
+  // With the keyboard up the actions sit right on it, without the home indicator's inset
+  const [keyboardUp, setKeyboardUp] = useState(false)
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardWillShow', () => setKeyboardUp(true))
+    const hide = Keyboard.addListener('keyboardWillHide', () => setKeyboardUp(false))
+    return () => {
+      show.remove()
+      hide.remove()
+    }
+  }, [])
 
   const strings = language === 'en' ? en : es
   const t = strings.createUserScreen
@@ -53,7 +64,8 @@ const CreateUserScreen = () => {
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
-        <SafeAreaView edges={['top', 'bottom']} style={{ flex: 1 }}>
+        {/* The actions stay out of the scroll view, under it, so the keyboard pushes them up with it */}
+        <SafeAreaView edges={['top']} style={{ flex: 1 }}>
           <ScrollView
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="interactive"
@@ -138,26 +150,27 @@ const CreateUserScreen = () => {
               />
             </Animated.View>
 
-            <View style={{ marginTop: space.xl, gap: space.l }}>
-              <Button title={t.acceptBtn} onPress={handleStart} />
-              <HapticPressable
-                haptic="light"
-                pressScale={0.97}
-                onPress={() => {
-                  setAuthLanguage(language)
-                  setAuthName(name)
-                  router.push('/auth')
-                }}
-                style={{ alignSelf: 'center', paddingVertical: space.xs }}
-                accessibilityRole="button"
-              >
-                <Text variant="subhead" color="tertiaryLabel">
-                  {t.haveAccount}
-                  <Text variant="subhead" weight="bold" color="label">{t.signIn}</Text>
-                </Text>
-              </HapticPressable>
-            </View>
           </ScrollView>
+
+          <View style={{ paddingHorizontal: gutter, paddingTop: space.m, paddingBottom: keyboardUp ? space.m : Math.max(insets.bottom, space.m), gap: space.l }}>
+            <Button title={t.acceptBtn} onPress={handleStart} />
+            <HapticPressable
+              haptic="light"
+              pressScale={0.97}
+              onPress={() => {
+                setAuthLanguage(language)
+                setAuthName(name)
+                router.push('/auth')
+              }}
+              style={{ alignSelf: 'center', paddingVertical: space.xs }}
+              accessibilityRole="button"
+            >
+              <Text variant="subhead" color="tertiaryLabel">
+                {t.haveAccount}
+                <Text variant="subhead" weight="bold" color="label">{t.signIn}</Text>
+              </Text>
+            </HapticPressable>
+          </View>
         </SafeAreaView>
       </KeyboardAvoidingView>
 
