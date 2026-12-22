@@ -76,9 +76,11 @@ export async function initDB() {
 
     -- Apple Pay payments captured by the Shortcuts action that still need an account or a
     -- category ("por completar"). Local only: never synced; saving one makes a normal transaction.
+    -- amount 0: Wallet's amount couldn't be read (the form asks for it).
     CREATE TABLE IF NOT EXISTS pending_payments (
       id TEXT PRIMARY KEY,
       amount REAL NOT NULL,
+      currency TEXT,
       merchant TEXT,
       cardName TEXT,
       accountId TEXT,
@@ -111,6 +113,11 @@ export async function initDB() {
     }
   }
   await db.execAsync('CREATE INDEX IF NOT EXISTS idx_transactions_transfer ON transactions(transferId)')
+  // An Apple Pay payment's currency when it wasn't pesos: its code ("USD"), or the sign Wallet wrote
+  const pendingColumns = (await db.getAllAsync('PRAGMA table_info(pending_payments)')).map(c => c.name)
+  if (!pendingColumns.includes('currency')) {
+    await db.execAsync('ALTER TABLE pending_payments ADD COLUMN currency TEXT')
+  }
   return db
 }
 

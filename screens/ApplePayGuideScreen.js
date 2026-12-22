@@ -17,6 +17,10 @@ const SAMPLES = [
   { amount: '85.00', merchant: 'Oxxo', card: 'BBVA' },
   { amount: '249.90', merchant: 'Cinépolis', card: 'Nu' },
   { amount: '1,250.00', merchant: 'Liverpool', card: 'Tarjeta Digital' },
+  // Not in pesos: imported as it is, flagged so the user checks the amount
+  { amount: 'US$12.50', merchant: 'Amazon', card: 'Nu' },
+  // An amount that doesn't read: saved without one, the form asks for it
+  { amount: '—', merchant: 'Starbucks', card: 'BBVA' },
 ]
 let nextSample = 0
 
@@ -154,7 +158,8 @@ const ApplePayGuideScreen = () => {
   const [simulated, setSimulated] = useState(false)
 
   const simulate = () => {
-    // In turn: one that matches an account (BBVA), then Nu, then a card that matches none
+    // In turn: one that matches an account (BBVA), then Nu, then a card that matches none, then one
+    // in dollars and one without a readable amount
     const sample = SAMPLES[nextSample++ % SAMPLES.length]
     simulatePayment(sample)
     haptics.success()

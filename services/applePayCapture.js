@@ -10,9 +10,14 @@ import { querySQL, queryOneSQL, runSQL } from './db'
 // Apple Pay payments captured by the "Registrar pago con Apple Pay" Shortcuts action (Wallet's
 // Transaction automation). The action saves each one in the App Group and shows a Live Activity
 // with category buttons. The app imports every one into pending_payments, the local "por completar"
-// inbox, when it opens: nothing becomes an expense until the user reviews it in the form and taps
-// Save. A tap on the activity opens that payment's form (expensia://pending?id=..., with &cat= and
-// &kind= when it was a category button). No server change: the inbox never leaves the device.
+// inbox, each time it comes to the foreground (never while iOS runs it in the background for the
+// action): nothing becomes an expense until the user reviews it in the form and taps Save. A tap on
+// the activity opens that payment's form (expensia://pending?id=..., with &cat= and &kind= when it
+// was a category button). The activity stays until its payment is saved or discarded, or for an
+// hour at most. No server change: the inbox never leaves the device.
+//
+// amount 0 in pending_payments means Wallet's amount couldn't be read: the form asks for it.
+// currency is set only when the payment wasn't in pesos ("USD"); the amount is never converted.
 
 export const captureSupported = () => Platform.OS === 'ios' && isCaptureAvailable()
 
@@ -97,44 +102,48 @@ export function importCapturedPayments() {
   return running
 }
 
+const text = (value) => (typeof value === 'string' && value.trim() ? value.trim() : null)
+const DAY = /^\d{4}-\d{2}-\d{2}$/
+
 async function importNow() {
+  // Activities past their hour end; the others stay until their payment is saved or discarded
+  endActivities([], 3600)
   const captured = readPending()
-  if (!captured.length) {
-    endActivities([], 3600)
-    return 0
-  }
+  if (!captured.length) return 0
   const accounts = await querySQL('SELECT * FROM accounts')
   const done = []
   let toInbox = 0
   for (const p of captured) {
-    const amount = Number(p.amount)
-    if (!p.id || !(amount > 0)) {
-      done.push(p.id)
-      continue
-    }
+    // An entry without an id can't be imported or named: removePending drops it with the rest
+    const id = text(p?.id)
+    if (!id) continue
+    const amount = Number(p.amount) > 0 ? Number(p.amount) : 0
     const account = accounts.find((a) => String(a.id) === String(p.accountId)) ?? matchAccount(p.card, accounts)
+    const created = Number(p.createdAt) > 0 ? Number(p.createdAt) * 1000 : Date.now()
     try {
       // OR IGNORE: imported once, even if the App Group still lists it after a failed cleanup
       await runSQL(
         `INSERT OR IGNORE INTO pending_payments
-           (id, amount, merchant, cardName, accountId, date, createdAt)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [p.id, amount, p.merchant ?? null, p.card ?? null, account?.id ?? null,
-         p.date, new Date((Number(p.createdAt) || Date.now() / 1000) * 1000).toISOString()]
+           (id, amount, currency, merchant, cardName, accountId, date, createdAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [id, amount, text(p.currency), text(p.merchant), text(p.card), account?.id ?? null,
+         DAY.test(p.date ?? '') ? p.date : isoDaysAgo(0), new Date(created).toISOString()]
       )
       toInbox++
-      done.push(p.id)
+      done.push(id)
     } catch {
       // Stays in the App Group: the next opening tries again
     }
   }
   removePending(done)
-  // Its activity would otherwise keep offering buttons for a payment that's already here
-  endActivities(done, 3600)
   return toInbox
 }
 
-export const deletePendingPayment = (id) => runSQL('DELETE FROM pending_payments WHERE id = ?', [id])
+/** Discards an inbox payment, and ends its activity. */
+export async function deletePendingPayment(id) {
+  await runSQL('DELETE FROM pending_payments WHERE id = ?', [String(id)])
+  endActivities([String(id)])
+}
 
 /**
  * A category from the activity's link (expensia://pending?...&cat=&kind=), if it still exists:
@@ -163,7 +172,9 @@ export function openPendingPayment(p, { replace = false } = {}) {
   const params = {
     typeTrans: 'e',
     pendingId: p.id,
-    prefillAmount: String(p.amount),
+    // Without an amount (0) the form starts empty and asks for it
+    ...(Number(p.amount) > 0 ? { prefillAmount: String(p.amount) } : {}),
+    ...(p.currency ? { pendingCurrency: p.currency } : {}),
     prefillDescription: p.merchant ?? '',
     prefillDate: p.date,
     ...(p.accountId ? { prefillLocalAccountId: String(p.accountId) } : {}),

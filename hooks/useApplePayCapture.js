@@ -7,8 +7,13 @@ import { captureSupported, importCapturedPayments, writeCaptureContext } from '.
 
 /**
  * Brings in the Apple Pay payments captured while the app was closed (see services/applePayCapture),
- * and refreshes what the Shortcuts action reads (category buttons, accounts), each time the app
- * opens or comes back to the foreground. iOS builds with the action only; elsewhere it does nothing.
+ * and refreshes what the Shortcuts action reads (category buttons, accounts), each time the app is
+ * in the foreground: on mount if it's active, and on every return to active. iOS builds with the
+ * action only; elsewhere it does nothing.
+ *
+ * Never in the background: the action runs in the app's process, and with the app closed iOS
+ * launches it in the background for that, which mounts this too. Importing does no harm now (it
+ * leaves the activities alone), but the payment belongs to the next time the user opens the app.
  */
 export default function useApplePayCapture() {
   const { user } = use(ExpensiaContext)
@@ -27,14 +32,11 @@ export default function useApplePayCapture() {
         console.log('Apple Pay import failed:', e)
       }
     }
-    run()
-    // Only a real return from the background counts as opening the app. An alert, Control
-    // Center or locking the screen bounces through inactive → active, and importing then would
-    // end the activity the user is about to see on the lock screen.
-    let last = AppState.currentState
+    if (AppState.currentState === 'active') run()
+    // An alert or Control Center bounces through inactive → active: importing again then finds
+    // nothing new and costs one App Group read
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active' && last === 'background') run()
-      last = state
+      if (state === 'active') run()
     })
     return () => sub.remove()
   }, [hasUser, lang, qc])

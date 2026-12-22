@@ -23,10 +23,10 @@ import getCurrentDate from '@utils/getCurrentDay'
 import { es, en } from '@utils/languages'
 import { formatDayHeader } from '@utils/dates'
 import haptics from '@utils/haptics'
-import { ExpensiaContext } from '@context/expensiaContext'
+import { ExpensiaContext, PENDING_ALREADY_SAVED } from '@context/expensiaContext'
 import { QK, useAccounts, useTransaction, useCustomCategories } from '@hooks/queries'
-import { deletePendingPayment, pendingFormOpened } from '../services/applePayCapture'
-import { queryOneSQL } from '../services/db'
+import { pendingFormOpened } from '../services/applePayCapture'
+import { endActivities } from '../modules/expensia-capture'
 import Category, { PICKABLE_CATEGORIES } from '@utils/category'
 import { sortAccountsByName } from '@utils/sortAccountsByName'
 import { sortCategoriesByDisplayName } from '@utils/sortCategoriesByDisplayName'
@@ -122,6 +122,8 @@ const TransactionScreen = () => {
     const pendingId              = route.params?.pendingId              ?? null
     const prefillLocalAccountId  = route.params?.prefillLocalAccountId  ?? null
     const prefillLocalCustomCategoryId = route.params?.prefillLocalCustomCategoryId ?? null
+    // Its currency when Wallet showed another one than pesos ("USD"): the amount came as it was
+    const pendingCurrency        = route.params?.pendingCurrency        ?? null
     const isFromIA               = prefillTranscript != null
     // True for both voice (has transcript) and image/PDF (no transcript but has other prefill data)
     const hasAIPrefill           = isFromIA || pendingId != null || prefillAmount != null || prefillGlobalCategoryId != null || prefillCustomCategoryId != null
@@ -320,14 +322,14 @@ const TransactionScreen = () => {
             setModalSelectVisible(true)
             return
         }
-        const amount = text.replace(/,/g, '')
-        setIsSaving(true)
-        // An inbox payment already saved (from another form for the same payment): don't add it twice
-        if (pendingId && !(await queryOneSQL('SELECT id FROM pending_payments WHERE id = ?', [String(pendingId)]).catch(() => ({ id: pendingId })))) {
-            setIsSaving(false)
-            leave()
+        if (pendingId && !selectedCategory) {
+            // An Apple Pay payment comes without a category: ask for it, never a silent default
+            haptics.warning()
+            setModalSelectCategoryVisible(true)
             return
         }
+        const amount = text.replace(/,/g, '')
+        setIsSaving(true)
 
         const isGlobalCat = selectedCategory && Category.some(c => c.id === selectedCategory.id)
         const globalCategoryId = isGlobalCat ? selectedCategory.id : null
@@ -335,15 +337,26 @@ const TransactionScreen = () => {
 
         try {
             if (!idTransactionClicked) {
-                await addTransaction({
-                    type: typeTrans,
-                    amount,
-                    accountId: selectedValue.id,
-                    date: selectedDate,
-                    globalCategoryId,
-                    customCategoryId,
-                    description: txtDescription
-                })
+                try {
+                    // An inbox payment leaves the inbox in the same SQLite transaction
+                    await addTransaction({
+                        type: typeTrans,
+                        amount,
+                        accountId: selectedValue.id,
+                        date: selectedDate,
+                        globalCategoryId,
+                        customCategoryId,
+                        description: txtDescription,
+                        pendingId,
+                    })
+                } catch (e) {
+                    // Already saved from another form for the same payment: nothing to add
+                    if (e?.message !== PENDING_ALREADY_SAVED) throw e
+                    qc.invalidateQueries({ queryKey: QK.pendingPayments })
+                    endActivities([String(pendingId)])
+                    leave()
+                    return
+                }
             } else {
                 await editTransaction(idTransactionClicked, {
                     type: typeTrans,
@@ -363,8 +376,9 @@ const TransactionScreen = () => {
                 ).catch(() => {})
             }
             if (pendingId) {
-                await deletePendingPayment(pendingId).catch(() => {})
                 qc.invalidateQueries({ queryKey: QK.pendingPayments })
+                // Saved: its Live Activity is done
+                endActivities([String(pendingId)])
             }
             haptics.success()
             leave()
@@ -446,6 +460,14 @@ const TransactionScreen = () => {
                     align="left"
                 />
                 <Rule color={tone} height={2} />
+                {pendingCurrency ? (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s }}>
+                        <Icon name="exclamationmark.triangle.fill" md="warning" size={14} color={colors.warning} />
+                        <Text variant="footnote" weight="medium" style={{ flex: 1 }}>
+                            {strings.applePay.foreignCurrency.replace('{currency}', pendingCurrency)}
+                        </Text>
+                    </View>
+                ) : null}
             </View>
 
             {isFromIA ? (

@@ -29,6 +29,14 @@ private struct Copy {
   var kicker: String { "APPLE PAY" }
   var openToFinish: String { lang == "en" ? "Open Expensia to finish it" : "Ábrelo en Expensia para completarlo" }
   var other: String { lang == "en" ? "Other" : "Otra" }
+  /// In place of the amount when Wallet's couldn't be read
+  var noAmount: String { lang == "en" ? "Apple Pay payment" : "Pago con Apple Pay" }
+}
+
+/// The amount, or "Pago con Apple Pay" without one
+@available(iOS 17.0, *)
+private func headline(_ attributes: PaymentActivityAttributes) -> String {
+  attributes.amountText.isEmpty ? Copy(lang: attributes.lang).noAmount : attributes.amountText
 }
 
 @available(iOS 17.0, *)
@@ -38,7 +46,8 @@ private func detailLine(_ attributes: PaymentActivityAttributes) -> String {
 
 @available(iOS 17.0, *)
 private func shortAmount(_ text: String) -> String {
-  text.hasSuffix(".00") ? String(text.dropLast(3)) : text
+  if text.isEmpty { return "—" }
+  return text.hasSuffix(".00") ? String(text.dropLast(3)) : text
 }
 
 @available(iOS 17.0, *)
@@ -112,8 +121,8 @@ private struct LockScreenView: View {
           .frame(width: 32, height: 32)
           .background(Circle().fill(lime))
         VStack(alignment: .leading, spacing: 0) {
-          Text(attributes.amountText)
-            .font(.system(size: 24, weight: .bold, design: .rounded))
+          Text(headline(attributes))
+            .font(.system(size: attributes.amountText.isEmpty ? 20 : 24, weight: .bold, design: .rounded))
             .foregroundStyle(.white)
             .minimumScaleFactor(0.7)
             .lineLimit(1)
@@ -163,11 +172,13 @@ struct PaymentLiveActivity: Widget {
               .tracking(1)
               .foregroundStyle(lime)
               .lineLimit(1)
-            Text(attributes.amountText)
-              .font(.system(size: 22, weight: .bold, design: .rounded))
+            // Without an amount, "Pago con Apple Pay" takes two short lines: the region is narrow
+            Text(headline(attributes))
+              .font(.system(size: attributes.amountText.isEmpty ? 15 : 22, weight: .bold, design: .rounded))
               .foregroundStyle(.white)
-              .lineLimit(1)
+              .lineLimit(attributes.amountText.isEmpty ? 2 : 1)
               .minimumScaleFactor(0.7)
+              .fixedSize(horizontal: false, vertical: true)
           }
           .padding(.leading, 8)
         }

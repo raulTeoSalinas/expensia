@@ -43,6 +43,15 @@ const PendingPaymentsScreen = () => {
   // The user reviews it and saves; nothing is saved here.
   const { id: openId, cat, kind } = useLocalSearchParams()
   const [opening, setOpening] = useState(!!openId)
+  // Opened from Summary: payments captured while the app stayed in front come in too
+  useEffect(() => {
+    if (openId) return
+    importCapturedPayments()
+      .then((n) => n && qc.invalidateQueries({ queryKey: QK.pendingPayments }))
+      .catch(() => {})
+    // Once, on opening
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   useEffect(() => {
     if (!openId) return
     // Its form is already open (the same link twice): back to it, no second form
@@ -107,8 +116,22 @@ const PendingPaymentsScreen = () => {
                     <Text variant="footnote" color="secondaryLabel" numberOfLines={1}>
                       {detail}
                     </Text>
+                    {p.currency ? (
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                        <Icon name="exclamationmark.triangle.fill" md="warning" size={12} color={colors.warning} />
+                        <Text variant="footnote" weight="medium" numberOfLines={2} style={{ flex: 1 }}>
+                          {t.foreignCurrency.replace('{currency}', p.currency)}
+                        </Text>
+                      </View>
+                    ) : null}
                   </View>
-                  <Money amount={p.amount} variant="amountS" style={{ fontSize: 16 }} />
+                  {p.amount > 0 ? (
+                    <Money amount={p.amount} variant="amountS" style={{ fontSize: 16 }} />
+                  ) : (
+                    <Text variant="subhead" color="secondaryLabel">
+                      {t.noAmount}
+                    </Text>
+                  )}
                 </HapticPressable>
                 {confirmingId === p.id ? (
                   <HapticPressable

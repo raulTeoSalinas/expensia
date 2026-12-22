@@ -10,9 +10,12 @@ import Toast from 'react-native-toast-message'
 import { es, en } from '../utils/languages'
 import { getAuthLanguage } from '@utils/authLanguage'
 import { findTransferPartner } from '@utils/transfers'
-import { clearCapture } from '../modules/expensia-capture'
+import { clearCapture, endActivities } from '../modules/expensia-capture'
 
 export const ExpensiaContext = createContext(null)
+
+// addTransaction's error when its Apple Pay payment was already saved as an expense
+export const PENDING_ALREADY_SAVED = 'PENDING_ALREADY_SAVED'
 
 export function generateId() {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
@@ -189,6 +192,8 @@ const ExpensiaContextProvider = ({ children }) => {
     await runSQL('DELETE FROM sync_tombstones')
     await runSQL('DELETE FROM pending_payments')
     clearCapture()
+    // Their payments are gone with the inbox: every activity still showing ends (older than 0 s)
+    endActivities([], 0)
     setUser(null)
     qc.clear()
   }
@@ -418,11 +423,18 @@ const ExpensiaContextProvider = ({ children }) => {
     }
   }
 
-  async function addTransaction({ type, amount, accountId, date, globalCategoryId, customCategoryId, description }) {
+  // pendingId: an Apple Pay payment of the "por completar" inbox becoming this expense. It leaves
+  // the inbox in the same SQLite transaction, so it can't become two expenses (two forms, a double
+  // tap): if it's already gone, nothing is added and this throws PENDING_ALREADY_SAVED.
+  async function addTransaction({ type, amount, accountId, date, globalCategoryId, customCategoryId, description, pendingId }) {
     const id = generateId()
     try {
       const delta = type === 'i' ? parseFloat(amount) : -parseFloat(amount)
       await withBalance(async (tx) => {
+        if (pendingId) {
+          const taken = await tx.run('DELETE FROM pending_payments WHERE id = ?', [String(pendingId)])
+          if (!taken?.changes) throw new Error(PENDING_ALREADY_SAVED)
+        }
         await tx.run(
           `INSERT INTO transactions (id, type, amount, date, description, accountId, globalCategoryId, customCategoryId, syncStatus)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -443,6 +455,7 @@ const ExpensiaContextProvider = ({ children }) => {
       }
       return id
     } catch (e) {
+      if (e?.message === PENDING_ALREADY_SAVED) throw e
       showToast('LOCAL_ERROR', isLoggedIn, logout, toastT())
       throw new Error('Failed to save transaction')
     }

@@ -690,6 +690,9 @@ export const es = {
         listHint: "Pagos con Apple Pay que aún no guardas. Toca uno para revisarlo y guardarlo.",
         noAccount: "Sin cuenta",
         untitled: "Pago con Apple Pay",
+        noAmount: "Sin monto",
+        // {currency}: what Wallet wrote next to the amount ("USD", "€"); the amount isn't converted
+        foreignCurrency: "Pago en {currency}: revisa el monto",
         discard: "Descartar",
         discardDesc: "Se quita de la lista sin registrarlo.",
         settingsRow: "Pagos con Apple Pay",
@@ -1434,6 +1437,9 @@ export const en = {
         listHint: "Apple Pay payments you haven't saved yet. Tap one to review and save it.",
         noAccount: "No account",
         untitled: "Apple Pay payment",
+        noAmount: "No amount",
+        // {currency}: what Wallet wrote next to the amount ("USD", "€"); the amount isn't converted
+        foreignCurrency: "Paid in {currency}: check the amount",
         discard: "Discard",
         discardDesc: "It leaves the list without being logged.",
         settingsRow: "Apple Pay payments",
