@@ -12,7 +12,7 @@ import { getAuthLanguage } from '@utils/authLanguage'
 
 export const ExpensiaContext = createContext(null)
 
-function generateId() {
+export function generateId() {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
     const r = (Math.random() * 16) | 0
     return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16)
@@ -214,15 +214,16 @@ const ExpensiaContextProvider = ({ children }) => {
     })()
   }
 
-  async function addAccount(name, icon, isCC, initialAmount = 0) {
+  // `color` is a picked color's name (theme/colors itemColors), or null for the automatic one
+  async function addAccount(name, icon, isCC, initialAmount = 0, color = null) {
     const id = generateId()
     try {
       await inTransaction(async (tx) => {
         await tx.run(
-          'INSERT INTO accounts (id, name, icon, isCC, amount, syncStatus) VALUES (?, ?, ?, ?, ?, ?)',
-          [id, name, icon, isCC ? 1 : 0, initialAmount, isLoggedIn ? 'pending' : 'local']
+          'INSERT INTO accounts (id, name, icon, isCC, amount, color, syncStatus) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          [id, name, icon, isCC ? 1 : 0, initialAmount, color ?? null, isLoggedIn ? 'pending' : 'local']
         )
-        if (isLoggedIn) await stageChange(tx, 'account', 'CREATE', id, { name, icon, isCC: !!isCC, amount: initialAmount })
+        if (isLoggedIn) await stageChange(tx, 'account', 'CREATE', id, { name, icon, isCC: !!isCC, amount: initialAmount, color: color ?? null })
       })
       invalidateAccountQueries()
 
@@ -238,11 +239,11 @@ const ExpensiaContextProvider = ({ children }) => {
     }
   }
 
-  async function editAccount(id, name, icon) {
+  async function editAccount(id, name, icon, color = null) {
     try {
       await inTransaction(async (tx) => {
-        await tx.run('UPDATE accounts SET name = ?, icon = ? WHERE id = ?', [name, icon, id])
-        if (isLoggedIn) await stageChange(tx, 'account', 'UPDATE', id, { name, icon })
+        await tx.run('UPDATE accounts SET name = ?, icon = ?, color = ? WHERE id = ?', [name, icon, color ?? null, id])
+        if (isLoggedIn) await stageChange(tx, 'account', 'UPDATE', id, { name, icon, color: color ?? null })
       })
       invalidateAccountQueries()
 
@@ -487,15 +488,15 @@ const ExpensiaContextProvider = ({ children }) => {
 
   // ─── Custom Categories ─────────────────────────────────────────────────────
 
-  async function addCustomCategory(name, type, icon) {
-    const id = generateId()
+  // `id` lets the sheet preview the automatic color, which comes from the id, before saving
+  async function addCustomCategory(name, type, icon, color = null, id = generateId()) {
     try {
       await inTransaction(async (tx) => {
         await tx.run(
-          'INSERT INTO custom_categories (id, name, type, icon, syncStatus) VALUES (?, ?, ?, ?, ?)',
-          [id, name, type, icon, isLoggedIn ? 'pending' : 'local']
+          'INSERT INTO custom_categories (id, name, type, icon, color, syncStatus) VALUES (?, ?, ?, ?, ?, ?)',
+          [id, name, type, icon, color ?? null, isLoggedIn ? 'pending' : 'local']
         )
-        if (isLoggedIn) await stageChange(tx, 'customCategory', 'CREATE', id, { name, type, icon })
+        if (isLoggedIn) await stageChange(tx, 'customCategory', 'CREATE', id, { name, type, icon, color: color ?? null })
       })
       qc.invalidateQueries({ queryKey: QK.customCategories })
 
@@ -504,18 +505,18 @@ const ExpensiaContextProvider = ({ children }) => {
       } else {
         showToast(null, false, logout, toastT())
       }
-      return { id, name, type, icon }
+      return { id, name, type, icon, color: color ?? null }
     } catch {
       showToast('LOCAL_ERROR', isLoggedIn, logout, toastT())
       throw new Error('Failed to save category')
     }
   }
 
-  async function editCustomCategory(id, name, icon) {
+  async function editCustomCategory(id, name, icon, color = null) {
     try {
       await inTransaction(async (tx) => {
-        await tx.run('UPDATE custom_categories SET name = ?, icon = ? WHERE id = ?', [name, icon, id])
-        if (isLoggedIn) await stageChange(tx, 'customCategory', 'UPDATE', id, { name, icon })
+        await tx.run('UPDATE custom_categories SET name = ?, icon = ?, color = ? WHERE id = ?', [name, icon, color ?? null, id])
+        if (isLoggedIn) await stageChange(tx, 'customCategory', 'UPDATE', id, { name, icon, color: color ?? null })
       })
       qc.invalidateQueries({ queryKey: QK.customCategories })
 

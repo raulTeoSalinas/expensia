@@ -512,6 +512,16 @@ export const es = {
         deleteCatTitle: "¿Borrar categoría?",
         deleteCatDesc: "La categoría se eliminará. Las transacciones existentes no se verán afectadas.",
     },
+    // The color row under the icons, for accounts and custom categories
+    colorPicker: {
+        label: "Color",
+        auto: "Automático",
+        names: {
+            lime: "Lima", limeSoft: "Lima claro", limeDeep: "Lima intenso", teal: "Verde azulado",
+            tealSoft: "Verde azulado claro", tealPale: "Verde agua", lavender: "Lavanda", lavenderSoft: "Lavanda claro",
+            periwinkle: "Pervinca", violet: "Violeta", coral: "Coral", amber: "Ámbar",
+        },
+    },
     createCategorySheet: {
         createTitle: "Nueva categoría",
         editTitle: "Editar categoría",
@@ -1127,6 +1137,15 @@ export const en = {
         empty: "You have no custom categories yet.",
         deleteCatTitle: "Delete category?",
         deleteCatDesc: "The category will be deleted. Existing transactions will not be affected.",
+    },
+    colorPicker: {
+        label: "Color",
+        auto: "Automatic",
+        names: {
+            lime: "Lime", limeSoft: "Light lime", limeDeep: "Deep lime", teal: "Teal",
+            tealSoft: "Light teal", tealPale: "Aqua", lavender: "Lavender", lavenderSoft: "Light lavender",
+            periwinkle: "Periwinkle", violet: "Violet", coral: "Coral", amber: "Amber",
+        },
     },
     createCategorySheet: {
         createTitle: "New category",

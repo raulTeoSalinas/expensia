@@ -45,7 +45,7 @@ const CustomCategoriesScreen = () => {
                   }}
                   style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.m }}
                 >
-                  <ColorTile color={categoryColor({ ...cat, isCustom: true })} size={36} icon={cat.icon} iconSize={17} ink={categoryInk(cat)} />
+                  <ColorTile color={categoryColor({ ...cat, isCustom: true })} size={36} icon={cat.icon} iconSize={17} ink={categoryInk({ ...cat, isCustom: true })} />
                   <Text variant="body" weight="medium" numberOfLines={1} style={{ flex: 1 }}>{cat.name}</Text>
                 </HapticPressable>
                 <HapticPressable haptic="none" hitSlop={10} onPress={() => setDeleting(cat)} accessibilityLabel={t.deleteCatTitle}>

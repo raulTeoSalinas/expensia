@@ -97,10 +97,10 @@ const ReminderScreen = () => {
       }
       await createUser(userName, language)
       for (const acc of accounts) {
-        await addAccount(acc.name, acc.icon, false, toAmount(acc.amount))
+        await addAccount(acc.name, acc.icon, false, toAmount(acc.amount), acc.color ?? null)
       }
       for (const card of cards) {
-        await addAccount(card.name, card.icon, true, -toAmount(card.amount))
+        await addAccount(card.name, card.icon, true, -toAmount(card.amount), card.color ?? null)
       }
       haptics.success()
     } catch (e) {

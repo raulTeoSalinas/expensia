@@ -23,6 +23,7 @@ export async function initDB() {
       icon TEXT NOT NULL,
       isCC INTEGER DEFAULT 0,
       amount REAL DEFAULT 0,
+      color TEXT,
       syncStatus TEXT DEFAULT 'local',
       localVersion INTEGER NOT NULL DEFAULT 0,
       createSent INTEGER NOT NULL DEFAULT 0
@@ -50,6 +51,7 @@ export async function initDB() {
       name TEXT NOT NULL,
       type TEXT NOT NULL,
       icon TEXT NOT NULL,
+      color TEXT,
       syncStatus TEXT DEFAULT 'local',
       localVersion INTEGER NOT NULL DEFAULT 0,
       createSent INTEGER NOT NULL DEFAULT 0
@@ -78,12 +80,16 @@ export async function initDB() {
   // Columns added after the tables were first created (CREATE TABLE IF NOT EXISTS leaves an
   // existing table as it is). localVersion goes up with each change staged for the server;
   // createSent is set once the row's create has gone out.
+  // color is the name of a picked color (theme/colors itemColors), null for the automatic one.
   for (const table of ['accounts', 'transactions', 'custom_categories']) {
     const columns = (await db.getAllAsync(`PRAGMA table_info(${table})`)).map(c => c.name)
     for (const column of ['localVersion', 'createSent']) {
       if (!columns.includes(column)) {
         await db.execAsync(`ALTER TABLE ${table} ADD COLUMN ${column} INTEGER NOT NULL DEFAULT 0`)
       }
+    }
+    if (table !== 'transactions' && !columns.includes('color')) {
+      await db.execAsync(`ALTER TABLE ${table} ADD COLUMN color TEXT`)
     }
   }
   return db

@@ -70,7 +70,7 @@ const ModalSelectCategory = ({ modalVisible, setModalVisible, selectedValue, han
   const custom = useMemo(
     () =>
       sortCategoriesByDisplayName(
-        (type ? customData.filter((c) => c.type === type) : customData).map((c) => ({ id: c.id, nameEN: c.name, nameES: c.name, type: c.type, icon: c.icon, isCustom: true })),
+        (type ? customData.filter((c) => c.type === type) : customData).map((c) => ({ id: c.id, nameEN: c.name, nameES: c.name, type: c.type, icon: c.icon, color: c.color ?? null, isCustom: true })),
         lang
       ),
     [type, customData, lang]
@@ -144,7 +144,7 @@ const ModalSelectCategory = ({ modalVisible, setModalVisible, selectedValue, han
         visible={createVisible}
         onClose={() => setCreateVisible(false)}
         initialType={type ?? null}
-        onSaved={(cat) => pick({ id: cat.id, nameEN: cat.name, nameES: cat.name, type: cat.type, icon: cat.icon, isCustom: true })}
+        onSaved={(cat) => pick({ id: cat.id, nameEN: cat.name, nameES: cat.name, type: cat.type, icon: cat.icon, color: cat.color ?? null, isCustom: true })}
       />
     </>
   )

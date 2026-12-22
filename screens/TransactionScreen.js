@@ -27,7 +27,7 @@ import { useAccounts, useTransaction, useCustomCategories } from '@hooks/queries
 import Category from '@utils/category'
 import { sortAccountsByName } from '@utils/sortAccountsByName'
 import { sortCategoriesByDisplayName } from '@utils/sortCategoriesByDisplayName'
-import { accountColorMap, categoryColor, inkOn, palette } from '@theme/colors'
+import { accountColorMap, accountInk, categoryColor, categoryInk, inkOn, palette } from '@theme/colors'
 import { useColors } from '@context/themeContext'
 import { font, space } from '@theme/tokens'
 
@@ -179,7 +179,7 @@ const TransactionScreen = () => {
             if (cat) setSelectedCategory(cat)
         } else if (prefillCustomCategoryId) {
             const cat = customCats.find((c) => c.backendId === prefillCustomCategoryId)
-            if (cat) setSelectedCategory({ id: cat.id, nameEN: cat.name, nameES: cat.name, type: cat.type, icon: cat.icon, isCustom: true })
+            if (cat) setSelectedCategory({ id: cat.id, nameEN: cat.name, nameES: cat.name, type: cat.type, icon: cat.icon, color: cat.color ?? null, isCustom: true })
         }
 
         if (prefillAccountId) {
@@ -209,6 +209,7 @@ const TransactionScreen = () => {
                 nameES: c.name,
                 type: c.type,
                 icon: c.icon,
+                color: c.color ?? null,
                 isCustom: true,
             }))
 
@@ -244,7 +245,9 @@ const TransactionScreen = () => {
                 nameEN: existingTx.customCategoryName ?? existingTx.customCategoryId,
                 nameES: existingTx.customCategoryName ?? existingTx.customCategoryId,
                 type: existingTx.customCategoryType ?? existingTx.type,
-                icon: existingTx.customCategoryIcon ?? 'shape'
+                icon: existingTx.customCategoryIcon ?? 'shape',
+                color: existingTx.customCategoryColor ?? null,
+                isCustom: true,
             })
         }
 
@@ -401,7 +404,7 @@ const TransactionScreen = () => {
                     value={selectedValue?.name ?? '—'}
                     icon={selectedValue?.icon || 'bank'}
                     iconColor={selectedValue ? accountColorMap(accounts).get(selectedValue.id) : undefined}
-                    iconInk={selectedValue ? colors.onTint : undefined}
+                    iconInk={selectedValue ? accountInk(selectedValue) : undefined}
                     onPress={() => setModalSelectVisible(true)}
                 />
                 <Rule />
@@ -411,7 +414,7 @@ const TransactionScreen = () => {
                     value={categoryName}
                     icon={selectedCategory?.icon || 'shape-outline'}
                     iconColor={selectedCategory ? categoryColor(selectedCategory) : (isIncome ? colors.incomeFill : colors.expenseFill)}
-                    iconInk={isIncome ? colors.onTint : palette.white}
+                    iconInk={selectedCategory ? categoryInk(selectedCategory) : (isIncome ? colors.onTint : palette.white)}
                     onPress={() => setModalSelectCategoryVisible(true)}
                 />
                 <Rule />

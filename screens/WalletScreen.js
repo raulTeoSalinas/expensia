@@ -31,7 +31,8 @@ import { useAccounts } from '@hooks/queries'
 import { ACCOUNT_ICON_OPTIONS } from '@constants/accountIcons'
 import { sortAccountsByName } from '@utils/sortAccountsByName'
 import haptics from '@utils/haptics'
-import { accountColorMap, accountInk, accountSpectrum, creditSpectrum } from '@theme/colors'
+import { accountColorMap, accountInk, pickedColor } from '@theme/colors'
+import ColorSwatches from '@components/ColorSwatches'
 import { useColors } from '@context/themeContext'
 import { radius, space } from '@theme/tokens'
 
@@ -66,7 +67,7 @@ function AccountGroup({ title, accounts, colorOf, onEdit, onAdd, addLabel }) {
           <View key={account.id}>
             {i > 0 ? <Separator inset={52} /> : null}
             <HapticPressable onPress={() => onEdit(account)} pressScale={0.98} style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, paddingVertical: space.m }}>
-              <ColorTile color={colorOf.get(account.id) ?? colors.surfaceStrong} size={40} icon={account.icon || 'bank'} iconSize={19} ink={colors.onTint} />
+              <ColorTile color={colorOf.get(account.id) ?? colors.surfaceStrong} size={40} icon={account.icon || 'bank'} iconSize={19} ink={accountInk(account)} />
               <Text variant="body" weight="medium" numberOfLines={1} style={{ flex: 1 }}>{account.name}</Text>
               <SyncStatusIcon syncStatus={account.syncStatus} />
               <Money amount={account.amount} variant="amount" tone={account.amount < 0 ? 'expense' : 'label'} />
@@ -179,6 +180,7 @@ const WalletScreen = () => {
   const [name, setName] = useState('')
   const [nameError, setNameError] = useState(false)
   const [icon, setIcon] = useState('bank')
+  const [color, setColor] = useState(null) // a picked color's name, null = automatic
   const [isCC, setIsCC] = useState(false)
   const [balance, setBalance] = useState('')
   const [deleteVisible, setDeleteVisible] = useState(false)
@@ -188,6 +190,7 @@ const WalletScreen = () => {
     setEditing(null)
     setName('')
     setIcon(asCard ? 'credit-card-outline' : 'bank')
+    setColor(null)
     setIsCC(asCard)
     setBalance('')
     setNameError(false)
@@ -198,9 +201,18 @@ const WalletScreen = () => {
     setEditing(account)
     setName(account.name)
     setIcon(account.icon)
+    setColor(account.color ?? null)
     setNameError(false)
     setSheetVisible(true)
   }
+
+  // The color the open account gets on its own ("Automatic"): its place on its ramp, or the next
+  // place for a new one
+  const autoColor = useMemo(() => {
+    const NEW = '__new'
+    const auto = accounts.map((a) => ({ ...a, color: null }))
+    return accountColorMap(editing ? auto : [...auto, { id: NEW, isCC }]).get(editing ? editing.id : NEW)
+  }, [accounts, editing, isCC])
 
   const saveAccount = () => {
     if (!name.trim() || name === '.') {
@@ -209,10 +221,10 @@ const WalletScreen = () => {
       return
     }
     if (editing) {
-      editAccount(editing.id, name.trim(), icon)
+      editAccount(editing.id, name.trim(), icon, color)
     } else {
       const raw = parseAmountInput(balance)
-      addAccount(name.trim(), icon, isCC, isCC ? -Math.abs(raw) : raw)
+      addAccount(name.trim(), icon, isCC, isCC ? -Math.abs(raw) : raw, color)
     }
     haptics.success()
     setSheetVisible(false)
@@ -295,7 +307,7 @@ const WalletScreen = () => {
           error={nameError}
           maxLength={50}
           returnKeyType="done"
-          leading={<ColorTile color={(editing && colorOf.get(editing.id)) || (isCC ? creditSpectrum[0] : accountSpectrum[0])} size={28} icon={icon} iconSize={16} ink={colors.onTint} />}
+          leading={<ColorTile color={pickedColor(color) ?? autoColor} size={28} icon={icon} iconSize={16} ink={accountInk({ color })} />}
         />
 
         {!editing ? (
@@ -343,6 +355,8 @@ const WalletScreen = () => {
             })}
           </View>
         </View>
+
+        <ColorSwatches value={color} onChange={setColor} autoColor={autoColor} />
 
         {/* Read from the live list so the status updates after a retry */}
         {editing ? (

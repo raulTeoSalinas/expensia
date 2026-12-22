@@ -11,7 +11,8 @@ import { stash } from '@utils/routeHandoff'
 import { useColors } from '@context/themeContext'
 import { es, en } from '@utils/languages'
 import haptics from '@utils/haptics'
-import { accountColor, palette } from '@theme/colors'
+import { accountColor, accountInk, palette } from '@theme/colors'
+import ColorSwatches from '@components/ColorSwatches'
 import { font, radius, space } from '@theme/tokens'
 
 // Rows cascade in once the push transition is under way: each rises 14pt and grows from 96%
@@ -192,7 +193,7 @@ export function OnboardingAccountRow({ account, isCC = false, onChangeAmount, on
               entering={enter.icon}
               style={{ width: 40, height: 40, borderRadius: 12, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center', backgroundColor: accountColor(account) }}
             >
-              <MappedIcon name={account.icon} size={20} color={colors.onTint} />
+              <MappedIcon name={account.icon} size={20} color={accountInk(account)} />
             </Animated.View>
             <Text variant="body" weight="medium" numberOfLines={1} style={{ flex: 1 }}>
               {account.name}
@@ -298,6 +299,7 @@ export function AccountSheet({ visible, onClose, onSave, onDelete, account, prev
   const fallbackIcon = isCC ? 'credit-card-outline' : 'bank'
   const [name, setName] = useState('')
   const [icon, setIcon] = useState(fallbackIcon)
+  const [color, setColor] = useState(null) // a picked color's name, null = automatic
   const [nameError, setNameError] = useState(false)
 
   // Start from the tapped account each time the sheet opens.
@@ -305,10 +307,13 @@ export function AccountSheet({ visible, onClose, onSave, onDelete, account, prev
     if (!visible) return
     setName(account?.name ?? '')
     setIcon(account?.icon ?? fallbackIcon)
+    setColor(account?.color ?? null)
     setNameError(false)
   }, [visible, account, fallbackIcon])
 
-  const tone = accountColor({ id: account?.id ?? previewId ?? 1, isCC })
+  const autoTone = accountColor({ id: account?.id ?? previewId ?? 1, isCC })
+  const tone = accountColor({ id: account?.id ?? previewId ?? 1, isCC, color })
+  const ink = accountInk({ color })
   const title = editing ? (isCC ? t.editCardTitle : t.editAccountTitle) : isCC ? t.newCardTitle : t.modalAddAccountTitle
 
   const submit = () => {
@@ -319,7 +324,7 @@ export function AccountSheet({ visible, onClose, onSave, onDelete, account, prev
       return
     }
     haptics.success()
-    onSave({ name: trimmed, icon })
+    onSave({ name: trimmed, icon, color })
   }
 
   return (
@@ -336,7 +341,7 @@ export function AccountSheet({ visible, onClose, onSave, onDelete, account, prev
             backgroundColor: tone,
           }}
         >
-          <MappedIcon name={icon} size={36} color={colors.onTint} />
+          <MappedIcon name={icon} size={36} color={ink} />
         </View>
         <BottomSheetTextInput
           value={name}
@@ -392,13 +397,15 @@ export function AccountSheet({ visible, onClose, onSave, onDelete, account, prev
                     backgroundColor: active ? tone : colors.surface,
                   }}
                 >
-                  <MappedIcon name={option} size={24} color={active ? colors.onTint : colors.secondaryLabel} />
+                  <MappedIcon name={option} size={24} color={active ? ink : colors.secondaryLabel} />
                 </HapticPressable>
               </View>
             )
           })}
         </View>
       </View>
+
+      <ColorSwatches value={color} onChange={setColor} autoColor={autoTone} />
 
       {editing ? (
         <HapticPressable
@@ -449,14 +456,14 @@ const CreateAccountsScreen = () => {
     setAccounts((prev) => prev.filter((a) => a.id !== id))
   }
 
-  const handleAddAccount = ({ name, icon }) => {
-    setAccounts((prev) => appendAccount(prev, { name, icon, isCC: false }))
+  const handleAddAccount = ({ name, icon, color = null }) => {
+    setAccounts((prev) => appendAccount(prev, { name, icon, color, isCC: false }))
     setShowEmptyError(false)
   }
 
-  const handleSave = ({ name, icon }) => {
-    if (editing === 'new') handleAddAccount({ name, icon })
-    else setAccounts((prev) => prev.map((a) => (a.id === editing.id ? { ...a, name, icon } : a)))
+  const handleSave = ({ name, icon, color }) => {
+    if (editing === 'new') handleAddAccount({ name, icon, color })
+    else setAccounts((prev) => prev.map((a) => (a.id === editing.id ? { ...a, name, icon, color } : a)))
     setEditing(null)
   }
 

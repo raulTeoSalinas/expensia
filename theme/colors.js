@@ -252,22 +252,51 @@ export const incomeSpectrum = ['#c6f432', '#d4f75e', '#e2fa96', '#a8d61a', '#2fa
 export const accountSpectrum = [incomeSpectrum[0], incomeSpectrum[4], incomeSpectrum[2], incomeSpectrum[5], incomeSpectrum[3], incomeSpectrum[7]]
 export const creditSpectrum = [palette.lavender, palette.periwinkle, palette.lavenderSoft, palette.lavenderDeep, '#bfb3ff', '#b294f5']
 
+/**
+ * The colors a user can pick for an account or a custom category. Rows store the name, never the
+ * hex, so the palette can be retuned; a name the app doesn't know (a newer app's) falls back to
+ * the automatic color. null or missing = automatic.
+ */
+export const itemColors = {
+  lime: '#c6f432',
+  limeSoft: '#e2fa96',
+  limeDeep: '#a8d61a',
+  teal: '#2fa6a0',
+  tealSoft: '#5cc4be',
+  tealPale: '#9fdcd8',
+  lavender: '#a99bff',
+  lavenderSoft: '#d6ccff',
+  periwinkle: '#7d8bff',
+  violet: '#b294f5',
+  coral: '#ff6b57',
+  amber: '#f5b842',
+}
+export const itemColorNames = Object.keys(itemColors)
+
+/** The hex of a picked color name; null when it is automatic or unknown. */
+export const pickedColor = (name) => (typeof name === 'string' && Object.prototype.hasOwnProperty.call(itemColors, name) ? itemColors[name] : null)
+
 /** Each account keeps one color everywhere: its icon tile, its slice of split bars. */
 export const accountColor = (account) => {
+  const picked = pickedColor(account?.color)
+  if (picked) return picked
   const ramp = account.isCC ? creditSpectrum : accountSpectrum
   return ramp[(Math.max(Number(account.id) || 1, 1) - 1) % ramp.length]
 }
 
 /**
- * Colors for a whole list of saved accounts (ids are UUIDs there): liquid accounts and cards each
- * walk their own ramp in list order, so neighbours never share a color until a ramp runs out.
+ * Colors for a whole list of saved accounts (ids are UUIDs there): an account with a picked color
+ * keeps it; the rest (automatic) walk their ramp in list order, liquid accounts and cards each their
+ * own, so neighbours never share a color until a ramp runs out. A picked account still takes its
+ * place on the ramp, so picking a color for one never changes the others'.
  */
 export const accountColorMap = (accounts) => {
   const map = new Map()
   let liquid = 0
   let cards = 0
   for (const a of accounts) {
-    map.set(a.id, a.isCC ? creditSpectrum[cards++ % creditSpectrum.length] : accountSpectrum[liquid++ % accountSpectrum.length])
+    const auto = a.isCC ? creditSpectrum[cards++ % creditSpectrum.length] : accountSpectrum[liquid++ % accountSpectrum.length]
+    map.set(a.id, pickedColor(a.color) ?? auto)
   }
   return map
 }
@@ -295,6 +324,8 @@ export function inkOn(hex) {
  * list order (so neighbours differ); custom ones are hashed from their id.
  */
 export const categoryColor = (category) => {
+  const picked = category?.isCustom ? pickedColor(category.color) : null
+  if (picked) return picked
   const ramp = category?.type === 'i' ? incomeSpectrum : expenseSpectrum
   const id = category?.id
   if (!category?.isCustom) {
@@ -308,11 +339,21 @@ export const categoryColor = (category) => {
   return ramp[hash % ramp.length]
 }
 
-/** Category glyphs: always white on expense tiles, always the dark ink on income tiles. */
-export const categoryInk = (category) => (category?.type === 'i' ? colors.onTint : palette.white)
+/**
+ * Category glyphs: always white on expense tiles, always the dark ink on income tiles. A custom
+ * category with a picked color gets the ink that reads on that color.
+ */
+export const categoryInk = (category) => {
+  const picked = category?.isCustom ? pickedColor(category.color) : null
+  if (picked) return inkOn(picked)
+  return category?.type === 'i' ? colors.onTint : palette.white
+}
 
-/** Account glyphs: always the dark ink, for liquid accounts and credit cards alike. */
-export const accountInk = () => colors.onTint
+/** Account glyphs: the dark ink, for liquid accounts and credit cards alike; on a picked color, the ink that reads on it. */
+export const accountInk = (account) => {
+  const picked = pickedColor(account?.color)
+  return picked ? inkOn(picked) : colors.onTint
+}
 
 // National flag colors (language picker)
 export const flagColors = {
