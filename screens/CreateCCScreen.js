@@ -80,7 +80,6 @@ const CreateCCScreen = () => {
               onDelete={handleDeleteAccount}
               deleteLabel={ccStrings.deleteBtn}
               editHint={ccStrings.editCardTitle}
-              doneLabel={strings.keyboard.done}
             />
           ))}
         </OnboardingRowList>

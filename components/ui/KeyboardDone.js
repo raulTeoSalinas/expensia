@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { createContext, use, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { Keyboard, Platform, StyleSheet, View, useWindowDimensions } from 'react-native'
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
 import { FullWindowOverlay } from 'react-native-screens'
@@ -37,15 +37,24 @@ const store = {
 }
 
 /**
- * For a numeric field: spread the result on it (`<TextInput {...done} />`) and the capsule shows
- * while it is focused. AmountInput already does this.
- * @param {string} [label] overrides the user's language, for screens shown before there is a user
- * (onboarding).
+ * The capsule's text where there is no user yet to take the language from: the onboarding layout
+ * provides it from the language the steps carry. Elsewhere the user's language applies.
+ */
+export const KeyboardDoneLabel = createContext(undefined)
+
+/** Keyboards with no key of their own to close them. */
+export const isNumericPad = (keyboardType) => keyboardType === 'decimal-pad' || keyboardType === 'number-pad'
+
+/**
+ * For a numeric field: call `onFocus` / `onBlur` from the field's own and the capsule shows while it
+ * is focused. AmountInput, the batch review amounts and the sign-in code fields do this.
+ * @param {string} [label] overrides KeyboardDoneLabel and the user's language.
  */
 export function useKeyboardDone(label) {
   const id = useId()
-  const labelRef = useRef(label)
-  labelRef.current = label
+  const contextLabel = use(KeyboardDoneLabel)
+  const labelRef = useRef(label ?? contextLabel)
+  labelRef.current = label ?? contextLabel
   // A field that unmounts while focused takes its capsule with it
   useEffect(() => () => {
     if (store.get()?.id === id) store.set(null)

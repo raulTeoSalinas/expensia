@@ -1,6 +1,6 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
+import { createContext, forwardRef, use, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { StyleSheet, View } from 'react-native'
-import { afterKeyboardCloses } from '@utils/keyboard'
+import { afterKeyboardCloses, useKeyboardComing } from '@utils/keyboard'
 import {
   BottomSheetBackdrop,
   BottomSheetFooter,
@@ -55,6 +55,14 @@ function createHeaderStore(initial) {
 }
 
 /**
+ * How far below its host's top edge a sheet stops when the keyboard lifts it. Set by app/_layout's
+ * sheet host in a native page-sheet modal: that modal already starts below the status bar, but its
+ * own native header is drawn above the host. Elsewhere (undefined) the sheet always keeps below the
+ * status bar.
+ */
+export const SheetTopInset = createContext(undefined)
+
+/**
  * Glass bottom sheet. The title row (optional leading action + close button) and an optional
  * `header` (e.g. a search field) stay fixed at the top, the `footer` stays fixed at the bottom,
  * and only the children scroll. Controlled with `visible` / `onClose`.
@@ -72,6 +80,8 @@ const Sheet = forwardRef(function Sheet(
   const colors = useColors()
   const sheetRef = useRef(null)
   const insets = useSafeAreaInsets()
+  const hostTopInset = use(SheetTopInset)
+  const keyboardComing = useKeyboardComing()
   // Inside a tab, the bottom safe-area inset includes the tab bar (~83pt), but the sheet covers the
   // tab bar, so only the window's own inset (the home indicator) applies down here.
   const bottomInset = initialWindowMetrics?.insets.bottom ?? insets.bottom
@@ -114,7 +124,12 @@ const Sheet = forwardRef(function Sheet(
       sheetRef.current?.dismiss()
       return
     }
-    return afterKeyboardCloses(() => sheetRef.current?.present())
+    // Another sheet already waiting for the keyboard (two rows tapped in a row) wins; this one
+    // hands its `visible` back so it does not show up later behind it.
+    return afterKeyboardCloses(
+      () => sheetRef.current?.present(),
+      () => store.current.get().onClose?.()
+    )
   }, [visible])
 
   // A numeric field inside the sheet lifts it over the keyboard, with the "Done" capsule floating
@@ -170,8 +185,10 @@ const Sheet = forwardRef(function Sheet(
       keyboardBehavior="interactive"
       keyboardBlurBehavior="restore"
       // A field inside the sheet lifts it over the keyboard; stop below the status bar instead of
-      // sliding the title under the Dynamic Island.
-      topInset={insets.top}
+      // sliding the title under the Dynamic Island. In a page-sheet modal, stop below its header,
+      // but only while the keyboard is up: the inset shrinks the whole host, and the sheet's
+      // percentage heights are meant of the full modal, which already starts below the status bar.
+      topInset={hostTopInset == null ? insets.top : keyboardComing ? hostTopInset : 0}
     >
       <Body
         keyboardShouldPersistTaps="handled"

@@ -6,7 +6,7 @@ import { BottomSheetModalProvider, useBottomSheetModalInternal } from '@gorhom/b
 import { useAnimatedReaction } from 'react-native-reanimated'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { Stack } from 'expo-router'
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router/react-navigation'
+import { DarkTheme, DefaultTheme, HeaderHeightContext, ThemeProvider } from 'expo-router/react-navigation'
 import { StatusBar } from 'expo-status-bar'
 import { useFonts } from 'expo-font'
 import * as SplashScreen from 'expo-splash-screen'
@@ -20,7 +20,7 @@ import { syncAll } from '../services/syncService'
 import { configureNotifications, migrateDailyReminder } from '@utils/reminders'
 import { toastConfig } from '@components/ui/toastConfig'
 import AnimatedSplash from '@components/AnimatedSplash'
-import { KeyboardDoneHost } from '@components/ui'
+import { KeyboardDoneHost, SheetTopInset } from '@components/ui'
 import { useCloseKeyboardOnNavigate } from '@utils/keyboard'
 import { inlineHeaderOptions } from '@theme/navigation'
 import { fontFaces } from '@theme/tokens'
@@ -67,9 +67,18 @@ function sheetHostLayout({ children, options }) {
   return (
     <BottomSheetModalProvider>
       <ModalSheetHostOffset />
-      {children}
+      {presentation === 'modal' || presentation === 'pageSheet' ? <PageSheetTopInset>{children}</PageSheetTopInset> : children}
     </BottomSheetModalProvider>
   )
+}
+
+// A page sheet starts below the status bar, so a sheet lifted by the keyboard may rise to its top
+// edge, but not over the screen's own native header (transaction, batch review), which is drawn
+// above the host. Settings draws its headers in a nested stack, under the host: 0 there.
+// A full-screen or transparent modal covers the status bar and keeps the default.
+function PageSheetTopInset({ children }) {
+  const headerHeight = use(HeaderHeightContext) ?? 0
+  return <SheetTopInset value={headerHeight}>{children}</SheetTopInset>
 }
 
 // The sheet library measures its host from the top of the native modal, not of the screen, and

@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react'
-import { TextInput, View } from 'react-native'
+import { useEffect } from 'react'
+import { Platform, TextInput, View } from 'react-native'
 import { BottomSheetTextInput } from '@gorhom/bottom-sheet'
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated'
 import Text from '@components/Text'
@@ -23,14 +23,12 @@ export const parseAmountInput = (formatted) => parseFloat(String(formatted ?? ''
 
 /**
  * Large money input in SF Rounded. Shakes (with an error haptic) when `error` turns true.
- * The decimal pad comes with a "Done" capsule above it (see KeyboardDone); `doneLabel` overrides its
- * text where there is no user yet to take the language from.
- * @param {{ value: string, onChangeText: (v: string) => void, error?: boolean, size?: number, color?: string, prefix?: string, inSheet?: boolean, autoFocus?: boolean, doneLabel?: string }} props
+ * The decimal pad comes with a "Done" capsule above it (see KeyboardDone).
+ * @param {{ value: string, onChangeText: (v: string) => void, error?: boolean, size?: number, color?: string, prefix?: string, inSheet?: boolean, autoFocus?: boolean }} props
  */
-export default function AmountInput({ value, onChangeText, error = false, size = 56, color: colorProp, prefix = '$', inSheet = false, autoFocus = false, align = 'center', doneLabel, style }) {
+export default function AmountInput({ value, onChangeText, error = false, size = 56, color: colorProp, prefix = '$', inSheet = false, autoFocus = false, align = 'center', style }) {
   const colors = useColors()
-  const done = useKeyboardDone(doneLabel)
-  const inputRef = useRef(null)
+  const done = useKeyboardDone()
   const color = colorProp ?? colors.label
   const shake = useSharedValue(0)
   const shakeStyle = useAnimatedStyle(() => ({ transform: [{ translateX: shake.value }] }))
@@ -46,14 +44,6 @@ export default function AmountInput({ value, onChangeText, error = false, size =
       withTiming(0, { duration: 50 })
     )
   }, [error])
-
-  // Not the native autoFocus: it fires as the field mounts, and the root then closes the keyboard
-  // for the screen change (useCloseKeyboardOnNavigate). Focusing right after mount comes after that.
-  useEffect(() => {
-    if (!autoFocus) return
-    const id = setTimeout(() => inputRef.current?.focus(), 0)
-    return () => clearTimeout(id)
-  }, [])
 
   const Input = inSheet ? BottomSheetTextInput : TextInput
   const textStyle = {
@@ -74,13 +64,17 @@ export default function AmountInput({ value, onChangeText, error = false, size =
           <Text pointerEvents="none" style={[textStyle, { position: 'absolute', left: 0, color: colors.tertiaryLabel }]}>0</Text>
         ) : null}
         <Input
-          ref={inputRef}
           value={value}
           onChangeText={(t) => {
             const next = formatAmountInput(t)
             if (next !== null) onChangeText(next)
           }}
           keyboardType="decimal-pad"
+          // Android's keyboard shows an action key; on iOS the "Done" capsule closes it, and a return
+          // key type would add iOS's own button over the pad as well
+          returnKeyType={Platform.OS === 'android' ? 'done' : undefined}
+          // Native autoFocus focuses as soon as the field is on screen, after any screen transition
+          autoFocus={autoFocus}
           keyboardAppearance={colors.scheme}
           onFocus={done.onFocus}
           onBlur={done.onBlur}

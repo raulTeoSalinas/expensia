@@ -2,7 +2,7 @@ import { createContext, forwardRef, use, useState } from 'react'
 import { ActivityIndicator, StyleSheet, Text as RNText, TextInput, View } from 'react-native'
 import Svg, { Path } from 'react-native-svg'
 import Text from '@components/Text'
-import { HapticPressable } from '@components/ui'
+import { HapticPressable, isNumericPad, useKeyboardDone } from '@components/ui'
 import { ExpensiaContext } from '@context/expensiaContext'
 import { useColors } from '@context/themeContext'
 import { es, en } from '@utils/languages'
@@ -44,12 +44,22 @@ function FieldLabel({ index, label, error }) {
   )
 }
 
+// A code typed on the number pad gets the keyboard's "Done" capsule too (that pad has no key to
+// close it), in the sign-in language; other fields keep their own return key.
+const noDone = { onFocus() {}, onBlur() {} }
+function useAuthKeyboardDone(keyboardType) {
+  const language = useAuthLanguage()
+  const done = useKeyboardDone((language === 'en' ? en : es).keyboard.done)
+  return isNumericPad(keyboardType) ? done : noDone
+}
+
 /**
  * One field of the spec sheet: its label over a borderless input, with the rule under it.
  * `error` replaces the label text (no separate error row). Put fields inside <FieldStack>.
  */
 export const AuthField = forwardRef(function AuthField({ index, label, error, last = false, below, ...input }, ref) {
   const colors = useColors()
+  const done = useAuthKeyboardDone(input.keyboardType)
   const [focused, setFocused] = useState(false)
   const ruleColor = error ? colors.danger : focused ? colors.tint : undefined
   return (
@@ -65,10 +75,12 @@ export const AuthField = forwardRef(function AuthField({ index, label, error, la
           {...input}
           onFocus={(e) => {
             setFocused(true)
+            done.onFocus()
             input.onFocus?.(e)
           }}
           onBlur={(e) => {
             setFocused(false)
+            done.onBlur()
             input.onBlur?.(e)
           }}
           // letterSpacing 0 on purpose: iOS reuses native inputs, and one that was the code
@@ -95,6 +107,7 @@ export function FieldStack({ children }) {
 /** The email code as one large underlined input, like the welcome screen's name. */
 export function CodeField({ label, error, value, ...input }) {
   const colors = useColors()
+  const done = useAuthKeyboardDone(input.keyboardType)
   const [focused, setFocused] = useState(false)
   const underline = error ? colors.danger : focused || value ? colors.tint : colors.separator
   return (
@@ -109,8 +122,14 @@ export function CodeField({ label, error, value, ...input }) {
         cursorColor={colors.tint}
         accessibilityLabel={error ? `${label}. ${error}` : label}
         {...input}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
+        onFocus={() => {
+          setFocused(true)
+          done.onFocus()
+        }}
+        onBlur={() => {
+          setFocused(false)
+          done.onBlur()
+        }}
         style={{
           ...font('400'),
           fontSize: 28,
