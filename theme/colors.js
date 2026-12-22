@@ -1,4 +1,5 @@
 import Category from '@utils/category'
+import { bankOf } from '@utils/banks'
 
 // Expensia identity — "Petróleo y lima":
 //   Petróleo  #061B20 → the canvas and every surface
@@ -311,8 +312,78 @@ export const pickedColor = (name, kind) => {
   return n ? itemColors[n] : null
 }
 
+const relLuminance = (hex) => {
+  const h = String(hex).replace('#', '')
+  const lin = (i) => {
+    const v = parseInt(h.slice(i, i + 2), 16) / 255
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+  }
+  return 0.2126 * lin(0) + 0.7152 * lin(2) + 0.0722 * lin(4)
+}
+
+/** WCAG contrast ratio between two #RRGGBB colors (1 to 21). */
+export const contrastRatio = (a, b) => {
+  const x = relLuminance(a)
+  const y = relLuminance(b)
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
+}
+
+const toHsl = (hex) => {
+  const h = String(hex).replace('#', '')
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255)
+  const max = Math.max(r, g, b)
+  const min = Math.min(r, g, b)
+  const l = (max + min) / 2
+  if (max === min) return [0, 0, l]
+  const d = max - min
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min)
+  const hue = max === r ? (g - b) / d + (g < b ? 6 : 0) : max === g ? (b - r) / d + 2 : (r - g) / d + 4
+  return [hue / 6, s, l]
+}
+
+const fromHsl = ([h, s, l]) => {
+  const k = (n) => (n + h * 12) % 12
+  const a = s * Math.min(l, 1 - l)
+  const f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))
+  return `#${[0, 8, 4].map((n) => Math.round(f(n) * 255).toString(16).padStart(2, '0')).join('')}`
+}
+
+/**
+ * A brand color made legible on a background: unchanged when it already reaches `min` contrast,
+ * otherwise lifted (on dark) or deepened (on light) in lightness only, keeping its hue and
+ * saturation, just until it does. Navy turns a brighter blue and black a mid gray.
+ */
+export function legibleOn(hex, background, min) {
+  if (contrastRatio(hex, background) >= min) return hex
+  const [h, s, l] = toHsl(hex)
+  const lighter = relLuminance(background) < 0.5
+  for (let step = 1; step <= 40; step++) {
+    const next = fromHsl([h, s, lighter ? Math.min(1, l + step * 0.025) : Math.max(0, l - step * 0.025)])
+    if (contrastRatio(next, background) >= min) return next
+  }
+  return lighter ? '#ffffff' : '#000000'
+}
+
+// Bars and slices sit on cards, so a brand color is checked against the card surface. 3:1 is the
+// WCAG minimum for shapes; only dark needs it: the palest brands on light are no paler than the
+// app's own lime, which reads there the same way.
+const BANK_MIN_CONTRAST = 3
+
+/**
+ * The color an account with a bank logo paints with (split bars, chart slices, its tile's fallback
+ * ink): its brand color from the catalog, lifted on dark when it would sink into the background.
+ * The catalog itself is never changed. Null for accounts without a bank logo.
+ */
+export const bankColor = (account) => {
+  const bank = bankOf(account?.icon)
+  if (!bank?.brandColor) return null
+  return colors.scheme === 'dark' ? legibleOn(bank.brandColor, colors.surfaceSolid, BANK_MIN_CONTRAST) : bank.brandColor
+}
+
 /** Each account keeps one color everywhere: its icon tile, its slice of split bars. */
 export const accountColor = (account) => {
+  const brand = bankColor(account)
+  if (brand) return brand
   const picked = pickedColor(account?.color, accountPalette(account))
   if (picked) return picked
   const ramp = account.isCC ? creditSpectrum : accountSpectrum
@@ -331,7 +402,7 @@ export const accountColorMap = (accounts) => {
   let cards = 0
   for (const a of accounts) {
     const auto = a.isCC ? creditSpectrum[cards++ % creditSpectrum.length] : accountSpectrum[liquid++ % accountSpectrum.length]
-    map.set(a.id, pickedColor(a.color, accountPalette(a)) ?? auto)
+    map.set(a.id, bankColor(a) ?? pickedColor(a.color, accountPalette(a)) ?? auto)
   }
   return map
 }
@@ -386,6 +457,8 @@ export const categoryInk = (category) => {
 
 /** Account glyphs: the dark ink, for liquid accounts and credit cards alike; on a picked color, the ink that reads on it. */
 export const accountInk = (account) => {
+  const brand = bankColor(account)
+  if (brand) return inkOn(brand)
   const picked = pickedColor(account?.color, accountPalette(account))
   return picked ? inkOn(picked) : colors.onTint
 }

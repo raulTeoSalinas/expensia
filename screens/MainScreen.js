@@ -8,7 +8,7 @@ import Text from '@components/Text'
 import SettingsButton from '@components/SettingsButton'
 import { LogoMark } from '@components/Wordmark'
 import SyncStatusIcon from '@components/SyncStatusIcon'
-import { Figure, HapticPressable, Icon, Kicker, MappedIcon, Money, MoneyHero, Panel, Screen } from '@components/ui'
+import { Figure, HapticPressable, Icon, Kicker, Money, MoneyHero, Panel, Screen } from '@components/ui'
 import MonthCalendar from '@components/summary/MonthCalendar'
 import MonthPickerSheet from '@components/summary/MonthPickerSheet'
 import CategoryBreakdown from '@components/summary/CategoryBreakdown'
@@ -20,6 +20,7 @@ import { calendarEN, calendarES } from '@utils/calendarSettings'
 import getCurrentDate from '@utils/getCurrentDay'
 import haptics from '@utils/haptics'
 import { accountColorMap, accountInk, colors } from '@theme/colors'
+import AccountTile from '@components/AccountTile'
 import { useColors } from '@context/themeContext'
 import { space } from '@theme/tokens'
 
@@ -53,9 +54,7 @@ function AccountRow({ account, color }) {
   const negative = account.amount < 0
   return (
     <View style={[{ flexDirection: 'row', alignItems: 'center', gap: space.m, minHeight: 56 }, hairline()]}>
-      <View style={{ width: 30, height: 30, borderRadius: 9, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center', backgroundColor: color }}>
-        <MappedIcon name={account.icon} size={16} color={accountInk(account, color)} />
-      </View>
+      <AccountTile icon={account.icon} color={color} size={30} iconSize={16} ink={accountInk(account)} />
       <Text variant="body" numberOfLines={1} style={{ flex: 1 }}>
         {account.name}
       </Text>

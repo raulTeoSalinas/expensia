@@ -15,7 +15,6 @@ import {
   GlassIconButton,
   HapticPressable,
   Icon,
-  ColorTile,
   MappedIcon,
   Money,
   Panel,
@@ -33,6 +32,9 @@ import { sortAccountsByName } from '@utils/sortAccountsByName'
 import haptics from '@utils/haptics'
 import { accountColorMap, accountInk, accountPalette, colorInPalette, pickedColor } from '@theme/colors'
 import ColorSwatches from '@components/ColorSwatches'
+import AccountTile from '@components/AccountTile'
+import BankPickerSheet, { BankField } from '@components/BankPicker'
+import { bankIcon, bankOf } from '@utils/banks'
 import { useColors } from '@context/themeContext'
 import { radius, space } from '@theme/tokens'
 
@@ -45,9 +47,7 @@ function AccountPickerField({ label, account, color, onPress }) {
       pressScale={0.98}
       style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, padding: space.m, borderRadius: radius.l, borderCurve: 'continuous', backgroundColor: colors.surface }}
     >
-      <View style={{ width: 38, height: 38, borderRadius: 12, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center', backgroundColor: fill }}>
-        <MappedIcon name={account?.icon || 'bank'} size={18} color={color ? accountInk(account, color) : colors.secondaryLabel} />
-      </View>
+      <AccountTile icon={account?.icon} color={fill} size={38} iconSize={18} ink={color ? accountInk(account) : colors.secondaryLabel} />
       <View style={{ flex: 1, gap: 1 }}>
         <Text variant="caption" color="tertiaryLabel">{label}</Text>
         <Text variant="body" weight="medium" numberOfLines={1}>{account?.name ?? '—'}</Text>
@@ -67,7 +67,7 @@ function AccountGroup({ title, accounts, colorOf, onEdit, onAdd, addLabel }) {
           <View key={account.id}>
             {i > 0 ? <Separator inset={52} /> : null}
             <HapticPressable onPress={() => onEdit(account)} pressScale={0.98} style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, paddingVertical: space.m }}>
-              <ColorTile color={colorOf.get(account.id) ?? colors.surfaceStrong} size={40} icon={account.icon || 'bank'} iconSize={19} ink={accountInk(account)} />
+              <AccountTile color={colorOf.get(account.id) ?? colors.surfaceStrong} size={40} icon={account.icon} iconSize={19} ink={accountInk(account)} />
               <Text variant="body" weight="medium" numberOfLines={1} style={{ flex: 1 }}>{account.name}</Text>
               <SyncStatusIcon syncStatus={account.syncStatus} />
               <Money amount={account.amount} variant="amount" tone={account.amount < 0 ? 'expense' : 'label'} />
@@ -184,6 +184,8 @@ const WalletScreen = () => {
   const [isCC, setIsCC] = useState(false)
   const [balance, setBalance] = useState('')
   const [deleteVisible, setDeleteVisible] = useState(false)
+  const [bankVisible, setBankVisible] = useState(false)
+  const bank = bankOf(icon) // a bank logo instead of an icon: its brand color replaces the swatches
 
   // Each section adds its own kind: a liquid account or a credit card
   const openAdd = (asCard = false) => {
@@ -212,7 +214,9 @@ const WalletScreen = () => {
   const kind = accountPalette({ isCC: editing ? editing.isCC : isCC })
   const autoColor = useMemo(() => {
     const NEW = '__new'
-    const auto = accounts.map((a) => ({ ...a, color: null }))
+    // Without picked colors or bank logos, so the open account's own slot shows even if its saved
+    // version has a logo (switching it back to an icon)
+    const auto = accounts.map((a) => ({ ...a, color: null, icon: null }))
     return accountColorMap(editing ? auto : [...auto, { id: NEW, isCC }]).get(editing ? editing.id : NEW)
   }, [accounts, editing, isCC])
 
@@ -223,10 +227,10 @@ const WalletScreen = () => {
       return
     }
     if (editing) {
-      editAccount(editing.id, name.trim(), icon, color)
+      editAccount(editing.id, name.trim(), icon, bank ? null : color)
     } else {
       const raw = parseAmountInput(balance)
-      addAccount(name.trim(), icon, isCC, isCC ? -Math.abs(raw) : raw, color)
+      addAccount(name.trim(), icon, isCC, isCC ? -Math.abs(raw) : raw, bank ? null : color)
     }
     haptics.success()
     setSheetVisible(false)
@@ -309,7 +313,7 @@ const WalletScreen = () => {
           error={nameError}
           maxLength={50}
           returnKeyType="done"
-          leading={<ColorTile color={pickedColor(color, kind) ?? autoColor} size={28} icon={icon} iconSize={16} ink={accountInk({ color, isCC: kind === 'credit' })} />}
+          leading={<AccountTile color={pickedColor(color, kind) ?? autoColor} size={28} icon={icon} iconSize={16} ink={accountInk({ color, isCC: kind === 'credit' })} />}
         />
 
         {!editing ? (
@@ -327,6 +331,8 @@ const WalletScreen = () => {
             </View>
           </>
         ) : null}
+
+        <BankField icon={icon} strings={strings.bankPicker} onPress={() => setBankVisible(true)} onClear={() => setIcon(kind === 'credit' ? 'credit-card-outline' : 'bank')} />
 
         <View style={{ gap: space.m }}>
           <FieldLabel>{t.chooseIconTxt}</FieldLabel>
@@ -358,13 +364,28 @@ const WalletScreen = () => {
           </View>
         </View>
 
-        <ColorSwatches value={color} onChange={setColor} autoColor={autoColor} palette={kind} />
+        {bank ? null : <ColorSwatches value={color} onChange={setColor} autoColor={autoColor} palette={kind} />}
 
         {/* Read from the live list so the status updates after a retry */}
         {editing ? (
           <SyncStatusRow entity="account" localId={editing.id} syncStatus={accounts.find(a => a.id === editing.id)?.syncStatus} />
         ) : null}
       </Sheet>
+
+      <BankPickerSheet
+        visible={bankVisible}
+        onClose={() => setBankVisible(false)}
+        selectedIcon={icon}
+        strings={strings.bankPicker}
+        onPick={(picked) => {
+          setIcon(bankIcon(picked.id))
+          if (!name.trim()) {
+            setName(picked.name)
+            setNameError(false)
+          }
+          setBankVisible(false)
+        }}
+      />
 
       <ModalDelete
         modalVisible={deleteVisible}

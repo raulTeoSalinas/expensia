@@ -1,0 +1,54 @@
+import { useState } from 'react'
+import { View } from 'react-native'
+import { Image } from 'expo-image'
+import Text from '@components/Text'
+import { ColorTile } from '@components/ui'
+import { BANK_ICON_PREFIX, bankInitials, bankLogo, bankOf } from '@utils/banks'
+import { inkOn, palette } from '@theme/colors'
+
+/**
+ * A bank's logo in the same rounded tile as the account icons. Logos come as app-icon squares,
+ * some with transparent corners, so they sit on white like on a home screen. If the image can't be
+ * drawn, the tile falls back to the brand color with the bank's initials.
+ */
+export function BankTile({ bank, size = 40 }) {
+  const [failed, setFailed] = useState(false)
+  const source = bankLogo(bank)
+  const showLogo = source && !failed
+  const tile = {
+    width: size,
+    height: size,
+    borderRadius: size * 0.3,
+    borderCurve: 'continuous',
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: showLogo ? palette.white : bank?.brandColor ?? palette.white,
+  }
+  if (showLogo) {
+    return (
+      <View style={tile} accessibilityLabel={bank.name}>
+        <Image source={source} style={{ width: size, height: size }} contentFit="cover" onError={() => setFailed(true)} />
+      </View>
+    )
+  }
+  return (
+    <View style={tile} accessibilityLabel={bank?.name}>
+      <Text weight="bold" style={{ fontSize: Math.round(size * 0.36), lineHeight: Math.round(size * 0.44), color: inkOn(bank?.brandColor ?? palette.white) }} allowFontScaling={false}>
+        {bankInitials(bank)}
+      </Text>
+    </View>
+  )
+}
+
+/**
+ * An account's tile: its bank's logo when its icon is `bank:<id>`, otherwise its icon on its color.
+ * Takes the same props as ColorTile, so it drops in wherever an account icon is drawn.
+ */
+export default function AccountTile({ icon, color, size = 40, iconSize, ink }) {
+  const bank = bankOf(icon)
+  if (bank) return <BankTile bank={bank} size={size} />
+  // A bank id this build doesn't know (say, from a newer catalog) shows the plain bank icon
+  const glyph = !icon || icon.startsWith(BANK_ICON_PREFIX) ? 'bank' : icon
+  return <ColorTile color={color} size={size} icon={glyph} iconSize={iconSize} ink={ink} />
+}
