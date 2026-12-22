@@ -379,6 +379,76 @@ export function processQueue() {
 // so a page of exactly 100 may not be the last one.
 const TX_PAGE = 500
 const OLD_TX_PAGE = 100
+const isFullPage = list => list.length === TX_PAGE || list.length === OLD_TX_PAGE
+
+// Each account's rows are read by cursor: `after=` for the first page, then the last id
+// received, in id order. A row deleted on another device meanwhile can't shift the rest, so a
+// complete read lists every row the server had for the whole of it. Set when the server turns
+// out to ignore `after` (an API from before 2026-12-21): pages by offset from then on.
+let cursorUnsupported = false
+
+// Lowercase hex sorts like Postgres sorts UUIDs
+const idKey = id => String(id).toLowerCase()
+
+// Whether a page is what the cursor asks for: ids rising, all past `after`. An API without the
+// cursor answers with its first page by date every time, which fails this on the second page.
+function inCursorOrder(list, after) {
+  let last = idKey(after)
+  for (const t of list) {
+    const key = idKey(t.id)
+    if (key <= last) return false
+    last = key
+  }
+  return true
+}
+
+// Reads one account's rows into `state`, a page per SQLite transaction. Returns false when the
+// run must stop (a request failed: nothing below may read that as "the server has no rows").
+async function readAccountRows(acc, state, cancelled) {
+  const writePage = list => inTransaction(tx => writeTransactionPage(tx, acc, list, state.seen, state))
+
+  if (!cursorUnsupported) {
+    let after = ''
+    while (true) {
+      if (cancelled()) return false
+      const { data, errorType } = await callAPI(
+        `/api/transactions?accountId=${acc.id}&after=${after}&limit=${TX_PAGE}`,
+        { method: 'GET' }
+      )
+      if (errorType || !Array.isArray(data?.transactions)) return false
+      const list = data.transactions
+      if (!inCursorOrder(list, after)) {
+        // Not a cursor answer: read this account again by offset, and the rest too
+        cursorUnsupported = true
+        state.seen.clear()
+        state.moved = false
+        break
+      }
+      if (!(await writePage(list))) return true // deleted here meanwhile (or a DELETE waits for it)
+      if (!isFullPage(list)) {
+        state.complete = true
+        state.byCursor = true
+        return true
+      }
+      after = list[list.length - 1].id
+    }
+  }
+
+  for (let page = 0; ; page++) {
+    if (cancelled()) return false
+    const { data, errorType } = await callAPI(
+      `/api/transactions?accountId=${acc.id}&page=${page}&limit=${TX_PAGE}`,
+      { method: 'GET' }
+    )
+    if (errorType || !Array.isArray(data?.transactions)) return false
+    const list = data.transactions
+    if (!(await writePage(list))) return true
+    if (!isFullPage(list)) {
+      state.complete = true
+      return true
+    }
+  }
+}
 
 const TX_COLUMNS = `t.id, t.backendId, t.syncStatus, t.type, t.amount, t.date, t.description,
   t.accountId, t.globalCategoryId, t.customCategoryId,
@@ -567,11 +637,11 @@ async function writeTransactionPage(tx, acc, txList, seen, state) {
   return true
 }
 
-// Rows here that no page listed, in accounts read to the end: deleted on another device, or
-// skipped because the list moved under the offset pages (a row deleted or moved on the server
-// shifts the rest by one). Each is asked for by id, at most MAX_CHECKS a sync: a 404 means it
-// is gone. Accounts with an unseen row the server still has, or that were not checked to the
-// end, are `unsure`. Returns null when the run must stop.
+// Only for accounts read by offset (an API without the cursor). Rows here that no page listed:
+// deleted on another device, or skipped because the list moved under the offset pages (a row
+// deleted or moved on the server shifts the rest by one). Each is asked for by id, at most
+// MAX_CHECKS a sync: a 404 means it is gone. Accounts with an unseen row the server still has,
+// or that were not checked to the end, are `unsure`. Returns null when the run must stop.
 const MAX_CHECKS = 100
 
 async function checkUnseen(paged, cancelled) {
@@ -579,7 +649,7 @@ async function checkUnseen(paged, cancelled) {
   const unsure = new Set()
   let checks = 0
   for (const [remoteAccId, state] of paged) {
-    if (!state.complete) continue
+    if (!state.complete || state.byCursor) continue
     const rows = await querySQL(
       `SELECT t.backendId FROM transactions t JOIN accounts a ON a.id = t.accountId
        WHERE a.backendId = ? AND t.syncStatus = 'synced' AND t.backendId IS NOT NULL
@@ -611,10 +681,11 @@ async function checkUnseen(paged, cancelled) {
 // plus what the device's rows add. Rows the server doesn't have yet, local edits and deletes
 // waiting in the queue all count as they are on the device.
 //
-// That only holds when `seen` is every row the server's balance counts: the list held still
-// while it was read (the balance didn't change, no row came twice) and no unseen row is still on
-// the server. Otherwise the balance stays as the device's own writes left it, and the sync runs
-// again soon (scheduleResync).
+// That only holds when `seen` is every row the server's balance counts: the balance didn't
+// change while the rows were read (a row created elsewhere meanwhile can be missed even by
+// cursor, but it moves the balance), no row came twice, and, read by offset, no unseen row is
+// still on the server. Otherwise the balance stays as the device's own writes left it, and the
+// sync runs again soon (settleResync).
 async function writeBalances(tx, before, after, paged, checked) {
   let unsettled = 0
   for (const acc of after) {
@@ -631,7 +702,12 @@ async function writeBalances(tx, before, after, paged, checked) {
          AND id NOT IN (SELECT localId FROM sync_queue WHERE entity = 'transaction')`,
       [accRow.id]
     )
-    await dropRows(tx, synced.filter(r => checked.gone.has(String(r.backendId))))
+    // Read by cursor, a row the server had during the whole read was listed: one that wasn't
+    // is gone. Read by offset, only the ones the server confirmed (checkUnseen).
+    const gone = state.byCursor
+      ? synced.filter(r => !state.seen.has(String(r.backendId)))
+      : synced.filter(r => checked.gone.has(String(r.backendId)))
+    await dropRows(tx, gone)
 
     const stable = !state.moved && before.get(key) === Number(acc.amount) && !checked.unsure.has(key)
     if (!stable) {
@@ -673,29 +749,10 @@ async function pullFromBackend(cancelled = () => false) {
   //    (deployed backend strips idAccount via formatter; ?accountId filter works in all versions)
   const paged = new Map()
   for (const acc of accData.accounts) {
-    const state = { seen: new Map(), moved: false, complete: false }
+    const state = { seen: new Map(), moved: false, complete: false, byCursor: false }
     paged.set(String(acc.id), state)
-    let page = 0
-    while (true) {
-      if (cancelled()) return false
-      const { data: txData, errorType: txErr } = await callAPI(
-        `/api/transactions?accountId=${acc.id}&page=${page}&limit=${TX_PAGE}`,
-        { method: 'GET' }
-      )
-      // Abort before the cleanup below if any page fails
-      if (txErr || !Array.isArray(txData?.transactions)) return false
-      const txList = txData.transactions
-
-      const kept = await inTransaction(tx => writeTransactionPage(tx, acc, txList, state.seen, state))
-      if (!kept) break // deleted here meanwhile (or a DELETE waits for it)
-
-      const full = txList.length === TX_PAGE || txList.length === OLD_TX_PAGE
-      if (!full) {
-        state.complete = true
-        break
-      }
-      page++
-    }
+    // Abort before the cleanup below if any page fails
+    if (!(await readAccountRows(acc, state, cancelled))) return false
   }
 
   // 4. Ask about the rows no page listed, then read the balances as they are now, to tell
