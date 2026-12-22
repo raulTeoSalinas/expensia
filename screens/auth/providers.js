@@ -4,7 +4,6 @@ import * as AppleAuthentication from 'expo-apple-authentication'
 import { router } from 'expo-router'
 import Toast from 'react-native-toast-message'
 import Text from '@components/Text'
-import { useColors } from '@context/themeContext'
 import { authErrorMessage, linkIdentity, PROVIDER_NAMES, signInWithApple, signInWithGoogle, tokenEmail } from '../../services/apiService'
 import { getGoogleIdToken, isGoogleSignInAvailable } from '@utils/googleSignIn'
 import { makeNonce } from '@utils/nonce'
@@ -243,7 +242,6 @@ function useProviderSignInState() {
  * under the buttons (the sign-in step shows it on its password field instead).
  */
 export function ProviderButtons({ disabled = false, showError = false }) {
-  const colors = useColors()
   const t = useAuthStrings().authScreen
   const { appleAvailable, googleAvailable, busy, error, notice, link, skipLink, signInApple, signInGoogle } = useProviderSignIn()
   if (!appleAvailable && !googleAvailable) return null
@@ -254,11 +252,8 @@ export function ProviderButtons({ disabled = false, showError = false }) {
         {appleAvailable ? (
           <AppleAuthentication.AppleAuthenticationButton
             buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
-            buttonStyle={
-              colors.scheme === 'dark'
-                ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE
-                : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK
-            }
+            // Black on both themes; Google's button next to it is white.
+            buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
             cornerRadius={26}
             style={{ height: 52, opacity: busy === 'apple' ? 0.6 : 1 }}
             onPress={disabled ? () => {} : signInApple}

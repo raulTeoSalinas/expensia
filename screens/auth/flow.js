@@ -170,12 +170,10 @@ export function OrDivider({ label }) {
 
 /**
  * "Continue with Google", drawn to sit next to Apple's native button: same height, radius and
- * system font, with Google's own colors for each theme (white with a grey outline in light,
- * near-black in dark) and its four-color G.
+ * system font, in Google's light style (white with a grey outline) on both themes, so it stands
+ * apart from Apple's black button, and its four-color G.
  */
 export function GoogleButton({ title, onPress, busy, disabled }) {
-  const colors = useColors()
-  const dark = colors.scheme === 'dark'
   return (
     <HapticPressable
       onPress={onPress}
@@ -185,8 +183,8 @@ export function GoogleButton({ title, onPress, busy, disabled }) {
         height: 52,
         borderRadius: 26,
         borderWidth: 1,
-        borderColor: dark ? '#8E918F' : '#747775',
-        backgroundColor: dark ? '#131314' : '#FFFFFF',
+        borderColor: '#747775',
+        backgroundColor: '#FFFFFF',
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
@@ -194,11 +192,11 @@ export function GoogleButton({ title, onPress, busy, disabled }) {
       }}
     >
       {busy ? (
-        <ActivityIndicator color={dark ? '#E3E3E3' : '#1F1F1F'} />
+        <ActivityIndicator color="#1F1F1F" />
       ) : (
         <>
           <GoogleG size={19} />
-          <RNText style={{ fontSize: 19, fontWeight: '500', color: dark ? '#E3E3E3' : '#1F1F1F' }}>{title}</RNText>
+          <RNText style={{ fontSize: 19, fontWeight: '500', color: '#1F1F1F' }}>{title}</RNText>
         </>
       )}
     </HapticPressable>
