@@ -83,6 +83,20 @@ async function settleCreated(tx, entity, localId, backendId, sentVersion) {
     [changed || queued ? 'pending' : 'synced', localId])
 }
 
+// Notes that these rows' creates are going out, right before the request: from then on a delete
+// leaves a tombstone (stageChange). Returns the ids still here; one deleted before this isn't sent.
+async function markCreateSent(entity, ids) {
+  const sent = []
+  for (let i = 0; i < ids.length; i += 500) {
+    const chunk = ids.slice(i, i + 500)
+    const table = entityTable(entity)
+    await runSQL(`UPDATE ${table} SET createSent = 1 WHERE id IN (${placeholders(chunk)})`, chunk)
+    const rows = await querySQL(`SELECT id FROM ${table} WHERE id IN (${placeholders(chunk)})`, chunk)
+    sent.push(...rows.map(r => r.id))
+  }
+  return sent
+}
+
 // A queued request is done: drop it and record the backendId. The row is 'synced' only once
 // nothing else of it waits (an edit made while its create was on its way keeps it 'pending').
 async function settleItem(item, backendId) {
@@ -108,17 +122,19 @@ async function settleItem(item, backendId) {
 // row for an untouched one and puts the server's copy over the edit. pushChange then sends it.
 export async function stageChange(tx, entity, operation, localId, payload = {}) {
   const table = entityTable(entity)
-  const row = await tx.queryOne(`SELECT backendId, syncStatus FROM ${table} WHERE id = ?`, [localId])
+  const row = await tx.queryOne(`SELECT backendId, syncStatus, createSent FROM ${table} WHERE id = ?`, [localId])
 
   if (operation === 'DELETE') {
     if (!row) return
     if (!row.backendId) {
-      // No backendId yet: its queued create and edits go. The create may still have reached the
-      // server (on its way now, or sent before and its answer lost), so the delete is remembered:
-      // that answer (linkCreated) or the next pull sends a DELETE for it.
+      // No backendId yet: its queued create and edits go. If the create went out, it may have
+      // reached the server anyway (on its way now, or its answer lost), so the delete is
+      // remembered: that answer (linkCreated) or the next pull sends a DELETE for it.
       await tx.run('DELETE FROM sync_queue WHERE entity = ? AND localId = ?', [entity, localId])
-      await tx.run('INSERT OR REPLACE INTO sync_tombstones (entity, localId, createdAt) VALUES (?, ?, ?)',
-        [entity, localId, new Date().toISOString()])
+      if (row.createSent) {
+        await tx.run('INSERT OR REPLACE INTO sync_tombstones (entity, localId, createdAt) VALUES (?, ?, ?)',
+          [entity, localId, new Date().toISOString()])
+      }
       return
     }
     // The DELETE keeps the backendId: the row is deleted right after
@@ -399,7 +415,13 @@ async function sendItem(item) {
     body = { ...payload }
     delete body.backendId
   }
-  if (item.operation === 'CREATE') body = { ...body, clientId: item.localId }
+  if (item.operation === 'CREATE') {
+    if ((await markCreateSent(item.entity, [item.localId])).length === 0) {
+      await dequeue(item.id) // deleted meanwhile
+      return { outcome: 'done' }
+    }
+    body = { ...body, clientId: item.localId }
+  }
 
   const [endpoint, method] = resolveEndpoint(item.entity, item.operation, payload, backendId)
   const res = await callAPI(endpoint, {
@@ -808,7 +830,7 @@ async function checkUnseen(paged, cancelled) {
 // cursor, but it moves the balance), no row came twice, and, read by offset, no unseen row is
 // still on the server. Otherwise the balance stays as the device's own writes left it, and the
 // sync runs again soon (settleResync).
-async function writeBalances(tx, before, after, paged, checked) {
+async function writeBalances(tx, before, after, paged, checked, startedAt) {
   let unsettled = 0
   for (const acc of after) {
     const key = String(acc.id)
@@ -847,14 +869,19 @@ async function writeBalances(tx, before, after, paged, checked) {
       [round2(Number(acc.amount) - serverRows + Number(local)), accRow.id])
   }
   // Every account read to the end: a tombstone this pull didn't meet is for a create that never
-  // reached the server. Kept a day, for a request the server may still have been working on.
+  // reached the server, as long as it is older than the pull (every request this device sent
+  // before it had ended). A margin covers one the server was still working on after the device
+  // gave up on it.
   if ([...paged.values()].every(state => state.complete)) {
-    await tx.run('DELETE FROM sync_tombstones WHERE createdAt < ?', [new Date(Date.now() - 86400000).toISOString()])
+    await tx.run('DELETE FROM sync_tombstones WHERE createdAt < ?', [new Date(startedAt - TOMBSTONE_MARGIN_MS).toISOString()])
   }
   return unsettled
 }
 
+const TOMBSTONE_MARGIN_MS = 2 * 60 * 1000
+
 async function pullFromBackend(cancelled = () => false) {
+  const startedAt = Date.now()
   // Try the cursor again each time: a server updated since the last sync pages by it
   cursorUnsupported = false
 
@@ -893,7 +920,7 @@ async function pullFromBackend(cancelled = () => false) {
   if (afterErr || !Array.isArray(accAfter?.accounts)) return false
   if (cancelled()) return false
   const before = new Map(accData.accounts.map(a => [String(a.id), Number(a.amount)]))
-  const unsettled = await inTransaction(tx => writeBalances(tx, before, accAfter.accounts, paged, checked))
+  const unsettled = await inTransaction(tx => writeBalances(tx, before, accAfter.accounts, paged, checked, startedAt))
 
   return { unsettled }
 }
@@ -937,6 +964,7 @@ async function settleReplay(entity, localId, backendId) {
 
 // `version`: the row's localVersion when `body` was read from it
 async function pushRow(entity, localId, endpoint, body, version) {
+  if ((await markCreateSent(entity, [localId])).length === 0) return true // deleted meanwhile
   const res = await callAPI(endpoint, {
     method: 'POST',
     body: JSON.stringify({ ...body, clientId: localId }),
@@ -991,7 +1019,10 @@ async function pushTransactionsOneByOne(rows) {
 
 // Returns false when the run must stop (no network, 5xx, session or email problem):
 // whatever did not get an answer stays 'local' for the next sync.
-async function pushBatch(rows) {
+async function pushBatch(batch) {
+  const kept = new Set(await markCreateSent('transaction', batch.map(r => r.id)))
+  const rows = batch.filter(r => kept.has(r.id)) // deleted meanwhile: not sent
+  if (rows.length === 0) return true
   const res = await callAPI('/api/transactions/batch', {
     method: 'POST',
     body: JSON.stringify({ transactions: rows.map(({ id, body }) => ({ ...body, clientId: id })) }),
@@ -1183,8 +1214,9 @@ export async function retryItem(entity, localId) {
 // ─── Before logging out ───────────────────────────────────────────────────────
 
 // How many records have a change the server does not have yet: rows not synced, plus synced
-// (or deleted) rows with something queued. A record counts once, however many of its changes
-// wait: a pending row with a queued edit is one change for the user, not two.
+// (or deleted) rows with something queued, plus rows deleted before their create was answered
+// (a tombstone: the server may still have them). A record counts once, however many of its
+// changes wait: a pending row with a queued edit is one change for the user, not two.
 export async function countUnsynced() {
   const row = await queryOneSQL(
     `SELECT
@@ -1195,6 +1227,9 @@ export async function countUnsynced() {
         WHERE NOT EXISTS (SELECT 1 FROM transactions t WHERE q.entity = 'transaction' AND t.id = q.localId AND t.syncStatus != 'synced')
           AND NOT EXISTS (SELECT 1 FROM accounts a WHERE q.entity = 'account' AND a.id = q.localId AND a.syncStatus != 'synced')
           AND NOT EXISTS (SELECT 1 FROM custom_categories c WHERE q.entity = 'customCategory' AND c.id = q.localId AND c.syncStatus != 'synced')
+       ) +
+       (SELECT COUNT(*) FROM sync_tombstones b
+        WHERE NOT EXISTS (SELECT 1 FROM sync_queue q WHERE q.entity = b.entity AND q.localId = b.localId)
        ) AS n`
   )
   return row?.n ?? 0
