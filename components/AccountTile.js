@@ -4,7 +4,8 @@ import { Image } from 'expo-image'
 import Text from '@components/Text'
 import { ColorTile } from '@components/ui'
 import { BANK_ICON_PREFIX, bankInitials, bankLogo, bankOf } from '@utils/banks'
-import { inkOn, palette } from '@theme/colors'
+import { brandEdge, inkOn, palette } from '@theme/colors'
+import { useColors } from '@context/themeContext'
 
 /**
  * A bank's logo in the same rounded tile as the account icons. Logos come as app-icon squares,
@@ -12,6 +13,7 @@ import { inkOn, palette } from '@theme/colors'
  * drawn, the tile falls back to the brand color with the bank's initials.
  */
 export function BankTile({ bank, size = 40 }) {
+  useColors() // re-render on theme change: the fallback's outline depends on it
   const [failed, setFailed] = useState(false)
   const source = bankLogo(bank)
   const showLogo = source && !failed
@@ -32,8 +34,10 @@ export function BankTile({ bank, size = 40 }) {
       </View>
     )
   }
+  // The fallback is filled with the brand color as it is; an outline keeps it from vanishing on the card
+  const edge = brandEdge(bank?.brandColor)
   return (
-    <View style={tile} accessibilityLabel={bank?.name}>
+    <View style={[tile, edge ? { borderWidth: 1, borderColor: edge } : null]} accessibilityLabel={bank?.name}>
       <Text weight="bold" style={{ fontSize: Math.round(size * 0.36), lineHeight: Math.round(size * 0.44), color: inkOn(bank?.brandColor ?? palette.white) }} allowFontScaling={false}>
         {bankInitials(bank)}
       </Text>

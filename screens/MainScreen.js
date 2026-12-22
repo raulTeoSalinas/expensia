@@ -19,7 +19,7 @@ import useSyncing from '@hooks/useSyncing'
 import { calendarEN, calendarES } from '@utils/calendarSettings'
 import getCurrentDate from '@utils/getCurrentDay'
 import haptics from '@utils/haptics'
-import { accountColorMap, accountInk, colors } from '@theme/colors'
+import { accountColorMap, accountEdge, accountInk, colors } from '@theme/colors'
 import AccountTile from '@components/AccountTile'
 import { useColors } from '@context/themeContext'
 import { space } from '@theme/tokens'
@@ -71,9 +71,17 @@ function CompositionBar({ accounts, colorOf }) {
   const assets = accounts.filter((a) => a.amount >= 0.005)
   const owed = accounts.filter((a) => a.amount <= -0.005)
   if (assets.length + owed.length === 0) return null
-  const segment = (a) => (
-    <Animated.View key={a.id} layout={LinearTransition.duration(260)} style={{ flex: Math.abs(a.amount), borderRadius: 3, backgroundColor: colorOf.get(a.id) }} />
-  )
+  const segment = (a) => {
+    // A bank's brand color that sinks into the card (black on dark, pale yellow on light) gets an outline
+    const edge = accountEdge(a)
+    return (
+      <Animated.View
+        key={a.id}
+        layout={LinearTransition.duration(260)}
+        style={{ flex: Math.abs(a.amount), borderRadius: 3, backgroundColor: colorOf.get(a.id), borderWidth: edge ? 1 : 0, borderColor: edge ?? 'transparent' }}
+      />
+    )
+  }
   const group = (list) => (
     <Animated.View layout={LinearTransition.duration(260)} style={{ flex: list.reduce((s, a) => s + Math.abs(a.amount), 0), flexDirection: 'row', gap: 3 }}>
       {list.map(segment)}

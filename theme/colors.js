@@ -349,9 +349,9 @@ const fromHsl = ([h, s, l]) => {
 }
 
 /**
- * A brand color made legible on a background: unchanged when it already reaches `min` contrast,
- * otherwise lifted (on dark) or deepened (on light) in lightness only, keeping its hue and
- * saturation, just until it does. Navy turns a brighter blue and black a mid gray.
+ * The nearest color to `hex` that reaches `min` contrast on `background`: unchanged when it already
+ * does, otherwise lifted (on dark) or deepened (on light) in lightness only, keeping hue and
+ * saturation. Used for the edge drawn around a brand color, never to replace the brand color.
  */
 export function legibleOn(hex, background, min) {
   if (contrastRatio(hex, background) >= min) return hex
@@ -364,23 +364,28 @@ export function legibleOn(hex, background, min) {
   return lighter ? '#ffffff' : '#000000'
 }
 
-// Bars and slices sit on cards, so a brand color is checked against the card surface. On dark, 3:1
-// (the WCAG minimum for shapes) lifts navy and black logos. On light (white cards) the floor is
-// lower, 1.6, so only the near-invisible yellows and pastels deepen (Banfeliz, Robinhood, Wise...)
-// and the rest keep their exact brand color.
-const BANK_MIN_CONTRAST = { dark: 3, light: 1.6 }
+// When a brand color nearly disappears on the card behind it, whatever is painted with it gets a
+// thin edge. Below `below` contrast it needs one; the edge is the same hue moved just far enough to
+// reach `edge`. On dark that's the near-black and navy brands (Revolut, Hey, Klar, GBM, BBVA, PayPal);
+// on white cards the pale yellows and pastels (Banfeliz, Robinhood, Wise...).
+const BRAND_EDGE = { dark: { below: 2, edge: 3 }, light: { below: 1.6, edge: 2.2 } }
+
+/** The edge color for something filled with `hex` on the current theme's cards, or null if it reads on its own. */
+export function brandEdge(hex) {
+  const t = BRAND_EDGE[colors.scheme] ?? BRAND_EDGE.dark
+  if (!hex || contrastRatio(hex, colors.surfaceSolid) >= t.below) return null
+  return legibleOn(hex, colors.surfaceSolid, t.edge)
+}
 
 /**
- * The color an account with a bank logo paints with (split bars, chart slices, its tile's fallback
- * ink): its brand color from the catalog, lifted on dark or deepened on light when it would sink
- * into the card behind it.
- * The catalog itself is never changed. Null for accounts without a bank logo.
+ * The color an account with a bank logo paints with (split bars, chart slices): its brand color
+ * from the catalog, always exactly as it is. Where it would sink into the card, `accountEdge` gives
+ * it an outline instead. Null for accounts without a bank logo.
  */
-export const bankColor = (account) => {
-  const bank = bankOf(account?.icon)
-  if (!bank?.brandColor) return null
-  return legibleOn(bank.brandColor, colors.surfaceSolid, BANK_MIN_CONTRAST[colors.scheme] ?? BANK_MIN_CONTRAST.dark)
-}
+export const bankColor = (account) => bankOf(account?.icon)?.brandColor ?? null
+
+/** The outline for an account's painted shapes when its brand color has too little contrast; null otherwise. */
+export const accountEdge = (account) => brandEdge(bankColor(account))
 
 /** Each account keeps one color everywhere: its icon tile, its slice of split bars. */
 export const accountColor = (account) => {

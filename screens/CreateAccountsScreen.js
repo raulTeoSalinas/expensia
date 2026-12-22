@@ -11,7 +11,7 @@ import { stash } from '@utils/routeHandoff'
 import { useColors } from '@context/themeContext'
 import { es, en } from '@utils/languages'
 import haptics from '@utils/haptics'
-import { accountColor, accountInk, colorInPalette, palette } from '@theme/colors'
+import { accountColor, accountEdge, accountInk, colorInPalette, palette } from '@theme/colors'
 import AccountTile, { BankTile } from '@components/AccountTile'
 import BankPickerSheet, { BankField } from '@components/BankPicker'
 import { bankIcon, bankOf } from '@utils/banks'
@@ -250,6 +250,8 @@ export function SplitBar({ label, accounts, isCC = false }) {
               flex: empty ? 1 : Math.max(amounts[i], total * 0.02),
               borderRadius: 5,
               backgroundColor: accountColor(a),
+              borderWidth: accountEdge(a) ? 1 : 0,
+              borderColor: accountEdge(a) ?? 'transparent',
               opacity: empty || amounts[i] === 0 ? 0.35 : 1,
             }}
           />
