@@ -45,7 +45,7 @@ function AccountValue({ account, color }) {
 /**
  * A transfer or card payment, opened from either of its rows: read only, since its two halves only
  * make sense together. Says what it was ("Pago a BBVA Oro"), the amount, from, to and the date,
- * a "Cambiar fecha" that moves both halves to another day (updateTransferDate), and one button
+ * a Date row whose picker moves both halves to another day (updateTransferDate), and one button
  * that deletes both halves (removeTransfer). A row without transferId (or whose
  * pair isn't here) shows only its own account, and the confirmation says only this half goes.
  */
@@ -141,16 +141,6 @@ export default function TransferDetail({ tx, accounts, strings, lang }) {
       <SyncStatusRow entity="transaction" localId={tx.id} syncStatus={tx.syncStatus} />
 
       <View style={{ gap: space.xs }}>
-        <HapticPressable
-          pressScale={0.97}
-          disabled={!isFetched}
-          onPress={() => setDateVisible(true)}
-          accessibilityRole="button"
-          style={{ flexDirection: 'row', alignItems: 'center', gap: space.s, alignSelf: 'flex-start', paddingVertical: space.s }}
-        >
-          <Icon name="calendar" md="calendar_today" size={15} color={colors.tint} />
-          <Text variant="callout" weight="medium" color="tint">{t.changeDate}</Text>
-        </HapticPressable>
         <HapticPressable
           haptic="none"
           pressScale={0.97}
