@@ -6,17 +6,24 @@
   "build": {
     "development": {
       "developmentClient": true,
-      "distribution": "internal"
+      "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID": "9747848181-44eahtrt2airm78q8s8o5ejnhmo6778a.apps.googleusercontent.com"
+      }
     },
     "simulator": {
       "developmentClient": true,
+      "env": {
+        "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID": "9747848181-44eahtrt2airm78q8s8o5ejnhmo6778a.apps.googleusercontent.com"
+      },
       "ios": {
         "simulator": true
       }
     },
     "production": {
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://api.expensia.org"
+        "EXPO_PUBLIC_API_URL": "https://api.expensia.org",
+        "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID": "9747848181-44eahtrt2airm78q8s8o5ejnhmo6778a.apps.googleusercontent.com"
       },
       "android": {
         "credentialsSource": "remote"
