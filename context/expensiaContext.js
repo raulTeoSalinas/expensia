@@ -353,7 +353,7 @@ const ExpensiaContextProvider = ({ children }) => {
 
   // Deletes a transfer or card payment: both halves and what each did to its balance, with a
   // DELETE for each one for the server (it doesn't cascade), in one SQLite transaction. The pair
-  // is found again inside it (findTransferPartner); without one, only this half goes.
+  // is the row with the same transferId, found again inside it; a row without one goes alone.
   async function removeTransfer(id) {
     try {
       const removed = await withBalance(async (tx) => {

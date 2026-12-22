@@ -31,12 +31,12 @@ function Row({ label, children }) {
   )
 }
 
-function AccountValue({ account, color, fallback }) {
+function AccountValue({ account, color }) {
   const colors = useColors()
   return (
     <>
-      {account ? <AccountTile icon={account.icon} color={color ?? colors.surfaceStrong} size={30} iconSize={16} ink={accountInk(account)} /> : null}
-      <Text variant="title3" weight="medium" numberOfLines={1} style={{ flex: 1 }}>{account?.name ?? fallback ?? '—'}</Text>
+      <AccountTile icon={account.icon} color={color ?? colors.surfaceStrong} size={30} iconSize={16} ink={accountInk(account)} />
+      <Text variant="title3" weight="medium" numberOfLines={1} style={{ flex: 1 }}>{account.name}</Text>
     </>
   )
 }
@@ -44,8 +44,8 @@ function AccountValue({ account, color, fallback }) {
 /**
  * A transfer or card payment, opened from either of its rows: read only, since its two halves only
  * make sense together. Says what it was ("Pago a BBVA Oro"), the amount, from, to and the date,
- * and has one button that deletes both halves (removeTransfer). For an old transfer whose pair
- * isn't found, the confirmation says only this half goes.
+ * and has one button that deletes both halves (removeTransfer). A row without transferId (or whose
+ * pair isn't here) shows only its own account, and the confirmation says only this half goes.
  */
 export default function TransferDetail({ tx, accounts, strings, lang }) {
   const colors = useColors()
@@ -62,13 +62,11 @@ export default function TransferDetail({ tx, accounts, strings, lang }) {
 
   const out = tx.globalCategoryId === 'transfer_out' ? tx : partner
   const inn = tx.globalCategoryId === 'transfer_in' ? tx : partner
-  // An old half without its pair still names the other account in its description ("→ Hey",
-  // "← Nu"): shown, though only this half is deleted
-  const named = !partner && /^[→←]\s/.test(tx.description ?? '') ? accounts.find((a) => a.name === tx.description.slice(1).trim()) ?? null : null
-  const from = out ? accounts.find((a) => a.id === out.accountId) ?? null : named
-  const to = inn ? accounts.find((a) => a.id === inn.accountId) ?? null : named
+  const from = out ? accounts.find((a) => a.id === out.accountId) ?? null : null
+  const to = inn ? accounts.find((a) => a.id === inn.accountId) ?? null : null
   const isPayment = !!to?.isCC || !!tx.transferIsCard
-  const title = to ? (isPayment ? t.outPay(to.name) : t.outTransfer(to.name)) : tx.description || (isPayment ? t.cardPaymentLabel : t.transferLabel)
+  // Without its pair, the row's own description, whatever it says
+  const title = partner && to ? (isPayment ? t.outPay(to.name) : t.outTransfer(to.name)) : tx.description || (isPayment ? t.cardPaymentLabel : t.transferLabel)
   const own = accounts.find((a) => a.id === tx.accountId)
 
   const onDelete = async () => {
@@ -101,12 +99,16 @@ export default function TransferDetail({ tx, accounts, strings, lang }) {
 
       <View>
         <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: colors.separator }} />
-        <Row label={t.from}>
-          <AccountValue account={from} color={from ? colorOf.get(from.id) : undefined} />
-        </Row>
-        <Row label={t.to}>
-          <AccountValue account={to} color={to ? colorOf.get(to.id) : undefined} />
-        </Row>
+        {from ? (
+          <Row label={t.from}>
+            <AccountValue account={from} color={colorOf.get(from.id)} />
+          </Row>
+        ) : null}
+        {to ? (
+          <Row label={t.to}>
+            <AccountValue account={to} color={colorOf.get(to.id)} />
+          </Row>
+        ) : null}
         <Row label={t.date}>
           <Text variant="title3" weight="medium" numberOfLines={1} style={{ flex: 1 }}>{formatDayHeader(tx.date, lang)}</Text>
         </Row>

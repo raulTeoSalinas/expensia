@@ -4,25 +4,14 @@ import { normalizeText } from './normalizeText'
 export const isTransferCategory = (id) => TRANSFER_CATEGORY_IDS.includes(id)
 
 /**
- * The other half of a transfer row, or null. Rows that share its transferId; for a row from before
- * transferId (null), the one row that mirrors it: same date and amount, the opposite transfer
- * category, another account, and no transferId of its own. With none or several, null: the caller
- * deletes only this half and says so.
+ * The other half of a transfer row: the one other row with its transferId, or null. A row without
+ * transferId is never paired here (old transfers are linked on the server, and a new sign-in brings
+ * them down linked), so the caller deletes only that half and says so.
  * `query(sql, params)` returns rows: querySQL, or a transaction's own `tx.query`.
  */
 export async function findTransferPartner(query, row) {
-  if (!row || !isTransferCategory(row.globalCategoryId)) return null
-  if (row.transferId) {
-    const rows = await query('SELECT * FROM transactions WHERE transferId = ? AND id != ?', [row.transferId, row.id])
-    return rows.length === 1 ? rows[0] : null
-  }
-  const other = row.globalCategoryId === 'transfer_out' ? 'transfer_in' : 'transfer_out'
-  const rows = await query(
-    `SELECT * FROM transactions
-     WHERE transferId IS NULL AND globalCategoryId = ? AND date = ? AND ABS(amount - ?) < 0.005
-       AND accountId != ? AND id != ?`,
-    [other, row.date, Number(row.amount), row.accountId, row.id]
-  )
+  if (!row?.transferId || !isTransferCategory(row.globalCategoryId)) return null
+  const rows = await query('SELECT * FROM transactions WHERE transferId = ? AND id != ?', [row.transferId, row.id])
   return rows.length === 1 ? rows[0] : null
 }
 
