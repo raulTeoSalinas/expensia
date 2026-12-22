@@ -15,6 +15,19 @@ import { space } from '@theme/tokens'
 import { OnboardingHeading } from '../CreateAccountsScreen'
 import { AuthField, FieldStack, FormLink, GoogleButton, OrDivider, useAuthFinish, useAuthLanguage, useAuthStrings, useCloseAuth } from './flow'
 
+// 503 busy: the API asks to try again. Twice more, a moment apart, before giving up.
+const BUSY_RETRY_MS = [800, 1600]
+async function withRetries(request) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await request()
+    } catch (e) {
+      if (e?.code !== 'busy' || attempt >= BUSY_RETRY_MS.length) throw e
+      await new Promise((resolve) => setTimeout(resolve, BUSY_RETRY_MS[attempt]))
+    }
+  }
+}
+
 const SignInScreen = () => {
   const colors = useColors()
   const strings = useAuthStrings()
@@ -33,10 +46,12 @@ const SignInScreen = () => {
   const [error, setError] = useState(null)
   const [notice, setNotice] = useState(null)
   // An Apple or Google sign-in refused because that email already has an account: its token,
-  // kept in memory only (never stored), until a sign-in to that account links it.
-  // { provider, credential } before that sign-in (the password or the account's other button);
-  // { provider, session } once signed in, if the token expired; { provider } when the API
-  // wants a fresh sign-in before linking (reauth_required).
+  // kept in memory only (never stored), until a sign-in to that same account links it. `email`
+  // is the one in the token, the account the 409 was about.
+  // { provider, email, credential } before that sign-in (the password or the account's other
+  // button), and again when the API wants a fresh one (reauth_required, a revoked session);
+  // { provider, email, session } once signed in, when the token expired or the API was busy:
+  // the button again finishes it.
   const [link, setLink] = useState(null)
 
   useEffect(() => {
@@ -63,7 +78,7 @@ const SignInScreen = () => {
   // the password (email filled in) when it has one, otherwise its Apple or Google button
   const askToSignIn = (provider, credential, methods) => {
     const name = PROVIDER_NAMES[provider]
-    setLink({ provider, credential })
+    setLink({ provider, credential, email: tokenEmail(credential.idToken) })
     setError(null)
     haptics.warning()
     if (methods.includes('password')) {
@@ -81,37 +96,43 @@ const SignInScreen = () => {
   // Signed in with the password or a button (`via`): link the token waiting for that, or go in
   const afterSignIn = async (session, via) => {
     if (link?.credential && link.provider !== via) return linkAndFinish(session, link.provider, link.credential)
-    if (link && !link.credential && !link.session && link.provider !== via) {
-      // Signed in again after reauth_required: now the button once more, with this session
-      setLink({ provider: link.provider, session })
-      setNotice(t.linkExpired(PROVIDER_NAMES[link.provider]))
-      haptics.warning()
-      return
-    }
     setLink(null)
     await finish(session)
   }
 
-  // Signed in with the password: add the Apple or Google identity, then go in. A token that
-  // expired meanwhile keeps the session here and asks for the button again; any other failure
-  // goes in anyway and says why the link didn't happen.
+  // Signed in: add the Apple or Google identity, then go in. Only to the account the token
+  // belongs to: a sign-in to another one (another Google account, a changed email, a brand-new
+  // account) goes in without it and says so. A token that expired, or a busy API, keeps the
+  // session here and asks for the button again; a sign-in the API won't take (too old, revoked)
+  // is dropped and a new one asked for, the token kept; any other failure goes in anyway and
+  // says why the link didn't happen.
   const linkAndFinish = async (session, provider, credential) => {
     const name = PROVIDER_NAMES[provider]
+    const tokenOwner = (tokenEmail(credential.idToken) ?? link?.email ?? '').trim().toLowerCase()
+    const signedIn = (session.user?.email ?? '').trim().toLowerCase()
+    if (session.created || !tokenOwner || tokenOwner !== signedIn) {
+      setLink(null)
+      await finish(session)
+      Toast.show({ type: 'info', text1: t.linkFailedTitle(name), text2: t.linkOtherAccount(name) })
+      return
+    }
+    const email = link?.email ?? tokenOwner
     try {
-      const { user } = await linkIdentity({ provider, ...credential, locale: language }, session.accessToken)
+      const { user } = await withRetries(() => linkIdentity({ provider, ...credential, locale: language }, session.accessToken))
       setLink(null)
       await finish({ ...session, user: user ?? session.user })
       Toast.show({ type: 'success', text1: t.linkedTitle(name), text2: t.linkedSub(name) })
     } catch (e) {
-      if (e?.code === 'invalid_token') {
-        setLink({ provider, session })
-        setNotice(t.linkExpired(name))
+      if (e?.code === 'invalid_token' || e?.code === 'busy') {
+        setLink({ provider, email, session })
+        setNotice(e.code === 'busy' ? t.linkBusy(name) : t.linkExpired(name))
         haptics.warning()
         return
       }
-      if (e?.code === 'reauth_required') {
-        // That sign-in is too old to add a way in: drop it and ask for a new one
-        setLink({ provider })
+      if (e?.code === 'reauth_required' || e?.code === 'session_revoked' || e?.code === 'unauthorized') {
+        // That sign-in can't add a way in (too old, or revoked meanwhile): never keep it, ask
+        // for a new one. The token stays: if it expires first, the button is asked for again.
+        setLink({ provider, email, credential })
         setPassword('')
         setNotice(t.linkReauth(name))
         haptics.warning()

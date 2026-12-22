@@ -239,6 +239,9 @@ export function authErrorMessage(error, t, { provider } = {}) {
     // Linking needs a sign-in from the last 10 minutes
     case 'reauth_required':
       return t.errorReauth
+    // 503: retryable
+    case 'busy':
+      return t.errorBusy
     case 'token_no_email':
       return t.errorProviderNoEmail
     case 'password_too_short':
