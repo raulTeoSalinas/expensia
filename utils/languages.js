@@ -58,8 +58,8 @@ export const es = {
         deleteBtn: "Borrar",
         total: "Total",
         suggestions: [
-            { name: "Nu", icon: "cellphone" },
-            { name: "Mercado Pago", icon: "wallet" },
+            { name: "Nu", icon: "bank:nu-mx" },
+            { name: "Mercado Pago", icon: "bank:mercadopago-mx" },
             { name: "Vales", icon: "storefront" },
             { name: "Inversiones", icon: "finance" },
         ]
@@ -108,10 +108,10 @@ export const es = {
         total: "Deuda total",
         swipeHint: "Toca una tarjeta para editarla. Desliza a la izquierda para borrar.",
         suggestions: [
-            { name: "Nu", icon: "credit-card-outline" },
-            { name: "BBVA", icon: "credit-card-outline" },
-            { name: "Banamex", icon: "credit-card-outline" },
-            { name: "Liverpool", icon: "storefront" },
+            { name: "Nu", icon: "bank:nu-mx" },
+            { name: "BBVA", icon: "bank:bbva-mx" },
+            { name: "Banamex", icon: "bank:banamex-mx" },
+            { name: "Liverpool", icon: "bank:liverpool-mx" },
         ]
     },
     mainScreen: {
@@ -711,9 +711,9 @@ export const en = {
         deleteBtn: "Delete",
         total: "Total",
         suggestions: [
-            { name: "Venmo", icon: "cellphone" },
-            { name: "PayPal", icon: "wallet" },
-            { name: "Cash App", icon: "cellphone" },
+            { name: "Venmo", icon: "bank:venmo-us" },
+            { name: "PayPal", icon: "bank:paypal" },
+            { name: "Cash App", icon: "bank:cashapp-us" },
             { name: "Investments", icon: "finance" },
         ]
     },
@@ -760,10 +760,10 @@ export const en = {
         total: "Total owed",
         swipeHint: "Tap a card to edit it. Swipe left to delete.",
         suggestions: [
-            { name: "Chase", icon: "credit-card-outline" },
-            { name: "Amex", icon: "credit-card-outline" },
-            { name: "Capital One", icon: "credit-card-outline" },
-            { name: "Discover", icon: "credit-card-outline" },
+            { name: "Chase", icon: "bank:chase-us" },
+            { name: "Amex", icon: "bank:amex" },
+            { name: "Capital One", icon: "bank:capitalone-us" },
+            { name: "Discover", icon: "bank:discover-us" },
         ]
     },
     mainScreen: {

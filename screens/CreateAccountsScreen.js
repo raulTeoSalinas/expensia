@@ -263,7 +263,8 @@ export function SplitBar({ label, accounts, isCC = false }) {
 
 /**
  * Quick-add chips: one tap adds a common account. Suggestions already in the list are hidden;
- * the last chip opens the sheet to name any other account.
+ * the last chip opens the sheet to name any other account. A suggestion whose icon is `bank:<id>`
+ * carries that bank's logo, on the chip and on the account it adds.
  */
 export function QuickAddChips({ label, suggestions, existing, onAdd, otherLabel, onOther }) {
   const colors = useColors()
@@ -276,11 +277,15 @@ export function QuickAddChips({ label, suggestions, existing, onAdd, otherLabel,
         {label}
       </Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s }}>
-        {open.map((s) => (
-          <Animated.View key={s.name} exiting={FadeOut.duration(140)} layout={rowLayout}>
-            <Chip label={s.name} leading={plus} onPress={() => onAdd(s)} />
-          </Animated.View>
-        ))}
+        {open.map((s) => {
+          // A suggestion that is a catalog institution shows its logo, and adds the account with it
+          const bank = bankOf(s.icon)
+          return (
+            <Animated.View key={s.name} exiting={FadeOut.duration(140)} layout={rowLayout}>
+              <Chip label={s.name} leading={bank ? <BankTile bank={bank} size={20} /> : plus} onPress={() => onAdd(s)} style={bank ? { paddingLeft: space.s } : null} />
+            </Animated.View>
+          )
+        })}
         <Animated.View layout={rowLayout}>
           <Chip label={otherLabel} leading={plus} onPress={onOther} />
         </Animated.View>
