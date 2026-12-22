@@ -4,6 +4,14 @@ import Colors from '../constants/colors'
 import Category, { TRANSFER_CATEGORY_IDS } from '../utils/category'
 import { normalizeText } from '@utils/normalizeText'
 
+// For a transfer row: 1 when it is a card payment (either half is in a credit card). A pair finds
+// its other half by transferId; a row from before transferId knows only its own account, so an old
+// payment reads as one on the card's side and as a transfer on the other.
+const TRANSFER_IS_CARD = `CASE
+  WHEN t.globalCategoryId NOT IN ('transfer_out', 'transfer_in') OR t.globalCategoryId IS NULL THEN 0
+  WHEN t.transferId IS NOT NULL THEN COALESCE((SELECT MAX(a2.isCC) FROM transactions t2 JOIN accounts a2 ON a2.id = t2.accountId WHERE t2.transferId = t.transferId), 0)
+  ELSE COALESCE(a.isCC, 0) END`
+
 const TRANSFER_EXCLUSION = `AND (globalCategoryId IS NULL OR globalCategoryId NOT IN (${TRANSFER_CATEGORY_IDS.map(() => '?').join(',')}))`
 
 // ─── Query Keys ──────────────────────────────────────────────────────────────
@@ -52,7 +60,7 @@ export function useTransactions({ type = 'all' } = {}) {
     queryFn: async ({ pageParam = 0 }) => {
       return querySQL(
         `SELECT t.*,
-           a.name AS accountName, a.icon AS accountIcon,
+           a.name AS accountName, a.icon AS accountIcon, ${TRANSFER_IS_CARD} AS transferIsCard,
            c.name AS customCategoryName, c.icon AS customCategoryIcon, c.type AS customCategoryType, c.color AS customCategoryColor
          FROM transactions t
          LEFT JOIN accounts a ON t.accountId = a.id
@@ -145,7 +153,7 @@ export function useTransactionSearch(text, filters = {}) {
     queryKey: ['transactionSearch', text, filters],
     queryFn: () => querySQL(
       `SELECT t.*,
-         a.name AS accountName, a.icon AS accountIcon,
+         a.name AS accountName, a.icon AS accountIcon, ${TRANSFER_IS_CARD} AS transferIsCard,
          c.name AS customCategoryName, c.icon AS customCategoryIcon, c.type AS customCategoryType, c.color AS customCategoryColor
        FROM transactions t
        LEFT JOIN accounts a ON t.accountId = a.id
@@ -201,7 +209,7 @@ export function useFilteredTransactions(filters = {}, { enabled = true } = {}) {
     queryKey: ['filteredTransactions', filters],
     queryFn: () => querySQL(
       `SELECT t.*,
-         a.name AS accountName, a.icon AS accountIcon,
+         a.name AS accountName, a.icon AS accountIcon, ${TRANSFER_IS_CARD} AS transferIsCard,
          c.name AS customCategoryName, c.icon AS customCategoryIcon, c.type AS customCategoryType, c.color AS customCategoryColor
        FROM transactions t
        LEFT JOIN accounts a ON t.accountId = a.id
@@ -366,7 +374,7 @@ export function useDayTransactions(date) {
     queryKey: QK.dayTransactions(date),
     queryFn: () => querySQL(
       `SELECT t.*,
-         a.name AS accountName, a.icon AS accountIcon,
+         a.name AS accountName, a.icon AS accountIcon, ${TRANSFER_IS_CARD} AS transferIsCard,
          c.name AS customCategoryName, c.icon AS customCategoryIcon, c.type AS customCategoryType, c.color AS customCategoryColor
        FROM transactions t
        LEFT JOIN accounts a ON t.accountId = a.id
@@ -396,7 +404,7 @@ export function useTransaction(id) {
     queryKey: ['transaction', id],
     queryFn: () => queryOneSQL(
       `SELECT t.*,
-         a.name AS accountName, a.icon AS accountIcon,
+         a.name AS accountName, a.icon AS accountIcon, ${TRANSFER_IS_CARD} AS transferIsCard,
          c.name AS customCategoryName, c.icon AS customCategoryIcon, c.type AS customCategoryType, c.color AS customCategoryColor
        FROM transactions t
        LEFT JOIN accounts a ON t.accountId = a.id

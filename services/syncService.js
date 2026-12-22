@@ -271,8 +271,17 @@ async function transactionPayload(localId) {
       idAccount: acc.backendId,
       idCustomCategory,
       idGlobalCategory: tx.globalCategoryId ?? null,
+      // Only a transfer's halves carry it; the server takes it on create and keeps it (see updatePayload)
+      ...(tx.transferId ? { transferId: tx.transferId } : {}),
     },
   }
+}
+
+// A transaction's PATCH body: its create's, less transferId, which an update never changes
+function withoutTransferId(body) {
+  if (!body || !('transferId' in body)) return body
+  const { transferId, ...rest } = body
+  return rest
 }
 
 async function updateBody(entity, localId) {
@@ -281,7 +290,10 @@ async function updateBody(entity, localId) {
 
 // An account's or category's values for a PATCH, and the localVersion they were read at
 async function updatePayload(entity, localId) {
-  if (entity === 'transaction') return transactionPayload(localId)
+  if (entity === 'transaction') {
+    const payload = await transactionPayload(localId)
+    return payload && { ...payload, body: withoutTransferId(payload.body) }
+  }
   const row = await queryOneSQL(`SELECT * FROM ${entityTable(entity)} WHERE id = ?`, [localId])
   if (!row) return null
   const version = Number(row.localVersion ?? 0)
@@ -411,6 +423,7 @@ async function sendItem(item) {
   } else if (item.entity === 'transaction') {
     body = await transactionBody(item.localId)
     if (!body) return { outcome: 'wait' } // its account is not on the server yet
+    if (item.operation !== 'CREATE') body = withoutTransferId(body)
   } else {
     body = { ...payload }
     delete body.backendId
@@ -568,7 +581,7 @@ async function readAccountRows(acc, state, cancelled) {
 }
 
 const TX_COLUMNS = `t.id, t.backendId, t.syncStatus, t.type, t.amount, t.date, t.description,
-  t.accountId, t.globalCategoryId, t.customCategoryId,
+  t.accountId, t.globalCategoryId, t.customCategoryId, t.transferId,
   EXISTS (SELECT 1 FROM sync_queue q WHERE q.entity = 'transaction' AND q.localId = t.id) AS queued`
 
 const placeholders = list => list.map(() => '?').join(', ')
@@ -745,6 +758,9 @@ async function writeTransactionPage(tx, acc, txList, seen, state) {
       globalCategoryId: remote.idGlobalCategory ?? remote.globalCategory?.id ?? null,
       customCategoryId: backendCatId ? categoryByBackendId.get(String(backendCatId)) ?? null : null,
     }
+    // Set on create and never changed, so it is not one of the values compared below: an API from
+    // before transferId sends none, and must not take it off the rows that have one.
+    const transferId = remote.transferId ?? null
 
     // Two local rows for one server row (from before this check existed): keep the one with a
     // change of its own, drop the rest with their share of the balance.
@@ -760,10 +776,10 @@ async function writeTransactionPage(tx, acc, txList, seen, state) {
       }
       await tx.run(
         `INSERT INTO transactions
-           (id, backendId, type, amount, date, description, accountId, globalCategoryId, customCategoryId, syncStatus)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')`,
+           (id, backendId, type, amount, date, description, accountId, globalCategoryId, customCategoryId, transferId, syncStatus)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')`,
         [generateId(), remote.id, values.type, values.amount, values.date, values.description,
-         values.accountId, values.globalCategoryId, values.customCategoryId]
+         values.accountId, values.globalCategoryId, values.customCategoryId, transferId]
       )
       await shiftBalance(tx, accRow.id, txDelta(values), state.fresh)
       continue
@@ -784,6 +800,9 @@ async function writeTransactionPage(tx, acc, txList, seen, state) {
       await shiftBalance(tx, accRow.id, txDelta(values), state.fresh)
     } else if (!local.backendId) {
       await tx.run('UPDATE transactions SET backendId = ? WHERE id = ?', [remote.id, local.id])
+    }
+    if (transferId && local.transferId !== transferId) {
+      await tx.run('UPDATE transactions SET transferId = ? WHERE id = ?', [transferId, local.id])
     }
   }
   return true

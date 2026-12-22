@@ -9,6 +9,7 @@ import { QK } from '../hooks/queries'
 import Toast from 'react-native-toast-message'
 import { es, en } from '../utils/languages'
 import { getAuthLanguage } from '@utils/authLanguage'
+import { findTransferPartner } from '@utils/transfers'
 
 export const ExpensiaContext = createContext(null)
 
@@ -302,27 +303,32 @@ const ExpensiaContextProvider = ({ children }) => {
 
   // ─── Transactions ──────────────────────────────────────────────────────────
 
-  async function addTransfer({ fromAccountId, toAccountId, amount, fromName, toName }) {
+  // A transfer between two accounts, or the payment of a card from a liquid account: an expense
+  // in the origin (transfer_out) and an income in the destination (transfer_in), tied by one
+  // transferId so they are shown, deleted and synced as a pair. The descriptions come from the
+  // caller, in the user's language ("Pago a BBVA Oro" / "Pago desde Nu").
+  async function addTransfer({ fromAccountId, toAccountId, amount, outDescription, inDescription, date }) {
     const now = new Date()
-    const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+    const day = date ?? `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
     const parsed = parseFloat(amount)
     const expenseId = generateId()
     const incomeId = generateId()
+    const transferId = generateId()
     try {
       // Rows and balances in one transaction: a sync working out the balances meanwhile sees
       // both or neither (see withBalance)
       await withBalance(async (tx) => {
         await tx.run(
-          `INSERT INTO transactions (id, type, amount, date, description, accountId, globalCategoryId, customCategoryId, syncStatus)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [expenseId, 'e', parsed, date, `→ ${toName}`, fromAccountId, 'transfer_out', null, isLoggedIn ? 'pending' : 'local']
+          `INSERT INTO transactions (id, type, amount, date, description, accountId, globalCategoryId, customCategoryId, transferId, syncStatus)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [expenseId, 'e', parsed, day, outDescription, fromAccountId, 'transfer_out', null, transferId, isLoggedIn ? 'pending' : 'local']
         )
         await tx.run('UPDATE accounts SET amount = amount - ? WHERE id = ?', [parsed, fromAccountId])
 
         await tx.run(
-          `INSERT INTO transactions (id, type, amount, date, description, accountId, globalCategoryId, customCategoryId, syncStatus)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [incomeId, 'i', parsed, date, `← ${fromName}`, toAccountId, 'transfer_in', null, isLoggedIn ? 'pending' : 'local']
+          `INSERT INTO transactions (id, type, amount, date, description, accountId, globalCategoryId, customCategoryId, transferId, syncStatus)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [incomeId, 'i', parsed, day, inDescription, toAccountId, 'transfer_in', null, transferId, isLoggedIn ? 'pending' : 'local']
         )
         await tx.run('UPDATE accounts SET amount = amount + ? WHERE id = ?', [parsed, toAccountId])
         if (isLoggedIn) {
@@ -342,6 +348,39 @@ const ExpensiaContextProvider = ({ children }) => {
     } catch (e) {
       showToast('LOCAL_ERROR', isLoggedIn, logout, toastT())
       throw new Error('Failed to save transfer')
+    }
+  }
+
+  // Deletes a transfer or card payment: both halves and what each did to its balance, with a
+  // DELETE for each one for the server (it doesn't cascade), in one SQLite transaction. The pair
+  // is found again inside it (findTransferPartner); without one, only this half goes.
+  async function removeTransfer(id) {
+    try {
+      const removed = await withBalance(async (tx) => {
+        const row = await tx.queryOne('SELECT * FROM transactions WHERE id = ?', [id])
+        if (!row) return []
+        const partner = await findTransferPartner(tx.query, row)
+        const rows = partner ? [row, partner] : [row]
+        for (const r of rows) {
+          if (isLoggedIn) await stageChange(tx, 'transaction', 'DELETE', r.id)
+          const reverseDelta = r.type === 'i' ? -parseFloat(r.amount) : parseFloat(r.amount)
+          await tx.run('DELETE FROM transactions WHERE id = ?', [r.id])
+          await tx.run('UPDATE accounts SET amount = amount + ? WHERE id = ?', [reverseDelta, r.accountId])
+        }
+        return rows.map((r) => r.id)
+      })
+      if (!removed.length) return
+
+      invalidateTransactionQueries()
+      invalidateAccountQueries()
+      if (isLoggedIn) {
+        sendChange('transaction', removed)
+      } else {
+        showToast(null, false, logout, toastT())
+      }
+    } catch {
+      showToast('LOCAL_ERROR', isLoggedIn, logout, toastT())
+      throw new Error('Failed to delete transfer')
     }
   }
 
@@ -561,6 +600,7 @@ const ExpensiaContextProvider = ({ children }) => {
     deleteAccount,
     addOrRestAmount,
     addTransfer,
+    removeTransfer,
     // Transactions
     addTransaction,
     addTransactionsBulk,
