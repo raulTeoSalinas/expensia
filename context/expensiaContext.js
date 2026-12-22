@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { initDB, runSQL, querySQL, queryOneSQL } from '../services/db'
+import { initDB, runSQL, querySQL, queryOneSQL, inTransaction } from '../services/db'
 import { syncOne } from '../services/syncService'
 import { ErrorType } from '../services/apiService'
 import { getIsOnline } from '../hooks/useNetworkStatus'
@@ -255,6 +255,11 @@ const ExpensiaContextProvider = ({ children }) => {
     }
   }
 
+  // A transaction's row and the balance it moves are written in one transaction. The sync works
+  // the balances out from the rows (pullFromBackend); between a separate insert and its
+  // balance update it would count the row, and the update would then count it again.
+  const withBalance = (fn) => inTransaction(fn)
+
   async function addOrRestAmount(amount, type, accountId) {
     const delta = type === 'i' ? parseFloat(amount) : -parseFloat(amount)
     await runSQL('UPDATE accounts SET amount = amount + ? WHERE id = ?', [delta, accountId])
@@ -270,19 +275,23 @@ const ExpensiaContextProvider = ({ children }) => {
     const expenseId = generateId()
     const incomeId = generateId()
     try {
-      await runSQL(
-        `INSERT INTO transactions (id, type, amount, date, description, accountId, globalCategoryId, customCategoryId, syncStatus)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [expenseId, 'e', parsed, date, `→ ${toName}`, fromAccountId, 'transfer_out', null, isLoggedIn ? 'pending' : 'local']
-      )
-      await runSQL('UPDATE accounts SET amount = amount - ? WHERE id = ?', [parsed, fromAccountId])
+      // Rows and balances in one transaction: a sync working out the balances meanwhile sees
+      // both or neither (see withBalance)
+      await withBalance(async (tx) => {
+        await tx.run(
+          `INSERT INTO transactions (id, type, amount, date, description, accountId, globalCategoryId, customCategoryId, syncStatus)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [expenseId, 'e', parsed, date, `→ ${toName}`, fromAccountId, 'transfer_out', null, isLoggedIn ? 'pending' : 'local']
+        )
+        await tx.run('UPDATE accounts SET amount = amount - ? WHERE id = ?', [parsed, fromAccountId])
 
-      await runSQL(
-        `INSERT INTO transactions (id, type, amount, date, description, accountId, globalCategoryId, customCategoryId, syncStatus)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [incomeId, 'i', parsed, date, `← ${fromName}`, toAccountId, 'transfer_in', null, isLoggedIn ? 'pending' : 'local']
-      )
-      await runSQL('UPDATE accounts SET amount = amount + ? WHERE id = ?', [parsed, toAccountId])
+        await tx.run(
+          `INSERT INTO transactions (id, type, amount, date, description, accountId, globalCategoryId, customCategoryId, syncStatus)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [incomeId, 'i', parsed, date, `← ${fromName}`, toAccountId, 'transfer_in', null, isLoggedIn ? 'pending' : 'local']
+        )
+        await tx.run('UPDATE accounts SET amount = amount + ? WHERE id = ?', [parsed, toAccountId])
+      })
 
       invalidateTransactionQueries()
       invalidateAccountQueries()
@@ -313,14 +322,16 @@ const ExpensiaContextProvider = ({ children }) => {
   async function addTransaction({ type, amount, accountId, date, globalCategoryId, customCategoryId, description }) {
     const id = generateId()
     try {
-      await runSQL(
-        `INSERT INTO transactions (id, type, amount, date, description, accountId, globalCategoryId, customCategoryId, syncStatus)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [id, type, parseFloat(amount), date, description ?? null, accountId,
-         globalCategoryId ?? null, customCategoryId ?? null, isLoggedIn ? 'pending' : 'local']
-      )
       const delta = type === 'i' ? parseFloat(amount) : -parseFloat(amount)
-      await runSQL('UPDATE accounts SET amount = amount + ? WHERE id = ?', [delta, accountId])
+      await withBalance(async (tx) => {
+        await tx.run(
+          `INSERT INTO transactions (id, type, amount, date, description, accountId, globalCategoryId, customCategoryId, syncStatus)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [id, type, parseFloat(amount), date, description ?? null, accountId,
+           globalCategoryId ?? null, customCategoryId ?? null, isLoggedIn ? 'pending' : 'local']
+        )
+        await tx.run('UPDATE accounts SET amount = amount + ? WHERE id = ?', [delta, accountId])
+      })
 
       invalidateTransactionQueries()
       invalidateAccountQueries()
@@ -349,26 +360,26 @@ const ExpensiaContextProvider = ({ children }) => {
 
   // Bulk insert (bank screenshot flow): one balance update, one invalidation, one toast.
   async function addTransactionsBulk(items, accountId) {
-    const inserted = []
-    let balanceApplied = false
+    let inserted = []
     try {
-      for (const item of items) {
-        const id = generateId()
-        const parsed = parseFloat(item.amount)
-        await runSQL(
-          `INSERT INTO transactions (id, type, amount, date, description, accountId, globalCategoryId, customCategoryId, syncStatus)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [id, item.type, parsed, item.date, item.description ?? null, accountId,
-           item.globalCategoryId ?? null, item.customCategoryId ?? null, isLoggedIn ? 'pending' : 'local']
-        )
-        inserted.push({ ...item, id, amount: parsed })
-      }
-
-      const netDelta = inserted.reduce(
-        (sum, t) => sum + (t.type === 'i' ? t.amount : -t.amount), 0
-      )
-      await runSQL('UPDATE accounts SET amount = amount + ? WHERE id = ?', [netDelta, accountId])
-      balanceApplied = true
+      // All the rows and the balance land together, or none of them
+      await withBalance(async (tx) => {
+        const rows = []
+        for (const item of items) {
+          const id = generateId()
+          const parsed = parseFloat(item.amount)
+          await tx.run(
+            `INSERT INTO transactions (id, type, amount, date, description, accountId, globalCategoryId, customCategoryId, syncStatus)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [id, item.type, parsed, item.date, item.description ?? null, accountId,
+             item.globalCategoryId ?? null, item.customCategoryId ?? null, isLoggedIn ? 'pending' : 'local']
+          )
+          rows.push({ ...item, id, amount: parsed })
+        }
+        const netDelta = rows.reduce((sum, t) => sum + (t.type === 'i' ? t.amount : -t.amount), 0)
+        await tx.run('UPDATE accounts SET amount = amount + ? WHERE id = ?', [netDelta, accountId])
+        inserted = rows
+      })
 
       invalidateTransactionQueries()
       invalidateAccountQueries()
@@ -396,15 +407,7 @@ const ExpensiaContextProvider = ({ children }) => {
       }
       return inserted.length
     } catch (e) {
-      // If the insert loop failed midway, the rows that DID insert never got their
-      // balance applied (single net update runs after the loop) — apply it now so
-      // the account stays consistent with what's in the transactions table.
-      if (inserted.length && !balanceApplied) {
-        const partialDelta = inserted.reduce(
-          (sum, t) => sum + (t.type === 'i' ? t.amount : -t.amount), 0
-        )
-        await runSQL('UPDATE accounts SET amount = amount + ? WHERE id = ?', [partialDelta, accountId]).catch(() => {})
-      }
+      // Saved (the upload is what failed): show the rows
       if (inserted.length) {
         invalidateTransactionQueries()
         invalidateAccountQueries()
@@ -416,19 +419,22 @@ const ExpensiaContextProvider = ({ children }) => {
 
   async function editTransaction(id, { type, amount, accountId, date, globalCategoryId, customCategoryId, description }) {
     try {
-      const old = await queryOneSQL('SELECT * FROM transactions WHERE id = ?', [id])
+      await withBalance(async (tx) => {
+        // Read inside the transaction: a sync may have just written this row
+        const old = await tx.queryOne('SELECT * FROM transactions WHERE id = ?', [id])
 
-      const reverseDelta = old.type === 'i' ? -parseFloat(old.amount) : parseFloat(old.amount)
-      await runSQL('UPDATE accounts SET amount = amount + ? WHERE id = ?', [reverseDelta, old.accountId])
+        const reverseDelta = old.type === 'i' ? -parseFloat(old.amount) : parseFloat(old.amount)
+        await tx.run('UPDATE accounts SET amount = amount + ? WHERE id = ?', [reverseDelta, old.accountId])
 
-      const newDelta = type === 'i' ? parseFloat(amount) : -parseFloat(amount)
-      await runSQL('UPDATE accounts SET amount = amount + ? WHERE id = ?', [newDelta, accountId])
+        const newDelta = type === 'i' ? parseFloat(amount) : -parseFloat(amount)
+        await tx.run('UPDATE accounts SET amount = amount + ? WHERE id = ?', [newDelta, accountId])
 
-      await runSQL(
-        `UPDATE transactions SET type=?, amount=?, date=?, description=?, accountId=?, globalCategoryId=?, customCategoryId=? WHERE id=?`,
-        [type, parseFloat(amount), date, description ?? null, accountId,
-         globalCategoryId ?? null, customCategoryId ?? null, id]
-      )
+        await tx.run(
+          `UPDATE transactions SET type=?, amount=?, date=?, description=?, accountId=?, globalCategoryId=?, customCategoryId=? WHERE id=?`,
+          [type, parseFloat(amount), date, description ?? null, accountId,
+           globalCategoryId ?? null, customCategoryId ?? null, id]
+        )
+      })
 
       invalidateTransactionQueries()
       invalidateAccountQueries()
@@ -455,29 +461,32 @@ const ExpensiaContextProvider = ({ children }) => {
 
   async function removeTransaction(id) {
     try {
-      const tx = await queryOneSQL('SELECT * FROM transactions WHERE id = ?', [id])
-      if (!tx) return
+      if (!(await queryOneSQL('SELECT id FROM transactions WHERE id = ?', [id]))) return
 
-      const reverseDelta = tx.type === 'i' ? -parseFloat(tx.amount) : parseFloat(tx.amount)
-      await runSQL('UPDATE accounts SET amount = amount + ? WHERE id = ?', [reverseDelta, tx.accountId])
+      // The row and its share of the balance go together
+      const deleteLocally = () => withBalance(async (tx) => {
+        const row = await tx.queryOne('SELECT type, amount, accountId FROM transactions WHERE id = ?', [id])
+        if (!row) return
+        const reverseDelta = row.type === 'i' ? -parseFloat(row.amount) : parseFloat(row.amount)
+        await tx.run('DELETE FROM transactions WHERE id = ?', [id])
+        await tx.run('UPDATE accounts SET amount = amount + ? WHERE id = ?', [reverseDelta, row.accountId])
+      })
 
       if (isLoggedIn) {
         const online = await getIsOnline()
         const errorType = await syncOne('transaction', 'DELETE', id, {}, online)
 
-        // Only delete locally after a successful sync or when queued for later
+        // Only delete locally after a successful sync or when queued for later (a CLIENT error
+        // keeps the row and its balance as they are)
         if (errorType === null || errorType === ErrorType.NETWORK || errorType === ErrorType.SERVER || errorType === ErrorType.SESSION_EXPIRED) {
-          await runSQL('DELETE FROM transactions WHERE id = ?', [id])
-        } else {
-          // CLIENT error: revert the account balance change
-          await runSQL('UPDATE accounts SET amount = amount - ? WHERE id = ?', [reverseDelta, tx.accountId])
+          await deleteLocally()
         }
 
         invalidateTransactionQueries()
         invalidateAccountQueries()
         showToast(errorType, isLoggedIn, logout, toastT())
       } else {
-        await runSQL('DELETE FROM transactions WHERE id = ?', [id])
+        await deleteLocally()
         invalidateTransactionQueries()
         invalidateAccountQueries()
         showToast(null, false, logout, toastT())

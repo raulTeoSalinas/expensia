@@ -58,12 +58,38 @@ function responseId(data) {
 }
 
 // The local row for a server row: by backendId, or by clientId when a create
-// reached the server but its response never came back.
-function findLocalRow(table, remote, queryOne = queryOneSQL) {
-  return queryOne(
-    `SELECT id FROM ${table} WHERE backendId = ? OR (backendId IS NULL AND id = ?)`,
-    [remote.id, remote.clientId ?? null]
+// reached the server but its response never came back. `queued`: a change of it waits in
+// sync_queue.
+function findLocalRow(tx, entity, remote) {
+  return tx.queryOne(
+    `SELECT r.*, EXISTS (SELECT 1 FROM sync_queue q WHERE q.entity = ? AND q.localId = r.id) AS queued
+     FROM ${entityTable(entity)} r WHERE r.backendId = ? OR (r.backendId IS NULL AND r.id = ?)`,
+    [entity, remote.id, remote.clientId ?? null]
   )
+}
+
+// backendIds of rows deleted here whose DELETE waits in the queue: the pull must not bring them back
+async function queuedDeletes(tx, entity) {
+  const rows = await tx.query("SELECT payload FROM sync_queue WHERE entity = ? AND operation = 'DELETE'", [entity])
+  const ids = new Set()
+  for (const r of rows) {
+    try {
+      const backendId = JSON.parse(r.payload)?.backendId
+      if (backendId) ids.add(String(backendId))
+    } catch {}
+  }
+  return ids
+}
+
+// What the pull does with a local row the server also has:
+//   'overwrite' — nothing changed here: take the server's copy
+//   'link'      — a change made here has not reached the server (queued, a PATCH that failed, a
+//                 create whose answer was lost and that was edited since): keep the local values,
+//                 only record the backendId; the queue or the next push sends them
+function pullAction(local, sameValues) {
+  if (local.queued) return 'link'
+  if (local.syncStatus === 'synced' || sameValues) return 'overwrite'
+  return 'link'
 }
 
 function txDelta(tx) {
@@ -270,23 +296,242 @@ export function processQueue() {
 
 // IMPORTANT: abort on ANY error (network, 5xx, 4xx, expired session) before touching
 // SQLite. A failed response must never be read as "the server has no data": the
-// cleanup steps below would delete every synced account and, through
-// ON DELETE CASCADE, every transaction in it (including ones not yet uploaded).
+// cleanup steps below would delete every synced account and every transaction in it
+// (including ones not yet uploaded).
 //
-// Each batch of writes (accounts and categories, then every page of transactions) is one
-// SQLite transaction: thousands of rows land in seconds instead of minutes, and a run
-// stopped between pages (cancelSync, a failed page) never leaves a page half written.
+// Each batch of writes (accounts and categories, each page of transactions, then the cleanup and
+// the balances) is one exclusive SQLite transaction: thousands of rows land in seconds instead of
+// minutes, a run stopped between pages never leaves a page half written, and every decision
+// inside one reads the rows as they are at that moment, not a copy taken before the request.
+//
+// The user keeps using the app meanwhile. Saves made during a full sync stay on the device
+// until it ends (syncOne), so the server doesn't change under the pull because of this device.
+// What the pull still has to respect, page by page:
+//   - a row with a change of its own waiting to go up (pullAction): its values stay;
+//   - a row deleted here whose DELETE waits in the queue: it does not come back;
+//   - an account deleted here meanwhile: its pages are skipped (this connection has no foreign
+//     keys, so nothing else would stop rows pointing to it).
 
 // Rows per page. Servers from before 2026-12 cap a page at 100 rows whatever is asked,
 // so a page of exactly 100 may not be the last one.
 const TX_PAGE = 500
 const OLD_TX_PAGE = 100
 
-// Deletes the given local ids, a chunk at a time (SQLite limits the parameters of one statement)
-async function deleteIds(tx, table, ids) {
+const TX_COLUMNS = `t.id, t.backendId, t.syncStatus, t.type, t.amount, t.date, t.description,
+  t.accountId, t.globalCategoryId, t.customCategoryId,
+  EXISTS (SELECT 1 FROM sync_queue q WHERE q.entity = 'transaction' AND q.localId = t.id) AS queued`
+
+const placeholders = list => list.map(() => '?').join(', ')
+
+// Deletes the given local ids and anything queued for them, a chunk at a time (SQLite limits
+// the parameters of one statement)
+async function deleteIds(tx, entity, ids) {
   for (let i = 0; i < ids.length; i += 500) {
     const chunk = ids.slice(i, i + 500)
-    await tx.run(`DELETE FROM ${table} WHERE id IN (${chunk.map(() => '?').join(', ')})`, chunk)
+    await tx.run(`DELETE FROM ${entityTable(entity)} WHERE id IN (${placeholders(chunk)})`, chunk)
+    await tx.run(`DELETE FROM sync_queue WHERE entity = ? AND localId IN (${placeholders(chunk)})`, [entity, ...chunk])
+  }
+}
+
+async function upsertAccounts(tx, accounts) {
+  const deleted = await queuedDeletes(tx, 'account')
+  const remoteIds = []
+  for (const acc of accounts) {
+    remoteIds.push(String(acc.id))
+    if (deleted.has(String(acc.id))) continue
+    const local = await findLocalRow(tx, 'account', acc)
+    if (!local) {
+      // The balance is set again once its transactions are down (writeBalances)
+      await tx.run(
+        'INSERT INTO accounts (id, backendId, name, icon, isCC, amount, syncStatus) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [generateId(), acc.id, acc.name, acc.icon, acc.isCC ? 1 : 0, acc.amount, 'synced']
+      )
+      continue
+    }
+    const same = local.name === acc.name && local.icon === acc.icon && !!local.isCC === !!acc.isCC
+    if (pullAction(local, same) === 'overwrite') {
+      await tx.run(
+        `UPDATE accounts SET backendId = ?, name = ?, icon = ?, isCC = ?, syncStatus = 'synced' WHERE id = ?`,
+        [acc.id, acc.name, acc.icon, acc.isCC ? 1 : 0, local.id]
+      )
+    } else if (!local.backendId) {
+      await tx.run('UPDATE accounts SET backendId = ? WHERE id = ?', [acc.id, local.id])
+    }
+  }
+  // Remove accounts deleted on another device, with their transactions (this connection
+  // has no foreign keys, so ON DELETE CASCADE does not do it here). One with a change of its
+  // own waiting stays: its request will tell.
+  const gone = `SELECT id FROM accounts WHERE syncStatus = 'synced'
+    AND id NOT IN (SELECT localId FROM sync_queue WHERE entity = 'account')
+    ${remoteIds.length > 0 ? `AND backendId NOT IN (${placeholders(remoteIds)})` : ''}`
+  await tx.run(`DELETE FROM sync_queue WHERE entity = 'transaction' AND localId IN (SELECT id FROM transactions WHERE accountId IN (${gone}))`, remoteIds)
+  await tx.run(`DELETE FROM transactions WHERE accountId IN (${gone})`, remoteIds)
+  await tx.run(`DELETE FROM accounts WHERE id IN (${gone})`, remoteIds)
+}
+
+async function upsertCategories(tx, categories) {
+  const deleted = await queuedDeletes(tx, 'customCategory')
+  const remoteIds = []
+  for (const cat of categories) {
+    remoteIds.push(String(cat.id))
+    if (deleted.has(String(cat.id))) continue
+    const local = await findLocalRow(tx, 'customCategory', cat)
+    if (!local) {
+      await tx.run(
+        'INSERT INTO custom_categories (id, backendId, name, type, icon, syncStatus) VALUES (?, ?, ?, ?, ?, ?)',
+        [generateId(), cat.id, cat.name, cat.type, cat.icon, 'synced']
+      )
+      continue
+    }
+    const same = local.name === cat.name && local.type === cat.type && local.icon === cat.icon
+    if (pullAction(local, same) === 'overwrite') {
+      await tx.run(
+        `UPDATE custom_categories SET backendId = ?, name = ?, type = ?, icon = ?, syncStatus = 'synced' WHERE id = ?`,
+        [cat.id, cat.name, cat.type, cat.icon, local.id]
+      )
+    } else if (!local.backendId) {
+      await tx.run('UPDATE custom_categories SET backendId = ? WHERE id = ?', [cat.id, local.id])
+    }
+  }
+  // Remove categories deleted on another device
+  await tx.run(
+    `DELETE FROM custom_categories WHERE syncStatus = 'synced'
+     AND id NOT IN (SELECT localId FROM sync_queue WHERE entity = 'customCategory')
+     ${remoteIds.length > 0 ? `AND backendId NOT IN (${placeholders(remoteIds)})` : ''}`,
+    remoteIds
+  )
+}
+
+// Writes one page of an account's transactions. `seen` collects, per backendId, what each
+// server row adds to the balance; `state.moved` notes that the list moved while it was being
+// read (a row came twice). Returns false when the account is gone from the device.
+async function writeTransactionPage(tx, acc, txList, seen, state) {
+  const accRow = await tx.queryOne('SELECT id FROM accounts WHERE backendId = ?', [acc.id])
+  if (!accRow) return false
+
+  const categoryByBackendId = new Map(
+    (await tx.query('SELECT id, backendId FROM custom_categories WHERE backendId IS NOT NULL'))
+      .map(r => [String(r.backendId), r.id])
+  )
+  const deleted = await queuedDeletes(tx, 'transaction')
+
+  // The local rows of this page, read now (not before the request): by backendId, then by
+  // clientId for creates whose answer never came back
+  const backendIds = txList.map(t => String(t.id))
+  const byBackendId = new Map()
+  if (backendIds.length > 0) {
+    const rows = await tx.query(
+      `SELECT ${TX_COLUMNS} FROM transactions t WHERE t.backendId IN (${placeholders(backendIds)}) ORDER BY t.id`,
+      backendIds
+    )
+    for (const r of rows) {
+      const key = String(r.backendId)
+      byBackendId.set(key, [...(byBackendId.get(key) ?? []), r])
+    }
+  }
+  const clientIds = txList.map(t => t.clientId).filter(Boolean)
+  const byClientId = new Map()
+  if (clientIds.length > 0) {
+    const rows = await tx.query(
+      `SELECT ${TX_COLUMNS} FROM transactions t WHERE t.backendId IS NULL AND t.id IN (${placeholders(clientIds)})`,
+      clientIds
+    )
+    for (const r of rows) byClientId.set(r.id, r)
+  }
+
+  for (const remote of txList) {
+    const key = String(remote.id)
+    if (seen.has(key)) state.moved = true
+    seen.set(key, txDelta(remote))
+    if (deleted.has(key)) continue
+
+    // Use relation objects as fallback since the deployed backend may strip the ids
+    const backendCatId = remote.idCustomCategory ?? remote.customCategory?.id
+    const values = {
+      type: remote.type,
+      amount: Number(remote.amount),
+      // Backend returns ISO datetime ("2025-01-15T00:00:00.000Z") → "YYYY-MM-DD"
+      date: typeof remote.date === 'string' ? remote.date.slice(0, 10) : remote.date,
+      description: remote.description ?? null,
+      accountId: accRow.id,
+      globalCategoryId: remote.idGlobalCategory ?? remote.globalCategory?.id ?? null,
+      customCategoryId: backendCatId ? categoryByBackendId.get(String(backendCatId)) ?? null : null,
+    }
+
+    // Two local rows for one server row (from before this check existed): keep the one with a
+    // change of its own, drop the rest. The balances are worked out again at the end.
+    const matches = byBackendId.get(key) ?? []
+    let local = matches.find(r => r.queued || r.syncStatus !== 'synced') ?? matches[0] ?? null
+    if (matches.length > 1) await deleteIds(tx, 'transaction', matches.filter(r => r !== local).map(r => r.id))
+    if (!local && remote.clientId) local = byClientId.get(remote.clientId) ?? null
+
+    if (!local) {
+      await tx.run(
+        `INSERT INTO transactions
+           (id, backendId, type, amount, date, description, accountId, globalCategoryId, customCategoryId, syncStatus)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')`,
+        [generateId(), remote.id, values.type, values.amount, values.date, values.description,
+         values.accountId, values.globalCategoryId, values.customCategoryId]
+      )
+      continue
+    }
+    const same = Object.entries(values).every(([k, v]) =>
+      k === 'amount' ? Number(local.amount) === v : (local[k] ?? null) === v)
+    if (pullAction(local, same) === 'overwrite') {
+      await tx.run(
+        `UPDATE transactions
+         SET backendId = ?, type = ?, amount = ?, date = ?, description = ?,
+             accountId = ?, globalCategoryId = ?, customCategoryId = ?, syncStatus = 'synced'
+         WHERE id = ?`,
+        [remote.id, values.type, values.amount, values.date, values.description,
+         values.accountId, values.globalCategoryId, values.customCategoryId, local.id]
+      )
+    } else if (!local.backendId) {
+      await tx.run('UPDATE transactions SET backendId = ? WHERE id = ?', [remote.id, local.id])
+    }
+  }
+  return true
+}
+
+// After every page: drop the rows deleted on another device, and set each balance.
+//
+// The balance is worked out from the rows, never added to what is there, so it can't count a
+// row twice whenever the user saves: the server's balance, minus what the server's rows add,
+// plus what the device's rows add. Rows the server doesn't have yet, local edits and deletes
+// waiting in the queue all count as they are on the device.
+//
+// Pages are read by offset, so a row deleted or moved on the server while they were being read
+// shifts the rest and one row is never seen. Deleting what was not seen is only safe when the
+// list held still: the balance didn't change and no row came twice. Otherwise the cleanup
+// waits for the next sync (no request gives a count or a stable cursor).
+async function writeBalances(tx, before, after, paged) {
+  for (const acc of after) {
+    const state = paged.get(String(acc.id))
+    if (!state?.complete) continue
+    const accRow = await tx.queryOne('SELECT id FROM accounts WHERE backendId = ?', [acc.id])
+    if (!accRow) continue
+
+    const stable = !state.moved && before.get(String(acc.id)) === Number(acc.amount)
+    if (stable) {
+      const synced = await tx.query(
+        `SELECT id, backendId FROM transactions
+         WHERE accountId = ? AND syncStatus = 'synced' AND backendId IS NOT NULL
+           AND id NOT IN (SELECT localId FROM sync_queue WHERE entity = 'transaction')`,
+        [accRow.id]
+      )
+      const gone = synced.filter(r => !state.seen.has(String(r.backendId))).map(r => r.id)
+      if (gone.length > 0) await deleteIds(tx, 'transaction', gone)
+    }
+
+    let serverRows = 0
+    for (const delta of state.seen.values()) serverRows += delta
+    const { local } = await tx.queryOne(
+      `SELECT COALESCE(SUM(CASE WHEN type = 'i' THEN amount ELSE -amount END), 0) AS local
+       FROM transactions WHERE accountId = ?`,
+      [accRow.id]
+    )
+    await tx.run('UPDATE accounts SET amount = ? WHERE id = ?',
+      [round2(Number(acc.amount) - serverRows + Number(local)), accRow.id])
   }
 }
 
@@ -303,80 +548,16 @@ async function pullFromBackend(cancelled = () => false) {
   if (cancelled()) return false
 
   await inTransaction(async (tx) => {
-    const remoteAccountIds = []
-    for (const acc of accData.accounts) {
-      remoteAccountIds.push(String(acc.id))
-      const existing = await findLocalRow('accounts', acc, tx.queryOne)
-      if (existing) {
-        await tx.run(
-          `UPDATE accounts SET backendId = ?, name = ?, icon = ?, isCC = ?, amount = ?, syncStatus = 'synced' WHERE id = ?`,
-          [acc.id, acc.name, acc.icon, acc.isCC ? 1 : 0, acc.amount, existing.id]
-        )
-      } else {
-        await tx.run(
-          'INSERT INTO accounts (id, backendId, name, icon, isCC, amount, syncStatus) VALUES (?, ?, ?, ?, ?, ?, ?)',
-          [generateId(), acc.id, acc.name, acc.icon, acc.isCC ? 1 : 0, acc.amount, 'synced']
-        )
-      }
-    }
-    // Remove accounts deleted on another device, with their transactions (this connection
-    // has no foreign keys, so ON DELETE CASCADE does not do it here)
-    const placeholders = remoteAccountIds.map(() => '?').join(', ')
-    const goneAccounts = remoteAccountIds.length > 0
-      ? `SELECT id FROM accounts WHERE syncStatus = 'synced' AND backendId NOT IN (${placeholders})`
-      : `SELECT id FROM accounts WHERE syncStatus = 'synced'`
-    await tx.run(`DELETE FROM transactions WHERE accountId IN (${goneAccounts})`, remoteAccountIds)
-    await tx.run(`DELETE FROM accounts WHERE id IN (${goneAccounts})`, remoteAccountIds)
-
-    // Upsert custom categories
-    const remoteCategoryIds = []
-    for (const cat of catData.categories) {
-      remoteCategoryIds.push(String(cat.id))
-      const existing = await findLocalRow('custom_categories', cat, tx.queryOne)
-      if (existing) {
-        await tx.run(
-          `UPDATE custom_categories SET backendId = ?, name = ?, type = ?, icon = ?, syncStatus = 'synced' WHERE id = ?`,
-          [cat.id, cat.name, cat.type, cat.icon, existing.id]
-        )
-      } else {
-        await tx.run(
-          'INSERT INTO custom_categories (id, backendId, name, type, icon, syncStatus) VALUES (?, ?, ?, ?, ?, ?)',
-          [generateId(), cat.id, cat.name, cat.type, cat.icon, 'synced']
-        )
-      }
-    }
-    // Remove categories deleted on another device
-    if (remoteCategoryIds.length > 0) {
-      const placeholders = remoteCategoryIds.map(() => '?').join(', ')
-      await tx.run(
-        `DELETE FROM custom_categories WHERE syncStatus = 'synced' AND backendId NOT IN (${placeholders})`,
-        remoteCategoryIds
-      )
-    } else {
-      await tx.run(`DELETE FROM custom_categories WHERE syncStatus = 'synced'`)
-    }
+    await upsertAccounts(tx, accData.accounts)
+    await upsertCategories(tx, catData.categories)
   })
-
-  // Lookups for the transaction pages, read once instead of once per row
-  const localCategoryByBackendId = new Map(
-    (await querySQL('SELECT id, backendId FROM custom_categories WHERE backendId IS NOT NULL'))
-      .map(r => [String(r.backendId), r.id])
-  )
-  const localTx = await querySQL('SELECT id, backendId FROM transactions')
-  const localTxByBackendId = new Map()
-  const unsentTxIds = new Set()
-  for (const r of localTx) {
-    if (r.backendId) localTxByBackendId.set(String(r.backendId), r.id)
-    else unsentTxIds.add(r.id)
-  }
 
   // 3. Pull transactions per account — avoids depending on idAccount in the response
   //    (deployed backend strips idAccount via formatter; ?accountId filter works in all versions)
+  const paged = new Map()
   for (const acc of accData.accounts) {
-    const accRow = await queryOneSQL('SELECT id FROM accounts WHERE backendId = ?', [acc.id])
-    if (!accRow) continue
-
-    const remoteTxIds = new Set()
+    const state = { seen: new Map(), moved: false, complete: false }
+    paged.set(String(acc.id), state)
     let page = 0
     while (true) {
       if (cancelled()) return false
@@ -384,79 +565,29 @@ async function pullFromBackend(cancelled = () => false) {
         `/api/transactions?accountId=${acc.id}&page=${page}&limit=${TX_PAGE}`,
         { method: 'GET' }
       )
-      // Abort before the per-account cleanup below if any page fails
+      // Abort before the cleanup below if any page fails
       if (txErr || !Array.isArray(txData?.transactions)) return false
       const txList = txData.transactions
 
-      await inTransaction(async (db) => {
-        for (const tx of txList) {
-          remoteTxIds.add(String(tx.id))
-
-          // Resolve local custom category id
-          // Use relation object as fallback since deployed backend may strip idCustomCategory
-          const backendCatId = tx.idCustomCategory ?? tx.customCategory?.id
-          const localCatId = backendCatId ? localCategoryByBackendId.get(String(backendCatId)) ?? null : null
-
-          // Same fallback for globalCategoryId
-          const globalCatId = tx.idGlobalCategory ?? tx.globalCategory?.id ?? null
-
-          // Backend returns ISO datetime ("2025-01-15T00:00:00.000Z") → slice to "YYYY-MM-DD"
-          const dateStr = typeof tx.date === 'string' ? tx.date.slice(0, 10) : tx.date
-
-          // The local row: by backendId, or by clientId when a create reached the server
-          // but its response never came back
-          let existingId = localTxByBackendId.get(String(tx.id)) ?? null
-          if (!existingId && tx.clientId && unsentTxIds.has(tx.clientId)) existingId = tx.clientId
-
-          if (existingId) {
-            await db.run(
-              `UPDATE transactions
-               SET backendId = ?, type = ?, amount = ?, date = ?, description = ?,
-                   accountId = ?, globalCategoryId = ?, customCategoryId = ?, syncStatus = 'synced'
-               WHERE id = ?`,
-              [tx.id, tx.type, tx.amount, dateStr, tx.description ?? null,
-               accRow.id, globalCatId, localCatId, existingId]
-            )
-            unsentTxIds.delete(existingId)
-          } else {
-            existingId = generateId()
-            await db.run(
-              `INSERT INTO transactions
-                 (id, backendId, type, amount, date, description, accountId, globalCategoryId, customCategoryId, syncStatus)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-              [existingId, tx.id, tx.type, tx.amount, dateStr,
-               tx.description ?? null, accRow.id,
-               globalCatId, localCatId, 'synced']
-            )
-          }
-          localTxByBackendId.set(String(tx.id), existingId)
-        }
-      })
+      const kept = await inTransaction(tx => writeTransactionPage(tx, acc, txList, state.seen, state))
+      if (!kept) break // deleted here meanwhile (or a DELETE waits for it)
 
       const full = txList.length === TX_PAGE || txList.length === OLD_TX_PAGE
-      if (!full) break
+      if (!full) {
+        state.complete = true
+        break
+      }
       page++
     }
-
-    // Remove transactions deleted on another device (only for this account)
-    const synced = await querySQL(
-      `SELECT id, backendId FROM transactions WHERE syncStatus = 'synced' AND accountId = ?`,
-      [accRow.id]
-    )
-    const gone = synced.filter(r => !remoteTxIds.has(String(r.backendId))).map(r => r.id)
-    if (gone.length > 0) await inTransaction((db) => deleteIds(db, 'transactions', gone))
   }
 
-  // The server's balance does not include transactions it has not received yet
-  // (created offline, or rejected), but the local balance must.
-  await runSQL(
-    `UPDATE accounts
-     SET amount = amount + (
-       SELECT COALESCE(SUM(CASE WHEN t.type = 'i' THEN t.amount ELSE -t.amount END), 0)
-       FROM transactions t WHERE t.accountId = accounts.id AND t.backendId IS NULL
-     )
-     WHERE backendId IS NOT NULL`
-  )
+  // 4. The balances as they are now, to tell whether the lists held still while being read
+  if (cancelled()) return false
+  const { data: accAfter, errorType: afterErr } = await callAPI('/api/accounts', { method: 'GET' })
+  if (afterErr || !Array.isArray(accAfter?.accounts)) return false
+  if (cancelled()) return false
+  const before = new Map(accData.accounts.map(a => [String(a.id), Number(a.amount)]))
+  await inTransaction(tx => writeBalances(tx, before, accAfter.accounts, paged))
 
   return true
 }
@@ -701,15 +832,20 @@ export async function retryItem(entity, localId) {
 
 // ─── Before logging out ───────────────────────────────────────────────────────
 
-// How many local changes the server does not have yet: rows that never went up,
-// plus queued edits and deletes of rows that did.
+// How many records have a change the server does not have yet: rows not synced, plus synced
+// (or deleted) rows with something queued. A record counts once, however many of its changes
+// wait: a pending row with a queued edit is one change for the user, not two.
 export async function countUnsynced() {
   const row = await queryOneSQL(
     `SELECT
        (SELECT COUNT(*) FROM transactions WHERE syncStatus != 'synced') +
        (SELECT COUNT(*) FROM accounts WHERE syncStatus != 'synced') +
        (SELECT COUNT(*) FROM custom_categories WHERE syncStatus != 'synced') +
-       (SELECT COUNT(*) FROM sync_queue WHERE operation != 'CREATE') AS n`
+       (SELECT COUNT(*) FROM (SELECT DISTINCT entity, localId FROM sync_queue) q
+        WHERE NOT EXISTS (SELECT 1 FROM transactions t WHERE q.entity = 'transaction' AND t.id = q.localId AND t.syncStatus != 'synced')
+          AND NOT EXISTS (SELECT 1 FROM accounts a WHERE q.entity = 'account' AND a.id = q.localId AND a.syncStatus != 'synced')
+          AND NOT EXISTS (SELECT 1 FROM custom_categories c WHERE q.entity = 'customCategory' AND c.id = q.localId AND c.syncStatus != 'synced')
+       ) AS n`
   )
   return row?.n ?? 0
 }
@@ -775,6 +911,15 @@ export async function syncOne(entity, operation, localId, payload, isOnline) {
   if (!isOnline) {
     await queue()
     return ErrorType.NETWORK
+  }
+
+  // A full sync is running: the change waits on the device and goes up right after it, so the
+  // server doesn't change while the pull reads it in several requests (see pullFromBackend).
+  // It is saved, so the screen reports it as saved.
+  if (syncing) {
+    await queue()
+    void processQueue().catch(() => {})
+    return null
   }
 
   const resolved = resolveEndpoint(entity, operation, payload, backendId)

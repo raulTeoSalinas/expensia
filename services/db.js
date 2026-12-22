@@ -89,20 +89,22 @@ const BUSY_TIMEOUT_MS = 5000
 // throws. It runs on a connection of its own (withExclusiveTransactionAsync), so a write the
 // user makes meanwhile is never part of it: that write waits for the commit, and survives a
 // rollback. fn gets that connection's helpers ({ run, query, queryOne }) and must use them,
-// not runSQL & co.
+// not runSQL & co. Returns what fn returns.
 //
 // The connection is new: no PRAGMA set in initDB applies to it. foreign_keys can't be turned
 // on inside a transaction, so ON DELETE CASCADE does not run there: delete child rows yourself.
 export async function inTransaction(fn) {
-  return getDB().withExclusiveTransactionAsync(async (txn) => {
+  let result
+  await getDB().withExclusiveTransactionAsync(async (txn) => {
     await txn.execAsync(`PRAGMA busy_timeout = ${BUSY_TIMEOUT_MS}`)
     // BEGIN is deferred: take the write lock now, waiting for a user write in progress. Reading
     // first and writing later could fail outright if the user wrote in between.
     await txn.execAsync('DELETE FROM sync_queue WHERE 0')
-    await fn({
+    result = await fn({
       run: (sql, params = []) => txn.runAsync(sql, params),
       query: (sql, params = []) => txn.getAllAsync(sql, params),
       queryOne: (sql, params = []) => txn.getFirstAsync(sql, params),
     })
   })
+  return result
 }
