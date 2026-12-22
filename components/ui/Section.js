@@ -74,16 +74,17 @@ export function IconBadge({ icon, md, color: colorProp, size = 36, children }) {
 }
 
 /**
- * Standard list row: leading badge, title/subtitle, trailing value and chevron.
+ * Standard list row: leading badge, title/subtitle, trailing value and chevron. The subtitle keeps
+ * to one line unless `subtitleLines` allows more.
  */
-export function ListRow({ leading, title, subtitle, trailing, chevron = false, onPress, haptic = 'light', destructive = false, style }) {
+export function ListRow({ leading, title, subtitle, subtitleLines = 1, trailing, chevron = false, onPress, haptic = 'light', destructive = false, style }) {
   const colors = useColors()
   const body = (
     <View style={[{ flexDirection: 'row', alignItems: 'center', gap: space.m, paddingVertical: space.m, minHeight: 52 }, style]}>
       {leading}
       <View style={{ flex: 1, gap: 2 }}>
         <Text variant="body" color={destructive ? 'danger' : 'label'} numberOfLines={1}>{title}</Text>
-        {subtitle ? <Text variant="footnote" color="secondaryLabel" numberOfLines={1}>{subtitle}</Text> : null}
+        {subtitle ? <Text variant="footnote" color="secondaryLabel" numberOfLines={subtitleLines}>{subtitle}</Text> : null}
       </View>
       {trailing}
       {chevron ? <Icon name="chevron.right" md="chevron_right" size={13} color={colors.tertiaryLabel} weight="bold" /> : null}
