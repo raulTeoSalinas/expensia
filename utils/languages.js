@@ -72,8 +72,16 @@ export const es = {
         timeLabel: "Hora del recordatorio",
         enableBtn: "Activar recordatorio",
         skipBtn: "Ahora no",
-        notificationTitle: "¿Ya anotaste lo de hoy?",
-        notificationBody: "Tómate un minuto para registrar tus gastos del día.",
+        // The daily reminder's text for each weekday, by expo-notifications' number (1 = Sunday)
+        weekdayNotifications: {
+            1: { title: "Cierra la semana en orden", body: "Anota lo de hoy y empieza el lunes sabiendo dónde estás." },
+            2: { title: "Mañana ya no te vas a acordar", body: "Anota tus gastos de hoy ahora. Es un minuto." },
+            3: { title: "¿A dónde se fue tu dinero hoy?", body: "Si no lo anotas, no lo controlas." },
+            4: { title: "Mitad de semana, ¿cómo vas?", body: "Registra tus gastos de hoy. 30 segundos y listo." },
+            5: { title: "Cada peso sin anotar se escapa", body: "Abre Expensia y registra lo de hoy." },
+            6: { title: "Hoy es viernes y el dinero vuela", body: "Anota lo de hoy antes de que empiece el fin." },
+            7: { title: "El fin de semana es cuando más se gasta", body: "Registra tus gastos de hoy, aunque sean pocos." },
+        },
     },
     createCCScreen: {
         header1: "Añade tus ",
@@ -681,8 +689,15 @@ export const en = {
         timeLabel: "Reminder time",
         enableBtn: "Turn on reminder",
         skipBtn: "Not now",
-        notificationTitle: "Logged today's spending?",
-        notificationBody: "Take a minute to add today's transactions.",
+        weekdayNotifications: {
+            1: { title: "Close the week in order", body: "Log today's spending and start Monday knowing where you stand." },
+            2: { title: "Tomorrow you won't remember", body: "Log today's spending now. It takes a minute." },
+            3: { title: "Where did your money go today?", body: "If you don't log it, you don't control it." },
+            4: { title: "Halfway through the week. How's it going?", body: "Log today's spending. 30 seconds and done." },
+            5: { title: "Money you don't log slips away", body: "Open Expensia and log today's spending." },
+            6: { title: "It's Friday and money flies", body: "Log today's spending before the weekend starts." },
+            7: { title: "Weekends are when you spend the most", body: "Log today's spending, even if it's small." },
+        },
     },
     createCCScreen: {
         header1: "Add your ",
