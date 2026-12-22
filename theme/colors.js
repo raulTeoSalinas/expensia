@@ -321,6 +321,18 @@ const relLuminance = (hex) => {
   return 0.2126 * lin(0) + 0.7152 * lin(2) + 0.0722 * lin(4)
 }
 
+/**
+ * `top` (#RRGGBB or rgba()) painted over the opaque `bottom` (#RRGGBB), as one #RRGGBB color: the
+ * solid look-alike of a translucent surface, for things that must cover what is under them.
+ */
+export function flattenOver(top, bottom) {
+  const base = [0, 2, 4].map((i) => parseInt(String(bottom).replace('#', '').slice(i, i + 2), 16))
+  const m = String(top).match(/rgba?\(([^)]+)\)/)
+  const [r, g, b, a = 1] = m ? m[1].split(',').map(Number) : [...[0, 2, 4].map((i) => parseInt(String(top).replace('#', '').slice(i, i + 2), 16)), 1]
+  const mix = [r, g, b].map((c, i) => Math.round(c * a + base[i] * (1 - a)))
+  return `#${mix.map((c) => c.toString(16).padStart(2, '0')).join('')}`
+}
+
 /** WCAG contrast ratio between two #RRGGBB colors (1 to 21). */
 export const contrastRatio = (a, b) => {
   const x = relLuminance(a)
