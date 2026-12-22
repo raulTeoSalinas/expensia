@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
-import { Alert } from 'react-native'
 import { useTranslation } from '@hooks/useTranslation'
 import haptics from '@utils/haptics'
+import { showAlert } from '@utils/keyboard'
 
 /**
  * Destructive confirmation shown as a native alert. Same controlled API as before:
@@ -19,7 +19,7 @@ const ModalDelete = ({ modalVisible, setModalVisible, onPressDelete, title = 'De
     if (shown.current) return
     shown.current = true
     haptics.warning()
-    Alert.alert(title, description, [
+    showAlert(title, description, [
       { text: strings.modalDelete.cancelBtn, style: 'cancel', onPress: () => setModalVisible(false) },
       {
         text: confirmButtonLabel ?? strings.modalDelete.deleteBtn,

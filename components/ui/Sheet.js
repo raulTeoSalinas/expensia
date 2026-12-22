@@ -1,5 +1,6 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
-import { Keyboard, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
+import { afterKeyboardCloses } from '@utils/keyboard'
 import {
   BottomSheetBackdrop,
   BottomSheetFooter,
@@ -12,6 +13,7 @@ import { BlurView } from 'expo-blur'
 import Text from '@components/Text'
 import Glass from './Glass'
 import GlassIconButton from './GlassIconButton'
+import { KEYBOARD_DONE_SPACE, useKeyboardDoneShown } from './KeyboardDone'
 import { useColors } from '@context/themeContext'
 import { gutter, radius, space } from '@theme/tokens'
 
@@ -112,27 +114,12 @@ const Sheet = forwardRef(function Sheet(
       sheetRef.current?.dismiss()
       return
     }
-    if (!Keyboard.isVisible()) {
-      sheetRef.current?.present()
-      return
-    }
-    let done = false
-    const present = () => {
-      if (done) return
-      done = true
-      sub.remove()
-      clearTimeout(fallback)
-      sheetRef.current?.present()
-    }
-    const sub = Keyboard.addListener('keyboardDidHide', present)
-    const fallback = setTimeout(present, 400)
-    Keyboard.dismiss()
-    return () => {
-      done = true
-      sub.remove()
-      clearTimeout(fallback)
-    }
+    return afterKeyboardCloses(() => sheetRef.current?.present())
   }, [visible])
+
+  // A numeric field inside the sheet lifts it over the keyboard, with the "Done" capsule floating
+  // just above it: the footer then keeps its buttons above the capsule instead of the home indicator.
+  const doneShown = useKeyboardDoneShown()
 
   const renderBackdrop = useCallback(
     (props) => <BottomSheetBackdrop {...props} appearsOnIndex={0} disappearsOnIndex={-1} opacity={0.55} pressBehavior="close" />,
@@ -148,7 +135,7 @@ const Sheet = forwardRef(function Sheet(
             style={{
               paddingHorizontal: gutter,
               paddingTop: space.m,
-              paddingBottom: Math.max(bottomInset, space.l),
+              paddingBottom: doneShown ? KEYBOARD_DONE_SPACE : Math.max(bottomInset, space.l),
               borderTopWidth: StyleSheet.hairlineWidth,
               borderTopColor: colors.separator,
               borderBottomLeftRadius: radius.xxl + 6,
@@ -163,7 +150,7 @@ const Sheet = forwardRef(function Sheet(
           </View>
         </BottomSheetFooter>
       ) : null,
-    [footer, bottomInset, colors.scheme]
+    [footer, bottomInset, colors.scheme, doneShown]
   )
 
   const Body = scrollable ? BottomSheetScrollView : BottomSheetView
@@ -182,8 +169,8 @@ const Sheet = forwardRef(function Sheet(
       footerComponent={footer ? renderFooter : undefined}
       keyboardBehavior="interactive"
       keyboardBlurBehavior="restore"
-      // A field inside the sheet lifts it over the keyboard (and its "Done" bar); stop below the
-      // status bar instead of sliding the title under the Dynamic Island.
+      // A field inside the sheet lifts it over the keyboard; stop below the status bar instead of
+      // sliding the title under the Dynamic Island.
       topInset={insets.top}
     >
       <Body

@@ -1,5 +1,5 @@
 import { use, useEffect, useMemo, useState } from 'react'
-import { Alert, View } from 'react-native'
+import { View } from 'react-native'
 import { Stack } from 'expo-router'
 import Text from '@components/Text'
 import SettingsButton from '@components/SettingsButton'
@@ -35,6 +35,7 @@ import { accountColorMap, accountInk, accountPalette, colorInPalette, pickedColo
 import ColorSwatches from '@components/ColorSwatches'
 import { useColors } from '@context/themeContext'
 import { radius, space } from '@theme/tokens'
+import { showAlert } from '@utils/keyboard'
 
 function AccountPickerField({ label, account, color, onPress }) {
   const colors = useColors()
@@ -147,11 +148,11 @@ const WalletScreen = () => {
     if (!from?.id || !to?.id) return
     if (from.id === to.id) {
       haptics.error()
-      Alert.alert(t.alertSameAccountTitle, t.alertSameAccountDesc)
+      showAlert(t.alertSameAccountTitle, t.alertSameAccountDesc)
       return
     }
     haptics.light()
-    Alert.alert(
+    showAlert(
       strings.transferConfirm.title,
       `${strings.transferConfirm.body(from.name, to.name, amount)}\n\n${strings.transferConfirm.note}`,
       [

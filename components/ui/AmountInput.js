@@ -6,7 +6,7 @@ import Text from '@components/Text'
 import haptics from '@utils/haptics'
 import { useColors } from '@context/themeContext'
 import { font } from '@theme/tokens'
-import KeyboardDoneBar, { useDoneBarId } from './KeyboardDoneBar'
+import { useKeyboardDone } from './KeyboardDone'
 
 /** Keeps digits and one dot (max 2 decimals) and adds thousands separators. */
 export function formatAmountInput(input) {
@@ -23,13 +23,13 @@ export const parseAmountInput = (formatted) => parseFloat(String(formatted ?? ''
 
 /**
  * Large money input in SF Rounded. Shakes (with an error haptic) when `error` turns true.
- * The decimal pad comes with a "Done" bar above it (see KeyboardDoneBar); `doneLabel` overrides its
+ * The decimal pad comes with a "Done" capsule above it (see KeyboardDone); `doneLabel` overrides its
  * text where there is no user yet to take the language from.
  * @param {{ value: string, onChangeText: (v: string) => void, error?: boolean, size?: number, color?: string, prefix?: string, inSheet?: boolean, autoFocus?: boolean, doneLabel?: string }} props
  */
 export default function AmountInput({ value, onChangeText, error = false, size = 56, color: colorProp, prefix = '$', inSheet = false, autoFocus = false, align = 'center', doneLabel, style }) {
   const colors = useColors()
-  const doneBarId = useDoneBarId()
+  const done = useKeyboardDone(doneLabel)
   const inputRef = useRef(null)
   const color = colorProp ?? colors.label
   const shake = useSharedValue(0)
@@ -47,8 +47,8 @@ export default function AmountInput({ value, onChangeText, error = false, size =
     )
   }, [error])
 
-  // The native autoFocus fires as the field mounts, before its "Done" bar is attached, and the
-  // keyboard then comes up without the bar. Focusing right after mount gets both.
+  // Not the native autoFocus: it fires as the field mounts, and the root then closes the keyboard
+  // for the screen change (useCloseKeyboardOnNavigate). Focusing right after mount comes after that.
   useEffect(() => {
     if (!autoFocus) return
     const id = setTimeout(() => inputRef.current?.focus(), 0)
@@ -82,14 +82,14 @@ export default function AmountInput({ value, onChangeText, error = false, size =
           }}
           keyboardType="decimal-pad"
           keyboardAppearance={colors.scheme}
-          inputAccessoryViewID={doneBarId}
+          onFocus={done.onFocus}
+          onBlur={done.onBlur}
           selectionColor={colors.tint}
           accessibilityLabel={value ? undefined : '0'}
           style={[textStyle, { color: tint, minWidth: size * 0.7, padding: 0 }]}
           maxFontSizeMultiplier={1.2}
         />
       </View>
-      <KeyboardDoneBar nativeID={doneBarId} label={doneLabel} />
     </Animated.View>
   )
 }

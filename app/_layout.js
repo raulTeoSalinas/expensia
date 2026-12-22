@@ -20,6 +20,8 @@ import { syncAll } from '../services/syncService'
 import { configureNotifications, migrateDailyReminder } from '@utils/reminders'
 import { toastConfig } from '@components/ui/toastConfig'
 import AnimatedSplash from '@components/AnimatedSplash'
+import { KeyboardDoneHost } from '@components/ui'
+import { useCloseKeyboardOnNavigate } from '@utils/keyboard'
 import { inlineHeaderOptions } from '@theme/navigation'
 import { fontFaces } from '@theme/tokens'
 
@@ -109,6 +111,8 @@ function RootStack() {
     queryClient.invalidateQueries()
   }, [isLoggedIn])
   useNetworkStatus(handleReconnect)
+  // No screen opens over a keyboard left up by the one below it
+  useCloseKeyboardOnNavigate()
 
   // Wait for the stored session too, so the tab set (Chat only when logged in) is stable on first render
   if (!ready) return null
@@ -166,6 +170,7 @@ function Shell() {
           <RootStack />
         </ThemeProvider>
         <Toast topOffset={insets.top + 4} config={toastConfig} />
+        <KeyboardDoneHost />
       </BottomSheetModalProvider>
       {splashDone ? null : <AnimatedSplash ready={ready} onDone={finishSplash} />}
     </GestureHandlerRootView>

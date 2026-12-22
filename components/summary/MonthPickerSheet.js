@@ -5,6 +5,7 @@ import { Button, Glass, GlassIconButton, HapticPressable } from '@components/ui'
 import { useColors } from '@context/themeContext'
 import { useTranslation } from '@hooks/useTranslation'
 import haptics from '@utils/haptics'
+import { useCloseKeyboardWhen } from '@utils/keyboard'
 import { gutter, radius, space } from '@theme/tokens'
 
 /**
@@ -16,6 +17,7 @@ export default function MonthPickerSheet({ visible, month, monthNames, onClose, 
   const strings = useTranslation()
   const [year, setYear] = useState(Number(month.slice(0, 4)))
   const [selected, setSelected] = useState(Number(month.slice(5, 7)))
+  useCloseKeyboardWhen(visible)
 
   useEffect(() => {
     if (visible) {
