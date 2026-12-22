@@ -132,7 +132,7 @@ enum PaymentCapture {
       amountText: amountText(pending.amount),
       merchant: pending.merchant,
       card: accountName ?? pending.card,
-      categories: Array(categories.prefix(4)),
+      categories: Array(categories.prefix(3)),
       lang: PaymentStore.lang
     )
     // Stale after an hour: the buttons give way to "open it in Expensia", and the next capture or

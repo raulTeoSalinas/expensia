@@ -17,8 +17,9 @@ import { querySQL, queryOneSQL, runSQL } from './db'
 export const captureSupported = () => Platform.OS === 'ios' && isCaptureAvailable()
 
 // Shown on the activity when the user has few expenses of their own yet
-const DEFAULT_CATEGORIES = ['food', 'groceries', 'transport', 'entertainment']
-const BUTTONS = 4
+const DEFAULT_CATEGORIES = ['food', 'groceries', 'transport']
+// Three categories; the activity adds a fourth button, Other, that opens the payment in the app
+const BUTTONS = 3
 // Recent habits: the last 90 days of expenses
 const WINDOW_DAYS = 90
 

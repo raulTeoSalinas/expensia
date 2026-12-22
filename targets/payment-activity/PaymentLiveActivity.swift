@@ -3,9 +3,9 @@ import AppIntents
 import SwiftUI
 import WidgetKit
 
-// The activity a captured Apple Pay payment shows: the amount, where and with what, and the user's
-// most used expense categories as buttons. A button files it and ends the activity; a tap anywhere
-// else opens the app on that payment (expensia://pending?id=...).
+// The activity a captured Apple Pay payment shows: the amount, where and with what, the user's three
+// most used expense categories as buttons and a fourth, Other. A category files it and ends the
+// activity; Other, like a tap anywhere else, opens the app on that payment (expensia://pending?id=...).
 
 private let ink = Color(red: 6 / 255, green: 27 / 255, blue: 32 / 255) // #061b20
 private let lime = Color(red: 198 / 255, green: 244 / 255, blue: 50 / 255) // #c6f432
@@ -27,6 +27,7 @@ private struct Copy {
   let lang: String
   var kicker: String { "APPLE PAY" }
   var openToFinish: String { lang == "en" ? "Open Expensia to finish it" : "Ábrelo en Expensia para completarlo" }
+  var other: String { lang == "en" ? "Other" : "Otra" }
 }
 
 @available(iOS 17.0, *)
@@ -51,26 +52,37 @@ private struct CategoryButtons: View {
 
   var body: some View {
     HStack(spacing: compact ? 6 : 8) {
-      ForEach(attributes.categories.prefix(4), id: \.self) { category in
+      ForEach(attributes.categories.prefix(3), id: \.self) { category in
         Button(intent: AssignPaymentCategoryIntent(paymentId: attributes.paymentId, categoryId: category.id, categoryKind: category.kind)) {
-          VStack(spacing: 4) {
-            Image(systemName: category.symbol)
-              .font(.system(size: compact ? 13 : 15, weight: .semibold))
-              .foregroundStyle(Color(hex: category.color))
-            Text(category.name)
-              .font(.system(size: compact ? 10 : 11, weight: .medium))
-              .lineLimit(1)
-              .minimumScaleFactor(0.75)
-              .foregroundStyle(.white)
-          }
-          .frame(maxWidth: .infinity)
-          .padding(.vertical, compact ? 6 : 8)
-          .padding(.horizontal, 4)
-          .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.1)))
+          label(symbol: category.symbol, name: category.name, color: Color(hex: category.color))
         }
         .buttonStyle(.plain)
       }
+      // Other: the same as tapping the card, it opens the payment's form in the app
+      if let url = openURL(attributes) {
+        Link(destination: url) {
+          label(symbol: "ellipsis", name: Copy(lang: attributes.lang).other, color: .white.opacity(0.7))
+        }
+      }
     }
+  }
+
+  private func label(symbol: String, name: String, color: Color) -> some View {
+    VStack(spacing: 4) {
+      Image(systemName: symbol)
+        .font(.system(size: compact ? 13 : 15, weight: .semibold))
+        .foregroundStyle(color)
+        .frame(height: compact ? 16 : 18)
+      Text(name)
+        .font(.system(size: compact ? 10 : 11, weight: .medium))
+        .lineLimit(1)
+        .minimumScaleFactor(0.75)
+        .foregroundStyle(.white)
+    }
+    .frame(maxWidth: .infinity)
+    .padding(.vertical, compact ? 6 : 8)
+    .padding(.horizontal, 4)
+    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.1)))
   }
 }
 
