@@ -1,5 +1,5 @@
 import { use, useCallback, useEffect, useRef, useState } from 'react'
-import { Alert, FlatList, Keyboard, KeyboardAvoidingView, Text as RNText, TextInput, View } from 'react-native'
+import { FlatList, Keyboard, KeyboardAvoidingView, Text as RNText, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import Animated, { Easing, FadeIn, FadeInDown, FadeOut, LinearTransition } from 'react-native-reanimated'
 import { Stack } from 'expo-router'
@@ -16,6 +16,7 @@ import { callAPI } from '../services/apiService'
 import haptics from '@utils/haptics'
 import { brandGradient, colors } from '@theme/colors'
 import { font, gutter, radius, space } from '@theme/tokens'
+import { showAlert } from '@utils/keyboard'
 
 const MONO = process.env.EXPO_OS === 'ios' ? 'Menlo' : 'monospace'
 // Ease-out entrances only: no spring overshoot anywhere in the chat.
@@ -269,7 +270,7 @@ const ChatScreen = () => {
   // The chat lives only in memory, so starting over loses it for good: confirm first.
   const startNewChat = () => {
     haptics.medium()
-    Alert.alert(t.newChatConfirmTitle, t.newChatConfirmBody, [
+    showAlert(t.newChatConfirmTitle, t.newChatConfirmBody, [
       { text: t.newChatCancelBtn, style: 'cancel' },
       {
         text: t.newChatConfirmBtn,

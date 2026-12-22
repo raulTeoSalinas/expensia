@@ -1,11 +1,12 @@
 import { useEffect } from 'react'
-import { TextInput, View } from 'react-native'
+import { Platform, TextInput, View } from 'react-native'
 import { BottomSheetTextInput } from '@gorhom/bottom-sheet'
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated'
 import Text from '@components/Text'
 import haptics from '@utils/haptics'
 import { useColors } from '@context/themeContext'
 import { font } from '@theme/tokens'
+import { useKeyboardDone } from './KeyboardDone'
 
 /** Keeps digits and one dot (max 2 decimals) and adds thousands separators. */
 export function formatAmountInput(input) {
@@ -22,10 +23,12 @@ export const parseAmountInput = (formatted) => parseFloat(String(formatted ?? ''
 
 /**
  * Large money input in SF Rounded. Shakes (with an error haptic) when `error` turns true.
+ * The decimal pad comes with a "Done" capsule above it (see KeyboardDone).
  * @param {{ value: string, onChangeText: (v: string) => void, error?: boolean, size?: number, color?: string, prefix?: string, inSheet?: boolean, autoFocus?: boolean }} props
  */
 export default function AmountInput({ value, onChangeText, error = false, size = 56, color: colorProp, prefix = '$', inSheet = false, autoFocus = false, align = 'center', style }) {
   const colors = useColors()
+  const done = useKeyboardDone()
   const color = colorProp ?? colors.label
   const shake = useSharedValue(0)
   const shakeStyle = useAnimatedStyle(() => ({ transform: [{ translateX: shake.value }] }))
@@ -67,8 +70,14 @@ export default function AmountInput({ value, onChangeText, error = false, size =
             if (next !== null) onChangeText(next)
           }}
           keyboardType="decimal-pad"
-          returnKeyType="done"
+          // Android's keyboard shows an action key; on iOS the "Done" capsule closes it, and a return
+          // key type would add iOS's own button over the pad as well
+          returnKeyType={Platform.OS === 'android' ? 'done' : undefined}
+          // Native autoFocus focuses as soon as the field is on screen, after any screen transition
           autoFocus={autoFocus}
+          keyboardAppearance={colors.scheme}
+          onFocus={done.onFocus}
+          onBlur={done.onBlur}
           selectionColor={colors.tint}
           accessibilityLabel={value ? undefined : '0'}
           style={[textStyle, { color: tint, minWidth: size * 0.7, padding: 0 }]}

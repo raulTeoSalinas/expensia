@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Alert, Text as RNText, StyleSheet, View } from 'react-native'
+import { Text as RNText, StyleSheet, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Animated, {
   Easing,
@@ -30,6 +30,7 @@ import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import Category from '@utils/category'
 import { accountColorMap, accountInk, accountSpectrum, brandGradient, categoryColor, categoryInk, colors, creditSpectrum, inkOn, palette } from '@theme/colors'
 import { gutter, radius, space } from '@theme/tokens'
+import { showAlert } from '@utils/keyboard'
 
 const ORB = 132
 const TABS = ['voice', 'receipt', 'bank']
@@ -461,7 +462,7 @@ export default function IATransactionsScreen() {
 
   const fail = (title, message) => {
     haptics.error()
-    Alert.alert(title, message)
+    showAlert(title, message)
   }
 
   const handleOrbPress = async () => {

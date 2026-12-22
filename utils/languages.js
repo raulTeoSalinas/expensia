@@ -1,4 +1,7 @@
 export const es = {
+    keyboard: {
+        done: "Listo",
+    },
     appJS: {
         summary: "Resumen",
         transactions: "Transacciones",
@@ -630,6 +633,9 @@ export const es = {
 }
 
 export const en = {
+    keyboard: {
+        done: "Done",
+    },
     appJS: {
         summary: "Summary",
         transactions: "Transactions",

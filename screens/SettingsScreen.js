@@ -1,5 +1,5 @@
 import { use, useEffect, useState } from 'react'
-import { ActivityIndicator, Alert, Linking, View } from 'react-native'
+import { ActivityIndicator, Linking, View } from 'react-native'
 import DateTimePicker from '@expo/ui/community/datetime-picker'
 import { router, Stack } from 'expo-router'
 import Constants from 'expo-constants'
@@ -22,6 +22,7 @@ import { PROVIDER_NAMES } from '../services/apiService'
 import { GoogleG } from './auth/flow'
 import { brandGradient, inkOn } from '@theme/colors'
 import { space } from '@theme/tokens'
+import { showAlert } from '@utils/keyboard'
 
 function Badge({ icon, md, color }) {
   return (
@@ -133,7 +134,7 @@ const SettingsScreen = () => {
       const ok = await enableDailyReminder(next, user?.language)
       if (!ok) {
         haptics.error()
-        Alert.alert(t.notificationsOffTitle, t.notificationsOffDesc, [
+        showAlert(t.notificationsOffTitle, t.notificationsOffDesc, [
           { text: t.cancelBtn, style: 'cancel' },
           { text: t.openSettings, onPress: () => Linking.openSettings() },
         ])
@@ -250,7 +251,7 @@ const SettingsScreen = () => {
           : errorType === ErrorType.SESSION_EXPIRED
             ? t.deleteAccountFailedSession
             : t.deleteAccountFailed
-      Alert.alert(t.deleteAccountFailedTitle, reason)
+      showAlert(t.deleteAccountFailedTitle, reason)
       return
     }
     haptics.success()

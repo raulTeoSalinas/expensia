@@ -7,7 +7,7 @@ import Text from '@components/Text'
 import ModalDate from '@components/ModalDate'
 import ModalSelectCategory from '@components/ModalSelectCategory'
 import ModalConfirm from '@components/ModalConfirm'
-import { Button, ColorTile, Glass, HapticPressable, Icon, Money, screenBackground } from '@components/ui'
+import { Button, ColorTile, Glass, HapticPressable, Icon, Money, screenBackground, useKeyboardDone } from '@components/ui'
 import Category from '@utils/category'
 import { peek, release } from '@utils/routeHandoff'
 import haptics from '@utils/haptics'
@@ -52,6 +52,7 @@ const BatchReviewScreen = () => {
   const { data: customCats = [] } = useCustomCategories()
   const strings = useTranslation().batchReviewScreen
   const lang = useLanguage()
+  const done = useKeyboardDone() // "Done" capsule over the decimal pad of every row's amount
 
   const { transactionsKey, accountId: accountIdParam, accountName = '' } = useLocalSearchParams()
   // The parsed statement is read once into state below; drop the handed-off copy when this closes
@@ -208,6 +209,8 @@ const BatchReviewScreen = () => {
                       onChangeText={(v) => handleAmountChange(row.localKey, v)}
                       keyboardType="decimal-pad"
                       keyboardAppearance={colors.scheme}
+                      onFocus={done.onFocus}
+                      onBlur={done.onBlur}
                       placeholder={strings.amountPlaceholder}
                       placeholderTextColor={colors.quaternaryLabel}
                       selectionColor={tone}
