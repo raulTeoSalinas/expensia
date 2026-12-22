@@ -364,20 +364,22 @@ export function legibleOn(hex, background, min) {
   return lighter ? '#ffffff' : '#000000'
 }
 
-// Bars and slices sit on cards, so a brand color is checked against the card surface. 3:1 is the
-// WCAG minimum for shapes; only dark needs it: the palest brands on light are no paler than the
-// app's own lime, which reads there the same way.
-const BANK_MIN_CONTRAST = 3
+// Bars and slices sit on cards, so a brand color is checked against the card surface. On dark, 3:1
+// (the WCAG minimum for shapes) lifts navy and black logos. On light (white cards) the floor is
+// lower, 1.6, so only the near-invisible yellows and pastels deepen (Banfeliz, Robinhood, Wise...)
+// and the rest keep their exact brand color.
+const BANK_MIN_CONTRAST = { dark: 3, light: 1.6 }
 
 /**
  * The color an account with a bank logo paints with (split bars, chart slices, its tile's fallback
- * ink): its brand color from the catalog, lifted on dark when it would sink into the background.
+ * ink): its brand color from the catalog, lifted on dark or deepened on light when it would sink
+ * into the card behind it.
  * The catalog itself is never changed. Null for accounts without a bank logo.
  */
 export const bankColor = (account) => {
   const bank = bankOf(account?.icon)
   if (!bank?.brandColor) return null
-  return colors.scheme === 'dark' ? legibleOn(bank.brandColor, colors.surfaceSolid, BANK_MIN_CONTRAST) : bank.brandColor
+  return legibleOn(bank.brandColor, colors.surfaceSolid, BANK_MIN_CONTRAST[colors.scheme] ?? BANK_MIN_CONTRAST.dark)
 }
 
 /** Each account keeps one color everywhere: its icon tile, its slice of split bars. */
