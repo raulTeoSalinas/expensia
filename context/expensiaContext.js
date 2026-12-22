@@ -189,11 +189,6 @@ const ExpensiaContextProvider = ({ children }) => {
     qc.clear()
   }
 
-  async function clearTransactions() {
-    await runSQL('DELETE FROM transactions')
-    invalidateTransactionQueries()
-  }
-
   // ─── Accounts ─────────────────────────────────────────────────────────────
 
   // With a session, each change is staged (stageChange) in the same SQLite transaction as the
@@ -560,7 +555,6 @@ const ExpensiaContextProvider = ({ children }) => {
     updateUserName,
     editUserLanguage,
     togglePrivacy,
-    clearTransactions,
     // Accounts
     addAccount,
     editAccount,

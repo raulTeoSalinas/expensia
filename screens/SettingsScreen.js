@@ -80,7 +80,7 @@ function Group({ title, children }) {
 const SettingsScreen = () => {
   const colors = useColors()
   const { preference, setPreference } = useTheme()
-  const { user, editUserLanguage, updateUserName, togglePrivacy, clearTransactions, deleteUser } = use(ExpensiaContext)
+  const { user, editUserLanguage, updateUserName, togglePrivacy, deleteUser } = use(ExpensiaContext)
   const { isLoggedIn, backendUser, logout } = useAuth()
   const syncing = useSyncing() && isLoggedIn
   const needsVerification = isLoggedIn && backendUser?.emailVerified === false
@@ -102,11 +102,10 @@ const SettingsScreen = () => {
   const [appearanceVisible, setAppearanceVisible] = useState(false)
   const [txtName, setTxtName] = useState('')
   const [nameError, setNameError] = useState(false)
-  const [deleteTxVisible, setDeleteTxVisible] = useState(false)
-  const [deleteAllVisible, setDeleteAllVisible] = useState(false)
+  const [startOverVisible, setStartOverVisible] = useState(false)
   const [logoutVisible, setLogoutVisible] = useState(false)
   const [unsyncedCount, setUnsyncedCount] = useState(0)
-  const [checkingWipe, setCheckingWipe] = useState(null) // 'logout' | 'deleteAll' while counting
+  const [checkingLogout, setCheckingLogout] = useState(false) // while counting what didn't upload
   const [deleteAccountVisible, setDeleteAccountVisible] = useState(false)
   const [deletingAccount, setDeletingAccount] = useState(false)
 
@@ -185,15 +184,13 @@ const SettingsScreen = () => {
     setNameVisible(false)
   }
 
-  // Logging out (or deleting all data with a session) removes the account's data from the
-  // device. So before asking, try to upload what is still waiting and count what could not
-  // go up: the confirmation is a native alert, and its text can't change once it shows.
-  // Without a verified email nothing was ever uploaded, so there is nothing to try.
-  const confirmWipe = async (which) => {
-    if (checkingWipe) return
-    const open = which === 'logout' ? setLogoutVisible : setDeleteAllVisible
-    if (!isLoggedIn) return open(true)
-    setCheckingWipe(which)
+  // Logging out removes the account's data from the device. So before asking, try to upload
+  // what is still waiting and count what could not go up: the confirmation is a native alert,
+  // and its text can't change once it shows. Without a verified email nothing was ever
+  // uploaded, so there is nothing to try.
+  const confirmLogout = async () => {
+    if (checkingLogout) return
+    setCheckingLogout(true)
     let pending = 0
     if (!needsVerification) {
       // A stalled network must not keep the alert from showing: count what is left after a while
@@ -201,17 +198,16 @@ const SettingsScreen = () => {
       pending = await countUnsynced().catch(() => 0)
     }
     setUnsyncedCount(pending)
-    setCheckingWipe(null)
-    open(true)
+    setCheckingLogout(false)
+    setLogoutVisible(true)
   }
 
   // What the alert says will happen to the data: kept in the cloud only when it all got there
-  const wipeDescription = (which) => {
-    if (!isLoggedIn) return t.deleteAllModal
-    const lead = which === 'logout' ? t.logoutModalDesc : t.deleteAllModalSignedIn
+  const logoutDescription = () => {
+    const lead = t.logoutModalDesc
     if (needsVerification) return `${lead} ${t.wipeUnverified}`
     if (unsyncedCount > 0) return `${lead} ${t.wipeUnsynced(unsyncedCount)}`
-    return `${lead} ${which === 'logout' ? t.logoutModalCloudKept : t.deleteAllModalCloudKept}`
+    return `${lead} ${t.logoutModalCloudKept}`
   }
   const checkingSpinner = <ActivityIndicator color={colors.secondaryLabel} />
 
@@ -220,9 +216,9 @@ const SettingsScreen = () => {
 
   const initial = (user?.name ?? '?').trim().charAt(0).toUpperCase()
 
-  // Logging out and deleting all data end the same way: nothing left on the device, the
-  // profile included, so the app goes back to the welcome screen (the root layout's guard).
-  // With a session, both close it first; the account's data stays in the cloud.
+  // Logging out, starting over (only without a session) and deleting the account end the same
+  // way: nothing left on the device, the profile included, so the app goes back to the welcome
+  // screen (the root layout's guard). With a session it is closed first.
   // Each step on its own, so one that fails (a keychain error, notifications) doesn't leave
   // the profile behind and the app stuck on an empty screen instead of the welcome.
   const resetDevice = async () => {
@@ -389,24 +385,19 @@ const SettingsScreen = () => {
         />
       </Group>
 
-      <Group title={t.sectionData}>
-        <ListRow
-          leading={<Badge icon="trash.fill" md="delete" color={colors.danger} />}
-          title={t.deleteTransactions}
-          subtitle={t.descriptionTransactions}
-          haptic="none"
-          onPress={() => setDeleteTxVisible(true)}
-        />
-        <Separator inset={44} />
-        <ListRow
-          leading={<Badge icon="arrow.counterclockwise" md="restart_alt" color={colors.danger} />}
-          title={t.deleteAll}
-          subtitle={t.descriptionAll}
-          trailing={checkingWipe === 'deleteAll' ? checkingSpinner : null}
-          haptic="none"
-          onPress={() => confirmWipe('deleteAll')}
-        />
-      </Group>
+      {/* With a session there is nothing here: logging out already clears the phone */}
+      {!isLoggedIn ? (
+        <Group title={t.sectionData}>
+          <ListRow
+            leading={<Badge icon="arrow.counterclockwise" md="restart_alt" color={colors.danger} />}
+            title={t.startOver}
+            subtitle={t.startOverSub}
+            subtitleLines={2}
+            haptic="none"
+            onPress={() => setStartOverVisible(true)}
+          />
+        </Group>
+      ) : null}
 
       <Group title={t.sectionAccount}>
         {!isLoggedIn ? (
@@ -452,9 +443,9 @@ const SettingsScreen = () => {
             leading={<Badge icon="rectangle.portrait.and.arrow.right" md="logout" color={colors.danger} />}
             title={t.logout}
             subtitle={needsVerification ? undefined : shownEmail(backendUser?.email)}
-            trailing={checkingWipe === 'logout' ? checkingSpinner : null}
+            trailing={checkingLogout ? checkingSpinner : null}
             haptic="none"
-            onPress={() => confirmWipe('logout')}
+            onPress={confirmLogout}
           />
         ) : null}
       </Group>
@@ -568,17 +559,10 @@ const SettingsScreen = () => {
 
 
       <ModalDelete
-        modalVisible={deleteTxVisible}
-        setModalVisible={setDeleteTxVisible}
-        title={t.deleteTransactions}
-        description={t.deleteTransactionsModal}
-        onPressDelete={() => clearTransactions()}
-      />
-      <ModalDelete
-        modalVisible={deleteAllVisible}
-        setModalVisible={setDeleteAllVisible}
-        title={t.deleteAll}
-        description={wipeDescription('deleteAll')}
+        modalVisible={startOverVisible}
+        setModalVisible={setStartOverVisible}
+        title={t.startOver}
+        description={t.startOverModal}
         onPressDelete={resetDevice}
       />
       <ModalDelete
@@ -593,7 +577,7 @@ const SettingsScreen = () => {
         modalVisible={logoutVisible}
         setModalVisible={setLogoutVisible}
         title={t.logoutModalTitle}
-        description={wipeDescription('logout')}
+        description={logoutDescription()}
         confirmButtonLabel={t.logout}
         onPressDelete={resetDevice}
       />
