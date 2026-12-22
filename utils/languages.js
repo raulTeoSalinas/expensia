@@ -697,7 +697,7 @@ export const es = {
         guideTitle: "Pagos con Apple Pay",
         guideIntro: "Con una automatización de Atajos, cada pago con Apple Pay llega a Expensia sin abrir la app.",
         guideSteps: [
-            "Abre la app Atajos, toca + y luego Editar.",
+            "Abre la app Atajos, toca + y luego Editar (arriba a la derecha).",
             "Toca Automatización y elige Wallet.",
             "Busca Expensia y toca Registrar pago con Apple Pay.",
             "En cada campo elige Transacción: Cantidad, Comercio y Tarjeta o pase.",
@@ -1441,7 +1441,7 @@ export const en = {
         guideTitle: "Apple Pay payments",
         guideIntro: "With a Shortcuts automation, every Apple Pay payment reaches Expensia without opening the app.",
         guideSteps: [
-            "Open the Shortcuts app, tap + and then Edit.",
+            "Open the Shortcuts app, tap + and then Edit (top right).",
             "Tap Automation and choose Wallet.",
             "Search for Expensia and tap Log Apple Pay payment.",
             "In each field pick Transaction: Amount, Merchant and Card or Pass.",

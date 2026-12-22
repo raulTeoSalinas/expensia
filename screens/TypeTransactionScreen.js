@@ -19,7 +19,7 @@ const enter = (i) =>
 
 /**
  * One panel of the 2x2 grid: a small running number and the type's mark at the top, the word set
- * large at the bottom. `fill` colors the whole panel; content is dark on lime/coral, light otherwise.
+ * large at the bottom. `fill` colors the whole panel; content is dark on lime/coral/lavender, light otherwise.
  */
 function Panel({ index, title, subtitle, icon, md, fill, onTint = true, accent, onPress, children }) {
   const colors = useColors()
@@ -102,8 +102,7 @@ const TypeTransactionScreen = () => {
           subtitle={strings.payments.panelSub}
           icon="arrow.left.arrow.right"
           md="swap_horiz"
-          fill={colors.surfaceSolid}
-          onTint={false}
+          fill={colors.payFill}
           onPress={() => router.replace('/pay')}
         />
         {isLoggedIn ? (

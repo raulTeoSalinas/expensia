@@ -22,13 +22,17 @@ let nextSample = 0
 
 // Crops of Shortcuts (iOS 27) for each step, in the app's language and theme. Each one is a few
 // KB of WebP; the width/height ratio keeps the space reserved before it loads. A step with a list
-// shows its crops in a row with an arrow between them (the app's icon, then the + button).
+// shows its crops in a row with an arrow between them (the app's icon, then the + button); step 1
+// adds below it the bar with Edit, since with Apple Intelligence + opens "describe a shortcut" first.
 const shot = (light, dark, ratio, width) => ({ light, dark, ratio, width })
 const SHOTS = {
   es: [
     [
-      shot(require('../assets/images/apple-pay-guide/es-0-app.webp'), require('../assets/images/apple-pay-guide/es-0-app-dark.webp'), 160 / 172, 78 * 160 / 172),
-      shot(require('../assets/images/apple-pay-guide/es-1-plus.webp'), require('../assets/images/apple-pay-guide/es-1-plus-dark.webp'), 220 / 156, 78 * 220 / 156),
+      [
+        shot(require('../assets/images/apple-pay-guide/es-0-app.webp'), require('../assets/images/apple-pay-guide/es-0-app-dark.webp'), 160 / 172, 78 * 160 / 172),
+        shot(require('../assets/images/apple-pay-guide/es-1-plus.webp'), require('../assets/images/apple-pay-guide/es-1-plus-dark.webp'), 220 / 156, 78 * 220 / 156),
+      ],
+      shot(require('../assets/images/apple-pay-guide/es-1-edit.webp'), require('../assets/images/apple-pay-guide/es-1-edit-dark.webp'), 693 / 98),
     ],
     shot(require('../assets/images/apple-pay-guide/es-2-wallet.webp'), require('../assets/images/apple-pay-guide/es-2-wallet-dark.webp'), 677 / 128),
     shot(require('../assets/images/apple-pay-guide/es-3-search.webp'), require('../assets/images/apple-pay-guide/es-3-search-dark.webp'), 677 / 462),
@@ -37,8 +41,11 @@ const SHOTS = {
   ],
   en: [
     [
-      shot(require('../assets/images/apple-pay-guide/en-0-app.webp'), require('../assets/images/apple-pay-guide/en-0-app-dark.webp'), 160 / 172, 78 * 160 / 172),
-      shot(require('../assets/images/apple-pay-guide/en-1-plus.webp'), require('../assets/images/apple-pay-guide/en-1-plus-dark.webp'), 220 / 156, 78 * 220 / 156),
+      [
+        shot(require('../assets/images/apple-pay-guide/en-0-app.webp'), require('../assets/images/apple-pay-guide/en-0-app-dark.webp'), 160 / 172, 78 * 160 / 172),
+        shot(require('../assets/images/apple-pay-guide/en-1-plus.webp'), require('../assets/images/apple-pay-guide/en-1-plus-dark.webp'), 220 / 156, 78 * 220 / 156),
+      ],
+      shot(require('../assets/images/apple-pay-guide/en-1-edit.webp'), require('../assets/images/apple-pay-guide/en-1-edit-dark.webp'), 693 / 98),
     ],
     shot(require('../assets/images/apple-pay-guide/en-2-wallet.webp'), require('../assets/images/apple-pay-guide/en-2-wallet-dark.webp'), 677 / 128),
     shot(require('../assets/images/apple-pay-guide/en-3-search.webp'), require('../assets/images/apple-pay-guide/en-3-search-dark.webp'), 677 / 462),
@@ -89,21 +96,26 @@ function Step({ index, text, image }) {
           {text}
         </Text>
       </View>
-      {Array.isArray(image) ? (
-        <View style={{ marginLeft: TILE + space.m, flexDirection: 'row', alignItems: 'center', gap: space.s }}>
-          {image.map((img, i) => (
-            <Fragment key={i}>
-              {i > 0 ? <Icon name="arrow.right" md="arrow_forward" size={16} color={colors.tertiaryLabel} /> : null}
-              <Crop image={img} />
-            </Fragment>
-          ))}
-        </View>
-      ) : image ? (
-        <Crop image={image} style={{ marginLeft: TILE + space.m }} />
-      ) : null}
+      {parts(image).map((part, p) =>
+        Array.isArray(part) ? (
+          <View key={p} style={{ marginLeft: TILE + space.m, flexDirection: 'row', alignItems: 'center', gap: space.s }}>
+            {part.map((img, i) => (
+              <Fragment key={i}>
+                {i > 0 ? <Icon name="arrow.right" md="arrow_forward" size={16} color={colors.tertiaryLabel} /> : null}
+                <Crop image={img} />
+              </Fragment>
+            ))}
+          </View>
+        ) : (
+          <Crop key={p} image={part} style={{ marginLeft: TILE + space.m }} />
+        )
+      )}
     </View>
   )
 }
+
+// A step's image: one crop, a row of crops, or a list of those shown one under another
+const parts = (image) => (!image ? [] : Array.isArray(image) && Array.isArray(image[0]) ? image : [image])
 
 /**
  * The step-by-step Shortcuts setup, in `lang` (the onboarding has no user yet, so it passes the
