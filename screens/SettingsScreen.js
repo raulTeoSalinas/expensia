@@ -17,7 +17,6 @@ import { countUnsynced, syncAll } from '../services/syncService'
 import { deleteAccount, ErrorType } from '../services/apiService'
 import haptics from '@utils/haptics'
 import { DEFAULT_REMINDER, disableDailyReminder, enableDailyReminder, getReminderTime } from '@utils/reminders'
-import { es, en } from '@utils/languages'
 import { brandGradient, inkOn } from '@theme/colors'
 import { space } from '@theme/tokens'
 
@@ -36,11 +35,6 @@ const atTime = ({ hour, minute }) => {
   const d = new Date()
   d.setHours(hour, minute, 0, 0)
   return d
-}
-
-const reminderContent = (language) => {
-  const r = (language === 'en' ? en : es).reminderScreen
-  return { title: r.notificationTitle, body: r.notificationBody }
 }
 
 // A sheet of choices: tapping one applies it right away and closes, with a check on the current one
@@ -123,7 +117,7 @@ const SettingsScreen = () => {
     setReminderSaving(true)
     const next = { hour: draftTime.getHours(), minute: draftTime.getMinutes() }
     try {
-      const ok = await enableDailyReminder(next, reminderContent(user?.language))
+      const ok = await enableDailyReminder(next, user?.language)
       if (!ok) {
         haptics.error()
         Alert.alert(t.notificationsOffTitle, t.notificationsOffDesc, [
@@ -152,7 +146,7 @@ const SettingsScreen = () => {
   const setLanguage = (language) => {
     editUserLanguage(language)
     // The scheduled notification keeps its text, so re-schedule it in the new language.
-    if (reminderTime) enableDailyReminder(reminderTime, reminderContent(language)).catch(() => {})
+    if (reminderTime) enableDailyReminder(reminderTime, language).catch(() => {})
   }
 
   const appearanceLabel = { system: t.appearanceSystem, light: t.appearanceLight, dark: t.appearanceDark }

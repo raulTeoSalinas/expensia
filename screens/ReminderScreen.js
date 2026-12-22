@@ -8,7 +8,7 @@ import { Button, Screen } from '@components/ui'
 import { ExpensiaContext } from '@context/expensiaContext'
 import { useColors } from '@context/themeContext'
 import { peek, release } from '@utils/routeHandoff'
-import { DEFAULT_REMINDER, enableDailyReminder } from '@utils/reminders'
+import { DEFAULT_REMINDER, enableDailyReminder, todaysReminderText } from '@utils/reminders'
 import { es, en } from '@utils/languages'
 import haptics from '@utils/haptics'
 import { radius, space } from '@theme/tokens'
@@ -91,7 +91,7 @@ const ReminderScreen = () => {
       // Ask before the user exists: creating it swaps the onboarding stack for the app.
       // Declining notifications still finishes onboarding.
       if (withReminder) {
-        await enableDailyReminder({ hour: time.getHours(), minute: time.getMinutes() }, { title: t.notificationTitle, body: t.notificationBody }).catch((e) =>
+        await enableDailyReminder({ hour: time.getHours(), minute: time.getMinutes() }, language).catch((e) =>
           console.log('Error scheduling reminder:', e)
         )
       }
@@ -122,7 +122,8 @@ const ReminderScreen = () => {
     >
       <OnboardingHeading step={t.step} title={t.titlePrefix} accent={t.titleAccent} after="?" subtitle={t.subtitle} />
 
-      <NotificationPreview title={t.notificationTitle} body={t.notificationBody} time={timeLabel} />
+      {/* Today's text: each weekday has its own */}
+      <NotificationPreview {...todaysReminderText(language)} time={timeLabel} />
 
       <DateTimePicker
         value={time}

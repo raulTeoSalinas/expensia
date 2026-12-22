@@ -1,4 +1,4 @@
-import { use, useCallback, useState } from 'react'
+import { use, useCallback, useEffect, useState } from 'react'
 import { LogBox } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -16,7 +16,7 @@ import { ThemeProvider as AppThemeProvider, useColors } from '@context/themeCont
 import ExpensiaContextProvider, { ExpensiaContext } from '@context/expensiaContext'
 import { useNetworkStatus } from '@hooks/useNetworkStatus'
 import { syncAll } from '../services/syncService'
-import { configureNotifications } from '@utils/reminders'
+import { configureNotifications, migrateDailyReminder } from '@utils/reminders'
 import { toastConfig } from '@components/ui/toastConfig'
 import AnimatedSplash from '@components/AnimatedSplash'
 import { inlineHeaderOptions } from '@theme/navigation'
@@ -66,6 +66,12 @@ function RootStack() {
   const { user } = use(ExpensiaContext)
   const { isLoggedIn } = useAuth()
   const ready = useAppReady()
+
+  // A reminder from before the weekday texts moves to them, in the user's language, once per launch
+  const hasUser = !!user
+  useEffect(() => {
+    if (hasUser) migrateDailyReminder(user.language).catch((e) => console.log('Error migrating reminder:', e))
+  }, [hasUser])
 
   // Back online: upload what waited and pull what changed elsewhere
   const handleReconnect = useCallback(async () => {
