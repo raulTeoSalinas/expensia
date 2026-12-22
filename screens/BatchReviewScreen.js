@@ -7,7 +7,7 @@ import Text from '@components/Text'
 import ModalDate from '@components/ModalDate'
 import ModalSelectCategory from '@components/ModalSelectCategory'
 import ModalConfirm from '@components/ModalConfirm'
-import { Button, ColorTile, Glass, HapticPressable, Icon, Money, screenBackground } from '@components/ui'
+import { Button, ColorTile, Glass, HapticPressable, Icon, KeyboardDoneBar, Money, screenBackground, useDoneBarId } from '@components/ui'
 import Category from '@utils/category'
 import { peek, release } from '@utils/routeHandoff'
 import haptics from '@utils/haptics'
@@ -52,6 +52,7 @@ const BatchReviewScreen = () => {
   const { data: customCats = [] } = useCustomCategories()
   const strings = useTranslation().batchReviewScreen
   const lang = useLanguage()
+  const doneBarId = useDoneBarId() // one "Done" bar shared by every row's amount field
 
   const { transactionsKey, accountId: accountIdParam, accountName = '' } = useLocalSearchParams()
   // The parsed statement is read once into state below; drop the handed-off copy when this closes
@@ -168,6 +169,7 @@ const BatchReviewScreen = () => {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingHorizontal: gutter, paddingTop: space.m, paddingBottom: 120, gap: space.m }}
       >
+        <KeyboardDoneBar nativeID={doneBarId} />
         {/* Summary */}
         <View style={{ alignItems: 'center', gap: 4, paddingBottom: space.s }}>
           <Text variant="caption2" color="secondaryLabel" style={{ textTransform: 'uppercase', letterSpacing: 1.6, textAlign: 'center' }}>{strings.subtitle(rows.length, accountName)}</Text>
@@ -208,6 +210,7 @@ const BatchReviewScreen = () => {
                       onChangeText={(v) => handleAmountChange(row.localKey, v)}
                       keyboardType="decimal-pad"
                       keyboardAppearance={colors.scheme}
+                      inputAccessoryViewID={doneBarId}
                       placeholder={strings.amountPlaceholder}
                       placeholderTextColor={colors.quaternaryLabel}
                       selectionColor={tone}

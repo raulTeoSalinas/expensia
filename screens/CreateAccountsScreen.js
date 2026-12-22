@@ -145,7 +145,7 @@ function DeleteAction({ label, onPress, progress }) {
  * Onboarding account row: tap the icon or name to edit it in a sheet, type the amount inline,
  * swipe left to delete. Shared with CreateCCScreen.
  */
-export function OnboardingAccountRow({ account, isCC = false, onChangeAmount, onEdit, onDelete, deleteLabel, editHint, enterDelay = 0 }) {
+export function OnboardingAccountRow({ account, isCC = false, onChangeAmount, onEdit, onDelete, deleteLabel, editHint, doneLabel, enterDelay = 0 }) {
   const colors = useColors()
   const reduce = useReducedMotion()
   // Entering animations only run on mount, so build them once.
@@ -207,6 +207,7 @@ export function OnboardingAccountRow({ account, isCC = false, onChangeAmount, on
               align="left"
               prefix={isCC ? '-$' : '$'}
               color={isCC ? colors.expense : colors.label}
+              doneLabel={doneLabel}
               style={{ justifyContent: 'flex-end' }}
             />
           </View>
@@ -504,6 +505,7 @@ const CreateAccountsScreen = () => {
               onDelete={handleDeleteAccount}
               deleteLabel={t.deleteBtn}
               editHint={t.editAccountTitle}
+              doneLabel={strings.keyboard.done}
             />
           ))}
         </OnboardingRowList>

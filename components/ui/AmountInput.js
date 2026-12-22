@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { TextInput, View } from 'react-native'
 import { BottomSheetTextInput } from '@gorhom/bottom-sheet'
 import Animated, { useAnimatedStyle, useSharedValue, withSequence, withTiming } from 'react-native-reanimated'
@@ -6,6 +6,7 @@ import Text from '@components/Text'
 import haptics from '@utils/haptics'
 import { useColors } from '@context/themeContext'
 import { font } from '@theme/tokens'
+import KeyboardDoneBar, { useDoneBarId } from './KeyboardDoneBar'
 
 /** Keeps digits and one dot (max 2 decimals) and adds thousands separators. */
 export function formatAmountInput(input) {
@@ -22,10 +23,14 @@ export const parseAmountInput = (formatted) => parseFloat(String(formatted ?? ''
 
 /**
  * Large money input in SF Rounded. Shakes (with an error haptic) when `error` turns true.
- * @param {{ value: string, onChangeText: (v: string) => void, error?: boolean, size?: number, color?: string, prefix?: string, inSheet?: boolean, autoFocus?: boolean }} props
+ * The decimal pad comes with a "Done" bar above it (see KeyboardDoneBar); `doneLabel` overrides its
+ * text where there is no user yet to take the language from.
+ * @param {{ value: string, onChangeText: (v: string) => void, error?: boolean, size?: number, color?: string, prefix?: string, inSheet?: boolean, autoFocus?: boolean, doneLabel?: string }} props
  */
-export default function AmountInput({ value, onChangeText, error = false, size = 56, color: colorProp, prefix = '$', inSheet = false, autoFocus = false, align = 'center', style }) {
+export default function AmountInput({ value, onChangeText, error = false, size = 56, color: colorProp, prefix = '$', inSheet = false, autoFocus = false, align = 'center', doneLabel, style }) {
   const colors = useColors()
+  const doneBarId = useDoneBarId()
+  const inputRef = useRef(null)
   const color = colorProp ?? colors.label
   const shake = useSharedValue(0)
   const shakeStyle = useAnimatedStyle(() => ({ transform: [{ translateX: shake.value }] }))
@@ -41,6 +46,14 @@ export default function AmountInput({ value, onChangeText, error = false, size =
       withTiming(0, { duration: 50 })
     )
   }, [error])
+
+  // The native autoFocus fires as the field mounts, before its "Done" bar is attached, and the
+  // keyboard then comes up without the bar. Focusing right after mount gets both.
+  useEffect(() => {
+    if (!autoFocus) return
+    const id = setTimeout(() => inputRef.current?.focus(), 0)
+    return () => clearTimeout(id)
+  }, [])
 
   const Input = inSheet ? BottomSheetTextInput : TextInput
   const textStyle = {
@@ -61,20 +74,22 @@ export default function AmountInput({ value, onChangeText, error = false, size =
           <Text pointerEvents="none" style={[textStyle, { position: 'absolute', left: 0, color: colors.tertiaryLabel }]}>0</Text>
         ) : null}
         <Input
+          ref={inputRef}
           value={value}
           onChangeText={(t) => {
             const next = formatAmountInput(t)
             if (next !== null) onChangeText(next)
           }}
           keyboardType="decimal-pad"
-          returnKeyType="done"
-          autoFocus={autoFocus}
+          keyboardAppearance={colors.scheme}
+          inputAccessoryViewID={doneBarId}
           selectionColor={colors.tint}
           accessibilityLabel={value ? undefined : '0'}
           style={[textStyle, { color: tint, minWidth: size * 0.7, padding: 0 }]}
           maxFontSizeMultiplier={1.2}
         />
       </View>
+      <KeyboardDoneBar nativeID={doneBarId} label={doneLabel} />
     </Animated.View>
   )
 }

@@ -1,5 +1,5 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { Keyboard, StyleSheet, View } from 'react-native'
 import {
   BottomSheetBackdrop,
   BottomSheetFooter,
@@ -104,9 +104,34 @@ const Sheet = forwardRef(function Sheet(
     []
   )
 
+  // Opening a sheet closes the keyboard first (the decimal pad has no key of its own to close, and
+  // it would otherwise stay over or under the sheet). The sheet waits for it to go down, so it
+  // rises once to its place instead of jumping when the keyboard leaves mid-animation.
   useEffect(() => {
-    if (visible) sheetRef.current?.present()
-    else sheetRef.current?.dismiss()
+    if (!visible) {
+      sheetRef.current?.dismiss()
+      return
+    }
+    if (!Keyboard.isVisible()) {
+      sheetRef.current?.present()
+      return
+    }
+    let done = false
+    const present = () => {
+      if (done) return
+      done = true
+      sub.remove()
+      clearTimeout(fallback)
+      sheetRef.current?.present()
+    }
+    const sub = Keyboard.addListener('keyboardDidHide', present)
+    const fallback = setTimeout(present, 400)
+    Keyboard.dismiss()
+    return () => {
+      done = true
+      sub.remove()
+      clearTimeout(fallback)
+    }
   }, [visible])
 
   const renderBackdrop = useCallback(
@@ -157,6 +182,9 @@ const Sheet = forwardRef(function Sheet(
       footerComponent={footer ? renderFooter : undefined}
       keyboardBehavior="interactive"
       keyboardBlurBehavior="restore"
+      // A field inside the sheet lifts it over the keyboard (and its "Done" bar); stop below the
+      // status bar instead of sliding the title under the Dynamic Island.
+      topInset={insets.top}
     >
       <Body
         keyboardShouldPersistTaps="handled"
