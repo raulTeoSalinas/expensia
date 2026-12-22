@@ -382,16 +382,26 @@ export function brandEdge(hex, background = colors.surfaceSolid) {
 
 /**
  * The color an account with a bank logo paints with (split bars, chart slices): its brand color
- * from the catalog, always exactly as it is. Where it would sink into the card, `accountEdge` gives
- * it an outline instead. Null for accounts without a bank logo.
+ * from the catalog, always exactly as it is; `accountEdge` gives its bars an outline. Null for
+ * accounts without a bank logo.
  */
 export const bankColor = (account) => bankOf(account?.icon)?.brandColor ?? null
 
+// A logo's accent (the color that shows most besides its brand color: white for BBVA or Santander,
+// yellow for Wells Fargo) outlines the account's bars when it can be seen against what is behind them.
+const ACCENT_EDGE = 1.5
+
 /**
- * The outline for an account's painted shapes when its brand color has too little contrast with
- * `background` (the cards by default); null otherwise.
+ * The outline for an account's bars, measured against `background` (the cards by default):
+ * its logo's accent if that reads there, else a shade of its brand color if the bar would sink in
+ * (`brandEdge`), else null. Accounts without a bank logo get null.
  */
-export const accountEdge = (account, background) => brandEdge(bankColor(account), background)
+export const accountEdge = (account, background = colors.surfaceSolid) => {
+  const bank = bankOf(account?.icon)
+  if (!bank) return null
+  if (bank.accent && contrastRatio(bank.accent, background) >= ACCENT_EDGE) return bank.accent
+  return brandEdge(bank.brandColor, background)
+}
 
 /** Each account keeps one color everywhere: its icon tile, its slice of split bars. */
 export const accountColor = (account) => {
