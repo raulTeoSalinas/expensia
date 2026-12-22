@@ -17,6 +17,9 @@ import { countUnsynced, syncAll } from '../services/syncService'
 import { deleteAccount, ErrorType } from '../services/apiService'
 import haptics from '@utils/haptics'
 import { DEFAULT_REMINDER, disableDailyReminder, enableDailyReminder, getReminderTime } from '@utils/reminders'
+import { isPrivateRelay, primarySignIn, providerEmail, signInMethodsOf } from '@utils/signInMethods'
+import { PROVIDER_NAMES } from '../services/apiService'
+import { GoogleG } from './auth/flow'
 import { brandGradient, inkOn } from '@theme/colors'
 import { space } from '@theme/tokens'
 
@@ -82,6 +85,16 @@ const SettingsScreen = () => {
   const needsVerification = isLoggedIn && backendUser?.emailVerified === false
   const strings = useTranslation()
   const t = strings.settingsScreen
+
+  // How the account signs in. An Apple "Hide My Email" address means nothing to its owner, so
+  // it is never shown: the card says it is Apple's private email, which Apple forwards.
+  const signIn = isLoggedIn ? primarySignIn(backendUser) : null
+  const methods = isLoggedIn ? signInMethodsOf(backendUser) : []
+  const shownEmail = (email) => (isPrivateRelay(email) ? t.applePrivateEmail : email)
+  const viaProvider = signIn === 'apple' || signIn === 'google'
+  const cardEmail = viaProvider ? providerEmail(backendUser, signIn) : backendUser?.email
+  const relayEmail = isPrivateRelay(cardEmail)
+  const methodNames = methods.map((m) => (m === 'password' ? t.methodPassword : PROVIDER_NAMES[m]))
 
   const [nameVisible, setNameVisible] = useState(false)
   const [languageVisible, setLanguageVisible] = useState(false)
@@ -259,6 +272,8 @@ const SettingsScreen = () => {
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           {syncing ? (
             <ActivityIndicator size="small" color={colors.secondaryLabel} style={{ transform: [{ scale: 0.7 }] }} />
+          ) : viaProvider && !needsVerification ? (
+            signIn === 'google' ? <GoogleG size={13} /> : <Icon name="apple.logo" md="account_circle" size={13} color={colors.label} />
           ) : (
             <Icon
               name={needsVerification ? 'exclamationmark.icloud.fill' : isLoggedIn ? 'checkmark.icloud.fill' : 'iphone'}
@@ -268,9 +283,20 @@ const SettingsScreen = () => {
             />
           )}
           <Text variant="footnote" color="secondaryLabel" numberOfLines={1} style={{ flex: 1 }}>
-            {isLoggedIn ? (syncing ? t.syncing : backendUser?.email) : t.localOnly}
+            {!isLoggedIn ? t.localOnly : syncing ? t.syncing : viaProvider ? t.connectedWith(PROVIDER_NAMES[signIn]) : shownEmail(backendUser?.email)}
           </Text>
         </View>
+        {/* Signed in with Apple or Google: the email under it, unless it is Apple's relay */}
+        {isLoggedIn && viaProvider && cardEmail ? (
+          <Text variant="footnote" color="tertiaryLabel" numberOfLines={1}>
+            {shownEmail(cardEmail)}
+          </Text>
+        ) : null}
+        {isLoggedIn && relayEmail ? (
+          <Text variant="caption" color="tertiaryLabel">
+            {t.applePrivateEmailHint}
+          </Text>
+        ) : null}
       </View>
     </Card>
   )
@@ -396,9 +422,26 @@ const SettingsScreen = () => {
             <ListRow
               leading={<Badge icon="envelope.badge.fill" md="mark_email_unread" color={colors.warning} />}
               title={strings.authScreen.verifyRowTitle}
-              subtitle={backendUser?.email}
+              subtitle={shownEmail(backendUser?.email)}
               chevron
               onPress={openAuth}
+            />
+            <Separator inset={44} />
+          </>
+        ) : null}
+        {/* Every way in, so a linked Apple or Google account shows next to the password */}
+        {isLoggedIn && !needsVerification && methodNames.length ? (
+          <>
+            <ListRow
+              leading={<Badge icon="key.fill" md="key" color={colors.highlight} />}
+              title={t.signInMethods}
+              subtitle={methodNames.join(' · ')}
+              trailing={
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s }}>
+                  {methods.includes('apple') ? <Icon name="apple.logo" md="account_circle" size={17} color={colors.label} /> : null}
+                  {methods.includes('google') ? <GoogleG size={16} /> : null}
+                </View>
+              }
             />
             <Separator inset={44} />
           </>
@@ -407,7 +450,7 @@ const SettingsScreen = () => {
           <ListRow
             leading={<Badge icon="rectangle.portrait.and.arrow.right" md="logout" color={colors.danger} />}
             title={t.logout}
-            subtitle={needsVerification ? undefined : backendUser?.email}
+            subtitle={needsVerification ? undefined : shownEmail(backendUser?.email)}
             trailing={checkingWipe === 'logout' ? checkingSpinner : null}
             haptic="none"
             onPress={() => confirmWipe('logout')}

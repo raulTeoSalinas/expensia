@@ -2,7 +2,8 @@ import { use, useCallback, useEffect, useState } from 'react'
 import { LogBox } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context'
-import { BottomSheetModalProvider } from '@gorhom/bottom-sheet'
+import { BottomSheetModalProvider, useBottomSheetModalInternal } from '@gorhom/bottom-sheet'
+import { useAnimatedReaction } from 'react-native-reanimated'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { Stack } from 'expo-router'
 import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router/react-navigation'
@@ -55,10 +56,38 @@ function useAppReady() {
 // Native modals are drawn above the root sheet host (Shell), so a sheet opened from one would slide
 // up behind it. Every screen presented natively gets a host of its own instead, so any sheet in it,
 // now or later, opens on top.
+// Except a formSheet (the calendar's day): wrapped in a host, its content is neither drawn nor
+// touchable, only the empty sheet shows. It opens no sheets of its own; anything it opens is a
+// screen (/transaction, /new-transaction) presented above it.
 function sheetHostLayout({ children, options }) {
   const presentation = options?.presentation
-  if (!presentation || presentation === 'card') return children
-  return <BottomSheetModalProvider>{children}</BottomSheetModalProvider>
+  if (!presentation || presentation === 'card' || presentation === 'formSheet') return children
+  return (
+    <BottomSheetModalProvider>
+      <ModalSheetHostOffset />
+      {children}
+    </BottomSheetModalProvider>
+  )
+}
+
+// The sheet library measures its host from the top of the native modal, not of the screen, and
+// takes the gap above the modal (62pt in a page sheet) for space below it. It then moves a sheet
+// up by the keyboard's height minus that gap, which leaves the sheet's footer under the keyboard.
+// A native modal always reaches the bottom of the screen, so its host has nothing below it.
+function ModalSheetHostOffset() {
+  const { containerLayoutState } = useBottomSheetModalInternal()
+  useAnimatedReaction(
+    () => containerLayoutState.get().offset.bottom,
+    (bottom) => {
+      if (bottom === 0) return
+      containerLayoutState.modify((state) => {
+        'worklet'
+        state.offset = { ...state.offset, bottom: 0 }
+        return state
+      })
+    }
+  )
+  return null
 }
 
 function RootStack() {

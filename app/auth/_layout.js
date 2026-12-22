@@ -2,6 +2,7 @@ import { router, Stack, useNavigation } from 'expo-router'
 import { useColors } from '@context/themeContext'
 import { largeHeaderOptions } from '@theme/navigation'
 import { AuthFlowContext } from '../../screens/auth/flow'
+import { ProviderSignIn } from '../../screens/auth/providers'
 
 // Sign in, sign up, email code and password reset, as one modal that Settings and the welcome
 // screen open. Steps push inside it; finishing any of them closes the whole modal.
@@ -15,7 +16,10 @@ export default function AuthStack() {
   const close = () => (navigation.canGoBack() ? navigation.goBack() : router.replace('/(tabs)/(summary)'))
   return (
     <AuthFlowContext value={close}>
-      <Stack screenOptions={{ ...largeHeaderOptions(), title: '', headerLargeTitleEnabled: false }} />
+      {/* Apple and Google, shared by the steps: a link started on sign-up goes on at sign-in */}
+      <ProviderSignIn>
+        <Stack screenOptions={{ ...largeHeaderOptions(), title: '', headerLargeTitleEnabled: false }} />
+      </ProviderSignIn>
     </AuthFlowContext>
   )
 }

@@ -40,6 +40,25 @@ Configurado el 2026-12-21.
 - **Para qué sirve:** el API cambia el `authorizationCode` por un refresh token y lo revoca cuando alguien borra su cuenta. Para iniciar sesión basta con `APPLE_AUDIENCES`.
 - **Si se pierde:** se crea otra llave en Keys y se cambian `APPLE_KEY_ID` y `APPLE_PRIVATE_KEY`. Después hay que revocar la vieja.
 
+### Correos al relay privado de Apple
+
+- **Dónde:** Certificates, Identifiers & Profiles → Services → Sign in with Apple for Email Communication.
+- **Registrado el 2026-12-21:**
+  - Dominios: `expensia.org` y `send.expensia.org`.
+  - Correo: `no-reply@expensia.org`.
+  - Los tres con estado SPF.
+- **Por qué:** quien entra con Apple y oculta su correo queda con una dirección `…@privaterelay.appleid.com`. Apple solo reenvía a la bandeja real los correos de remitentes registrados aquí; los demás los rebota.
+- **Correo saliente:** sale por Resend.
+  - `MAIL_FROM` es `no-reply@expensia.org`.
+  - El return-path es `send.expensia.org`, con SPF de Resend.
+  - La firma DKIM es `resend._domainkey.expensia.org`.
+  - Si se cambia de proveedor o de remitente, hay que registrar el nuevo aquí.
+- **Si el usuario desactiva el relay** desde su Apple ID, ya no le llegan los correos. No se puede hacer nada desde Expensia.
+
+### Llave de APNs
+
+- EAS la creó el 2026-12-21 para el build de desarrollo y está asignada al proyecto `@lesnoy/expensia`. Se ve con `eas credentials`.
+
 ### Pendiente en Apple
 
 - **Services ID:** solo hará falta si algún día hay inicio de sesión con Apple en la web. Su identificador se agregaría a `APPLE_AUDIENCES`, separado por coma.
