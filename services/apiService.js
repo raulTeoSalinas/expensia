@@ -113,12 +113,14 @@ export async function callAPI(endpoint, options = {}) {
 // plus `created` (a new account), or throws an Error carrying `errorType` (CLIENT / SERVER / NETWORK / SESSION_EXPIRED), the HTTP
 // `status` and the server's message, so screens can tell bad input from outages (authErrorMessage).
 
-function authError(errorType, status = null, message = null, code = null) {
+function authError(errorType, status = null, message = null, code = null, body = null) {
   const err = new Error(message ?? errorType)
   err.errorType = errorType
   err.status = status
   // A stable error code, from API versions that send one next to the message
   err.code = code
+  // account_exists_link_required: how that account signs in (['password'], ['google'], …)
+  err.methods = Array.isArray(body?.methods) ? body.methods : null
   return err
 }
 
@@ -141,11 +143,48 @@ async function authPost(path, body, { withSession = false } = {}) {
   }
   if (!res.ok) {
     const data = await res.json().catch(() => ({}))
-    throw authError(res.status >= 500 ? ErrorType.SERVER : ErrorType.CLIENT, res.status, data.error ?? null, data.code ?? null)
+    throw authError(res.status >= 500 ? ErrorType.SERVER : ErrorType.CLIENT, res.status, data.error ?? null, data.code ?? null, data)
   }
   // The API answers 201 when the call made a new account (sign-up, a first Apple/Google sign-in)
   return { ...(await res.json()), created: res.status === 201 }
 }
+
+/**
+ * Adds an Apple or Google identity to an account the user just signed in to with its password
+ * (after account_exists_link_required). `accessToken` is that sign-in's: the session is not
+ * stored yet. Resolves { user }; 409 identity_in_use when it belongs to another account, and
+ * invalid_token when the provider's token expired (Apple's last about 10 minutes).
+ */
+export async function linkIdentity({ provider, idToken, nonce, authorizationCode }, accessToken) {
+  let res
+  try {
+    res = await fetch(`${BASE_URL}/api/auth/link`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({ provider, idToken, nonce, authorizationCode }),
+    })
+  } catch {
+    throw authError(ErrorType.NETWORK)
+  }
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) {
+    throw authError(res.status >= 500 ? ErrorType.SERVER : ErrorType.CLIENT, res.status, data.error ?? null, data.code ?? null, data)
+  }
+  return data
+}
+
+/** The email inside an Apple or Google ID token (a JWT), to fill in the sign-in form; null if unreadable */
+export function tokenEmail(idToken) {
+  try {
+    const part = idToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
+    const email = JSON.parse(atob(part.padEnd(part.length + ((4 - (part.length % 4)) % 4), '='))).email
+    return typeof email === 'string' ? email : null
+  } catch {
+    return null
+  }
+}
+
+export const PROVIDER_NAMES = { apple: 'Apple', google: 'Google' }
 
 export const login = (email, password) => authPost('/api/auth/login', { email, password })
 export const register = ({ name, email, password, locale }) => authPost('/api/auth/register', { name, email, password, locale })
@@ -197,8 +236,16 @@ export function authErrorMessage(error, t, { provider } = {}) {
       return t.errorPasswordShort(MIN_PASSWORD_LENGTH)
     // Apple or Google gave an email that already has an account with a password, and the
     // provider doesn't own that address (not gmail.com, icloud.com...): it isn't linked
-    case 'account_exists_link_required':
-      return t.errorLinkWithPassword
+    case 'account_exists_link_required': {
+      // The sign-in screen links the identity when the account has a password (linkIdentity);
+      // otherwise it names the button that account uses
+      const others = (error.methods ?? []).map((m) => PROVIDER_NAMES[m]).filter(Boolean)
+      return error.methods && !error.methods.includes('password') && others.length > 0
+        ? t.errorUseProvider(others)
+        : t.errorLinkWithPassword
+    }
+    case 'identity_in_use':
+      return t.errorIdentityInUse(PROVIDER_NAMES[provider] ?? 'Apple')
     case 'provider_not_configured':
     case 'provider_unavailable':
       return t.errorUnavailable

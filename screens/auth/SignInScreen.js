@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { View } from 'react-native'
 import * as AppleAuthentication from 'expo-apple-authentication'
 import { router, Stack, useLocalSearchParams } from 'expo-router'
+import Toast from 'react-native-toast-message'
+import Text from '@components/Text'
 import { Button, Screen } from '@components/ui'
 import { useColors } from '@context/themeContext'
-import { authErrorMessage, login, signInWithApple, signInWithGoogle } from '../../services/apiService'
+import { authErrorMessage, linkIdentity, login, PROVIDER_NAMES, signInWithApple, signInWithGoogle, tokenEmail } from '../../services/apiService'
 import { getGoogleIdToken, isGoogleSignInAvailable } from '@utils/googleSignIn'
 import { makeNonce } from '@utils/nonce'
 import { forgetAppleName, recallAppleName, rememberAppleName } from '../../services/authService'
@@ -29,6 +31,11 @@ const SignInScreen = () => {
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(null) // 'apple' | 'google' | 'email' while a request is out
   const [error, setError] = useState(null)
+  const [notice, setNotice] = useState(null)
+  // An Apple or Google sign-in refused because that email's account has a password: its token,
+  // kept in memory only (never stored), until the password sign-in links it to the account.
+  // { provider, credential } before; { provider, session } once signed in, if the token expired.
+  const [link, setLink] = useState(null)
 
   useEffect(() => {
     AppleAuthentication.isAvailableAsync().then(setAppleAvailable).catch(() => {})
@@ -43,16 +50,66 @@ const SignInScreen = () => {
     else leave(session.user?.name)
   }
 
+  // The Apple or Google sign-in goes on with the password: same email, the token kept for later
+  const askForPassword = (provider, credential) => {
+    setLink({ provider, credential })
+    const fromToken = tokenEmail(credential.idToken)
+    if (fromToken) setEmail(fromToken)
+    setPassword('')
+    setError(null)
+    setNotice(t.linkNotice(PROVIDER_NAMES[provider]))
+    passwordRef.current?.focus()
+  }
+
+  // Signed in with the password: add the Apple or Google identity, then go in. A token that
+  // expired meanwhile keeps the session here and asks for the button again; any other failure
+  // goes in anyway and says why the link didn't happen.
+  const linkAndFinish = async (session, provider, credential) => {
+    const name = PROVIDER_NAMES[provider]
+    try {
+      const { user } = await linkIdentity({ provider, ...credential }, session.accessToken)
+      setLink(null)
+      await finish({ ...session, user: user ?? session.user })
+      Toast.show({ type: 'success', text1: t.linkedTitle(name), text2: t.linkedSub(name) })
+    } catch (e) {
+      if (e?.code === 'invalid_token') {
+        setLink({ provider, session })
+        setNotice(t.linkExpired(name))
+        haptics.warning()
+        return
+      }
+      setLink(null)
+      await finish(session)
+      Toast.show({ type: 'info', text1: t.linkFailedTitle(name), text2: authErrorMessage(e, t, { provider }) })
+    }
+  }
+
+  const skipLink = async () => {
+    const session = link?.session
+    if (!session || busy) return
+    setLink(null)
+    setNotice(null)
+    await finish(session)
+  }
+
   const signInApple = async () => {
     if (busy) return
     setError(null)
     setBusy('apple')
+    let linkCredential = null
     try {
+      // null in a binary without expo-crypto: the sign-in goes on without a nonce
       const nonce = await makeNonce()
       const credential = await AppleAuthentication.signInAsync({
         requestedScopes: [AppleAuthentication.AppleAuthenticationScope.FULL_NAME, AppleAuthentication.AppleAuthenticationScope.EMAIL],
-        nonce: nonce.hashed,
+        nonce: nonce?.hashed,
       })
+      linkCredential = {
+        idToken: credential.identityToken,
+        nonce: nonce?.raw,
+        authorizationCode: credential.authorizationCode ?? undefined,
+      }
+      if (link?.session) return await linkAndFinish(link.session, 'apple', linkCredential)
       // Apple shares the name only the first time someone signs in to the app: keep it until
       // the API has it, so a retry after a failed call still sends it
       const given = [credential.fullName?.givenName, credential.fullName?.familyName].filter(Boolean).join(' ')
@@ -62,13 +119,16 @@ const SignInScreen = () => {
         identityToken: credential.identityToken,
         authorizationCode: credential.authorizationCode ?? undefined,
         name,
-        nonce: nonce.raw,
+        nonce: nonce?.raw,
         locale: language,
       })
       await forgetAppleName(credential.user).catch(() => {})
       await finish(session)
     } catch (e) {
       if (e?.code === 'ERR_REQUEST_CANCELED') return
+      if (e?.code === 'account_exists_link_required' && e.methods?.includes('password') && linkCredential) {
+        return askForPassword('apple', linkCredential)
+      }
       haptics.error()
       setError(e?.errorType ? authErrorMessage(e, t, { provider: 'apple' }) : t.errorApple)
     } finally {
@@ -80,11 +140,17 @@ const SignInScreen = () => {
     if (busy) return
     setError(null)
     setBusy('google')
+    let linkCredential = null
     try {
       const idToken = await getGoogleIdToken()
       if (!idToken) return // closed the account picker
+      linkCredential = { idToken }
+      if (link?.session) return await linkAndFinish(link.session, 'google', linkCredential)
       await finish(await signInWithGoogle({ idToken, locale: language }))
     } catch (e) {
+      if (e?.code === 'account_exists_link_required' && e.methods?.includes('password') && linkCredential) {
+        return askForPassword('google', linkCredential)
+      }
       haptics.error()
       // An API error has its own message; anything else came from Google's sheet
       setError(e?.errorType ? authErrorMessage(e, t, { provider: 'google' }) : t.errorGoogle)
@@ -98,7 +164,9 @@ const SignInScreen = () => {
     setError(null)
     setBusy('email')
     try {
-      await finish(await login(email.trim(), password))
+      const session = await login(email.trim(), password)
+      if (link?.credential) await linkAndFinish(session, link.provider, link.credential)
+      else await finish(session)
     } catch (e) {
       haptics.error()
       setError(authErrorMessage(e, t))
@@ -183,6 +251,12 @@ const SignInScreen = () => {
           />
         </FieldStack>
         <FormLink lead={t.forgot} align="right" onPress={() => router.push({ pathname: '/auth/forgot', params: { email: email.trim() } })} />
+        {notice ? (
+          <Text variant="footnote" color="secondaryLabel" accessibilityLiveRegion="polite">
+            {notice}
+          </Text>
+        ) : null}
+        {link?.session ? <FormLink lead={t.linkSkip} onPress={skipLink} /> : null}
       </View>
     </Screen>
   )
