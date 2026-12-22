@@ -40,11 +40,16 @@ export function cardPaymentHint({ type, globalCategoryId, description, accounts 
   if (!cards.length) return null
   const text = normalizeText(description ?? '')
   const words = text.split(/[^a-z0-9]+/).filter(Boolean)
-  const card = text ? cards.find((c) => {
+  // Its whole name ("BBVA Oro") gives the hint; a word of it ("BBVA") only says which card, when
+  // it names just one
+  const named = text ? cards.find((c) => {
     const name = normalizeText(c.name ?? '')
     return name.length >= 3 && text.includes(name)
   }) ?? null : null
+  const byNameWord = cards.filter((c) =>
+    normalizeText(c.name ?? '').split(/[^a-z0-9]+/).some((w) => w.length >= 3 && words.includes(w)))
+  const card = named ?? (byNameWord.length === 1 ? byNameWord[0] : null)
   const byWord = PAYMENT_WORDS.some((w) => words.includes(w) || words.includes(`${w}s`))
-  if (globalCategoryId === 'debt' || globalCategoryId === 'transfer_out' || byWord || card) return { card }
+  if (globalCategoryId === 'debt' || globalCategoryId === 'transfer_out' || byWord || named) return { card }
   return null
 }
