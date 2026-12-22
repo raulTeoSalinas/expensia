@@ -19,20 +19,24 @@ export function AuthContextProvider({ children }) {
   const refreshInFlight = useRef(null)
   // A brand-new account signed up from the welcome screen has no profile on the device yet:
   // the onboarding makes it (with its accounts and cards), so nothing must create it before.
+  // The flag holds the id of that account: signing in to any other one (an existing account
+  // after signing up but not verifying) drops it, or that account would go through the
+  // onboarding and upload a second set of accounts.
   const [needsOnboarding, setNeedsOnboardingState] = useState(false)
-  const needsOnboardingRef = useRef(false)
+  const needsOnboardingRef = useRef(null)
 
-  function markOnboarding(value) {
-    needsOnboardingRef.current = value
-    setNeedsOnboardingState(value)
-    return authService.setNeedsOnboarding(value).catch(() => {})
+  function markOnboarding(userId) {
+    const id = userId ? String(userId) : null
+    needsOnboardingRef.current = id
+    setNeedsOnboardingState(!!id)
+    return authService.setNeedsOnboarding(id).catch(() => {})
   }
 
   /** Read right after startSession (the state of this render is older) */
-  const onboardingPending = () => needsOnboardingRef.current
+  const onboardingPending = () => !!needsOnboardingRef.current
 
   /** The onboarding created the profile */
-  const finishOnboarding = () => (needsOnboardingRef.current ? markOnboarding(false) : Promise.resolve())
+  const finishOnboarding = () => (needsOnboardingRef.current ? markOnboarding(null) : Promise.resolve())
 
   function showUser(user) {
     userRef.current = user
@@ -55,10 +59,11 @@ export function AuthContextProvider({ children }) {
         showUser(fresh)
         if (current.emailVerified === false && fresh.emailVerified !== false) {
           // Verified since this session started: its token still says otherwise and the data
-          // routes would refuse it, so renew it, then upload this device's data like a sign-in does.
+          // routes would refuse it, so renew it, then upload this device's data like a sign-in
+          // does: in the background, so the screen waiting on this answer doesn't wait for the
+          // sync. A foreground sync starting meanwhile shares this one (syncAll).
           await refreshTokens()
-          await initialSync().catch(() => false)
-          qc.invalidateQueries()
+          void initialSync().catch(() => false).then(() => qc.invalidateQueries())
         }
         return fresh
       })()
@@ -79,10 +84,14 @@ export function AuthContextProvider({ children }) {
         if (loggedIn) {
           user = await authService.getBackendUser()
           showUser(user)
-          // Before the guard decides between onboarding and tabs (loading ends below)
-          if (await authService.getNeedsOnboarding().catch(() => false)) {
-            needsOnboardingRef.current = true
+          // Before the guard decides between onboarding and tabs (loading ends below). '1' was
+          // stored before the flag named its account: it can only be this session's.
+          const pending = await authService.getNeedsOnboarding().catch(() => null)
+          if (pending && (pending === '1' || pending === String(user?.id))) {
+            needsOnboardingRef.current = String(user?.id)
             setNeedsOnboardingState(true)
+          } else if (pending) {
+            await authService.setNeedsOnboarding(null).catch(() => {})
           }
           setIsLoggedIn(true)
         }
@@ -140,7 +149,7 @@ export function AuthContextProvider({ children }) {
   // of its own, so the screen that signs in says which one to greet in. `onboarding`: a new
   // account with no profile on the device yet, which the onboarding will create.
   async function startSession({ user, accessToken, refreshToken }, { language, onboarding = false } = {}) {
-    if (onboarding) await markOnboarding(true)
+    if (onboarding) await markOnboarding(user.id)
     // Data left by a different account (its session expired without a logout) must
     // not be uploaded to this one. Rows created without a session stay and go up.
     const owner = await authService.getDataOwner().catch(() => null)
@@ -149,6 +158,10 @@ export function AuthContextProvider({ children }) {
     await authService.saveTokens(accessToken, refreshToken)
     await authService.saveBackendUser(user)
     showUser(user)
+    // Only the account that signed up goes on to its onboarding (it comes back here once its
+    // email is verified). Dropped in the same render that shows this account, or the local
+    // profile would be made from the previous one in between.
+    if (needsOnboardingRef.current && needsOnboardingRef.current !== String(user.id)) void markOnboarding(null)
     setIsLoggedIn(true)
 
     // Until the email is verified the API refuses data routes, so syncing would only fail.
@@ -183,7 +196,7 @@ export function AuthContextProvider({ children }) {
     showUser(null)
     await wipeLocalData()
     await authService.clearDataOwner()
-    await markOnboarding(false)
+    await markOnboarding(null)
     qc.invalidateQueries()
   }
 

@@ -66,12 +66,13 @@ export async function forgetAppleName(appleUser) {
   if (appleUser) await SecureStore.deleteItemAsync(appleNameKey(appleUser))
 }
 
+/** The id of the account that signed up here and still has to go through the onboarding, or null */
 export async function getNeedsOnboarding() {
-  return (await SecureStore.getItemAsync(KEYS.NEEDS_ONBOARDING)) === '1'
+  return (await SecureStore.getItemAsync(KEYS.NEEDS_ONBOARDING)) || null
 }
 
-export async function setNeedsOnboarding(value) {
-  if (value) await SecureStore.setItemAsync(KEYS.NEEDS_ONBOARDING, '1')
+export async function setNeedsOnboarding(userId) {
+  if (userId) await SecureStore.setItemAsync(KEYS.NEEDS_ONBOARDING, String(userId))
   else await SecureStore.deleteItemAsync(KEYS.NEEDS_ONBOARDING)
 }
 
