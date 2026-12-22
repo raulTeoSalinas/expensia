@@ -1,7 +1,7 @@
 import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { querySQL, queryOneSQL } from '../services/db'
 import Colors from '../constants/colors'
-import Category, { TRANSFER_CATEGORY_IDS } from '../utils/category'
+import Category, { TRANSFER_CATEGORY_IDS, TRANSFER_FILTER_ID } from '../utils/category'
 import { normalizeText } from '@utils/normalizeText'
 
 // For a transfer row: 1 when it is a card payment (either half is in a credit card). A pair finds
@@ -141,7 +141,11 @@ export function useTransactionSearch(text, filters = {}) {
   conditions.push(`(${anyOf.join(' OR ')})`)
 
   if (type === 'e' || type === 'i') { conditions.push('t.type = ?'); params.push(type) }
-  if (categoryId) {
+  if (categoryId === TRANSFER_FILTER_ID) {
+    // "Transferencias": both halves, sent and received
+    conditions.push(`t.globalCategoryId IN (${TRANSFER_CATEGORY_IDS.map(() => '?').join(', ')})`)
+    params.push(...TRANSFER_CATEGORY_IDS)
+  } else if (categoryId) {
     conditions.push(categoryIsCustom ? 't.customCategoryId = ?' : 't.globalCategoryId = ?')
     params.push(categoryId)
   }
@@ -187,7 +191,11 @@ export function useFilteredTransactions(filters = {}, { enabled = true } = {}) {
   const params = []
 
   if (type === 'e' || type === 'i') { conditions.push('t.type = ?'); params.push(type) }
-  if (categoryId) {
+  if (categoryId === TRANSFER_FILTER_ID) {
+    // "Transferencias": both halves, sent and received
+    conditions.push(`t.globalCategoryId IN (${TRANSFER_CATEGORY_IDS.map(() => '?').join(', ')})`)
+    params.push(...TRANSFER_CATEGORY_IDS)
+  } else if (categoryId) {
     conditions.push(categoryIsCustom ? 't.customCategoryId = ?' : 't.globalCategoryId = ?')
     params.push(categoryId)
   }

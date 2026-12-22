@@ -24,7 +24,7 @@ import { formatDayHeader } from '@utils/dates'
 import haptics from '@utils/haptics'
 import { ExpensiaContext } from '@context/expensiaContext'
 import { useAccounts, useTransaction, useCustomCategories } from '@hooks/queries'
-import Category from '@utils/category'
+import Category, { PICKABLE_CATEGORIES } from '@utils/category'
 import { sortAccountsByName } from '@utils/sortAccountsByName'
 import { sortCategoriesByDisplayName } from '@utils/sortCategoriesByDisplayName'
 import { accountColorMap, accountInk, categoryColor, categoryInk, inkOn, palette } from '@theme/colors'
@@ -174,7 +174,9 @@ const TransactionScreen = () => {
         }
 
         if (prefillGlobalCategoryId) {
-            const cat = Category.find((c) => c.id === prefillGlobalCategoryId)
+            // A transfer category isn't offered by hand: the form keeps no category, and the
+            // card payment hint (below) offers the payment instead
+            const cat = PICKABLE_CATEGORIES.find((c) => c.id === prefillGlobalCategoryId)
             if (cat) setSelectedCategory(cat)
         } else if (prefillCustomCategoryId) {
             const cat = customCats.find((c) => c.backendId === prefillCustomCategoryId)
@@ -195,7 +197,7 @@ const TransactionScreen = () => {
 
         const lang = user?.language === 'en' ? 'en' : 'es'
         const globalsSorted = sortCategoriesByDisplayName(
-            Category.filter((c) => c.type === typeTrans),
+            PICKABLE_CATEGORIES.filter((c) => c.type === typeTrans),
             lang
         )
         const firstGlobal = globalsSorted[0] ?? null

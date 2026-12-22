@@ -21,4 +21,11 @@ const Category = [
 
 export const TRANSFER_CATEGORY_IDS = ['transfer_out', 'transfer_in']
 
+// What a category picker offers: the transfer categories are set only by paying a card or moving
+// money between accounts, never picked by hand
+export const PICKABLE_CATEGORIES = Category.filter((c) => !c.isTransfer)
+
+// The Filters option that shows both halves of every transfer (both transfer categories)
+export const TRANSFER_FILTER_ID = 'transfers'
+
 export default Category

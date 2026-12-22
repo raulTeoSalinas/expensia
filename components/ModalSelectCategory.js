@@ -6,7 +6,7 @@ import { FieldLabel, HapticPressable, Icon, MappedIcon, Sheet } from '@component
 import { useColors } from '@context/themeContext'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import { useCustomCategories } from '@hooks/queries'
-import Category from '@utils/category'
+import { PICKABLE_CATEGORIES } from '@utils/category'
 import { sortCategoriesByDisplayName } from '@utils/sortCategoriesByDisplayName'
 import haptics from '@utils/haptics'
 import { categoryColor, categoryInk } from '@theme/colors'
@@ -66,7 +66,7 @@ const ModalSelectCategory = ({ modalVisible, setModalVisible, selectedValue, han
     if (!modalVisible) setQuery('')
   }, [modalVisible])
 
-  const builtIn = useMemo(() => sortCategoriesByDisplayName(type ? Category.filter((c) => c.type === type) : Category, lang), [type, lang])
+  const builtIn = useMemo(() => sortCategoriesByDisplayName(type ? PICKABLE_CATEGORIES.filter((c) => c.type === type) : PICKABLE_CATEGORIES, lang), [type, lang])
   const custom = useMemo(
     () =>
       sortCategoriesByDisplayName(
