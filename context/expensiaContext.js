@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { initDB, runSQL, querySQL, queryOneSQL, inTransaction } from '../services/db'
-import { syncOne } from '../services/syncService'
+import { stageChange, pushChange } from '../services/syncService'
 import { ErrorType } from '../services/apiService'
 import { getIsOnline } from '../hooks/useNetworkStatus'
 import { useAuth } from './authContext'
@@ -195,18 +195,25 @@ const ExpensiaContextProvider = ({ children }) => {
 
   // ─── Accounts ─────────────────────────────────────────────────────────────
 
+  // With a session, each change is staged (stageChange) in the same SQLite transaction as the
+  // change itself, so a sync running meanwhile always finds it waiting and never puts the
+  // server's copy over it. sendChange then tries to send it right away.
+  const sendChange = async (entity, id) => pushChange(entity, id, await getIsOnline())
+
   async function addAccount(name, icon, isCC, initialAmount = 0) {
     const id = generateId()
     try {
-      await runSQL(
-        'INSERT INTO accounts (id, name, icon, isCC, amount, syncStatus) VALUES (?, ?, ?, ?, ?, ?)',
-        [id, name, icon, isCC ? 1 : 0, initialAmount, isLoggedIn ? 'pending' : 'local']
-      )
+      await inTransaction(async (tx) => {
+        await tx.run(
+          'INSERT INTO accounts (id, name, icon, isCC, amount, syncStatus) VALUES (?, ?, ?, ?, ?, ?)',
+          [id, name, icon, isCC ? 1 : 0, initialAmount, isLoggedIn ? 'pending' : 'local']
+        )
+        if (isLoggedIn) await stageChange(tx, 'account', 'CREATE', id, { name, icon, isCC: !!isCC, amount: initialAmount })
+      })
       invalidateAccountQueries()
 
       if (isLoggedIn) {
-        const online = await getIsOnline()
-        const errorType = await syncOne('account', 'CREATE', id, { name, icon, isCC: !!isCC, amount: initialAmount }, online)
+        const errorType = await sendChange('account', id)
         invalidateAccountQueries()
         showToast(errorType, isLoggedIn, logout, toastT())
       } else {
@@ -221,12 +228,14 @@ const ExpensiaContextProvider = ({ children }) => {
 
   async function editAccount(id, name, icon) {
     try {
-      await runSQL('UPDATE accounts SET name = ?, icon = ? WHERE id = ?', [name, icon, id])
+      await inTransaction(async (tx) => {
+        await tx.run('UPDATE accounts SET name = ?, icon = ? WHERE id = ?', [name, icon, id])
+        if (isLoggedIn) await stageChange(tx, 'account', 'UPDATE', id, { name, icon })
+      })
       invalidateAccountQueries()
 
       if (isLoggedIn) {
-        const online = await getIsOnline()
-        const errorType = await syncOne('account', 'UPDATE', id, { name, icon }, online)
+        const errorType = await sendChange('account', id)
         showToast(errorType, isLoggedIn, logout, toastT())
       } else {
         showToast(null, false, logout, toastT())
@@ -239,16 +248,23 @@ const ExpensiaContextProvider = ({ children }) => {
 
   async function deleteAccount(id) {
     try {
+      await inTransaction(async (tx) => {
+        if (isLoggedIn) await stageChange(tx, 'account', 'DELETE', id)
+        // ON DELETE CASCADE does not run inside a transaction (see inTransaction): its
+        // transactions go by hand, with anything queued for them. The server deletes its own
+        // copies with the account.
+        await tx.run(`DELETE FROM sync_queue WHERE entity = 'transaction'
+          AND localId IN (SELECT id FROM transactions WHERE accountId = ?)`, [id])
+        await tx.run('DELETE FROM transactions WHERE accountId = ?', [id])
+        await tx.run('DELETE FROM accounts WHERE id = ?', [id])
+      })
+      invalidateAccountQueries()
+      invalidateTransactionQueries()
       if (isLoggedIn) {
-        const online = await getIsOnline()
-        const errorType = await syncOne('account', 'DELETE', id, {}, online)
-        showToast(errorType, isLoggedIn, logout, toastT())
+        showToast(await sendChange('account', id), isLoggedIn, logout, toastT())
       } else {
         showToast(null, false, logout, toastT())
       }
-      await runSQL('DELETE FROM accounts WHERE id = ?', [id])
-      invalidateAccountQueries()
-      invalidateTransactionQueries()
     } catch {
       showToast('LOCAL_ERROR', isLoggedIn, logout, toastT())
       throw new Error('Failed to delete account')
@@ -291,23 +307,18 @@ const ExpensiaContextProvider = ({ children }) => {
           [incomeId, 'i', parsed, date, `← ${fromName}`, toAccountId, 'transfer_in', null, isLoggedIn ? 'pending' : 'local']
         )
         await tx.run('UPDATE accounts SET amount = amount + ? WHERE id = ?', [parsed, toAccountId])
+        if (isLoggedIn) {
+          await stageChange(tx, 'transaction', 'CREATE', expenseId)
+          await stageChange(tx, 'transaction', 'CREATE', incomeId)
+        }
       })
 
       invalidateTransactionQueries()
       invalidateAccountQueries()
 
       if (isLoggedIn) {
-        const fromRow = await queryOneSQL('SELECT backendId FROM accounts WHERE id = ?', [fromAccountId])
-        const toRow   = await queryOneSQL('SELECT backendId FROM accounts WHERE id = ?', [toAccountId])
-        const online  = await getIsOnline()
-        await syncOne('transaction', 'CREATE', expenseId, {
-          type: 'e', amount: parsed, date, description: `→ ${toName}`,
-          idAccount: fromRow?.backendId ?? null, idCustomCategory: null, idGlobalCategory: 'transfer_out',
-        }, online)
-        const errorType = await syncOne('transaction', 'CREATE', incomeId, {
-          type: 'i', amount: parsed, date, description: `← ${fromName}`,
-          idAccount: toRow?.backendId ?? null, idCustomCategory: null, idGlobalCategory: 'transfer_in',
-        }, online)
+        await sendChange('transaction', expenseId)
+        const errorType = await sendChange('transaction', incomeId)
         invalidateTransactionQueries()
         showToast(errorType, isLoggedIn, logout, toastT())
       } else {
@@ -331,21 +342,14 @@ const ExpensiaContextProvider = ({ children }) => {
            globalCategoryId ?? null, customCategoryId ?? null, isLoggedIn ? 'pending' : 'local']
         )
         await tx.run('UPDATE accounts SET amount = amount + ? WHERE id = ?', [delta, accountId])
+        if (isLoggedIn) await stageChange(tx, 'transaction', 'CREATE', id)
       })
 
       invalidateTransactionQueries()
       invalidateAccountQueries()
 
       if (isLoggedIn) {
-        const accountRow = await queryOneSQL('SELECT backendId FROM accounts WHERE id = ?', [accountId])
-        const catRow = customCategoryId ? await queryOneSQL('SELECT backendId FROM custom_categories WHERE id = ?', [customCategoryId]) : null
-        const online = await getIsOnline()
-        const errorType = await syncOne('transaction', 'CREATE', id, {
-          type, amount: parseFloat(amount), date, description: description ?? null,
-          idAccount: accountRow?.backendId ?? null,
-          idCustomCategory: catRow?.backendId ?? null,
-          idGlobalCategory: globalCategoryId ?? null,
-        }, online)
+        const errorType = await sendChange('transaction', id)
         invalidateTransactionQueries()
         showToast(errorType, isLoggedIn, logout, toastT())
       } else {
@@ -375,6 +379,7 @@ const ExpensiaContextProvider = ({ children }) => {
              item.globalCategoryId ?? null, item.customCategoryId ?? null, isLoggedIn ? 'pending' : 'local']
           )
           rows.push({ ...item, id, amount: parsed })
+          if (isLoggedIn) await stageChange(tx, 'transaction', 'CREATE', id)
         }
         const netDelta = rows.reduce((sum, t) => sum + (t.type === 'i' ? t.amount : -t.amount), 0)
         await tx.run('UPDATE accounts SET amount = amount + ? WHERE id = ?', [netDelta, accountId])
@@ -385,19 +390,9 @@ const ExpensiaContextProvider = ({ children }) => {
       invalidateAccountQueries()
 
       if (isLoggedIn) {
-        const accountRow = await queryOneSQL('SELECT backendId FROM accounts WHERE id = ?', [accountId])
-        const online = await getIsOnline()
         let lastErrorType = null
         for (const t of inserted) {
-          const catRow = t.customCategoryId
-            ? await queryOneSQL('SELECT backendId FROM custom_categories WHERE id = ?', [t.customCategoryId])
-            : null
-          const errorType = await syncOne('transaction', 'CREATE', t.id, {
-            type: t.type, amount: t.amount, date: t.date, description: t.description ?? null,
-            idAccount: accountRow?.backendId ?? null,
-            idCustomCategory: catRow?.backendId ?? null,
-            idGlobalCategory: t.globalCategoryId ?? null,
-          }, online)
+          const errorType = await sendChange('transaction', t.id)
           if (errorType) lastErrorType = errorType
         }
         invalidateTransactionQueries()
@@ -434,21 +429,14 @@ const ExpensiaContextProvider = ({ children }) => {
           [type, parseFloat(amount), date, description ?? null, accountId,
            globalCategoryId ?? null, customCategoryId ?? null, id]
         )
+        if (isLoggedIn) await stageChange(tx, 'transaction', 'UPDATE', id)
       })
 
       invalidateTransactionQueries()
       invalidateAccountQueries()
 
       if (isLoggedIn) {
-        const accountRow = await queryOneSQL('SELECT backendId FROM accounts WHERE id = ?', [accountId])
-        const catRow = customCategoryId ? await queryOneSQL('SELECT backendId FROM custom_categories WHERE id = ?', [customCategoryId]) : null
-        const online = await getIsOnline()
-        const errorType = await syncOne('transaction', 'UPDATE', id, {
-          type, amount: parseFloat(amount), date, description: description ?? null,
-          idAccount: accountRow?.backendId ?? null,
-          idCustomCategory: catRow?.backendId ?? null,
-          idGlobalCategory: globalCategoryId ?? null,
-        }, online)
+        const errorType = await sendChange('transaction', id)
         showToast(errorType, isLoggedIn, logout, toastT())
       } else {
         showToast(null, false, logout, toastT())
@@ -461,34 +449,24 @@ const ExpensiaContextProvider = ({ children }) => {
 
   async function removeTransaction(id) {
     try {
-      if (!(await queryOneSQL('SELECT id FROM transactions WHERE id = ?', [id]))) return
-
-      // The row and its share of the balance go together
-      const deleteLocally = () => withBalance(async (tx) => {
+      // The row, its share of the balance and its DELETE for the server go together
+      const removed = await withBalance(async (tx) => {
         const row = await tx.queryOne('SELECT type, amount, accountId FROM transactions WHERE id = ?', [id])
-        if (!row) return
+        if (!row) return false
+        if (isLoggedIn) await stageChange(tx, 'transaction', 'DELETE', id)
         const reverseDelta = row.type === 'i' ? -parseFloat(row.amount) : parseFloat(row.amount)
         await tx.run('DELETE FROM transactions WHERE id = ?', [id])
         await tx.run('UPDATE accounts SET amount = amount + ? WHERE id = ?', [reverseDelta, row.accountId])
+        return true
       })
+      if (!removed) return
 
+      invalidateTransactionQueries()
+      invalidateAccountQueries()
       if (isLoggedIn) {
-        const online = await getIsOnline()
-        const errorType = await syncOne('transaction', 'DELETE', id, {}, online)
-
-        // Only delete locally after a successful sync or when queued for later (a CLIENT error
-        // keeps the row and its balance as they are)
-        if (errorType === null || errorType === ErrorType.NETWORK || errorType === ErrorType.SERVER || errorType === ErrorType.SESSION_EXPIRED) {
-          await deleteLocally()
-        }
-
-        invalidateTransactionQueries()
-        invalidateAccountQueries()
-        showToast(errorType, isLoggedIn, logout, toastT())
+        // A DELETE the server refuses can't keep the row here: the next pull brings it back
+        showToast(await sendChange('transaction', id), isLoggedIn, logout, toastT())
       } else {
-        await deleteLocally()
-        invalidateTransactionQueries()
-        invalidateAccountQueries()
         showToast(null, false, logout, toastT())
       }
     } catch {
@@ -502,15 +480,17 @@ const ExpensiaContextProvider = ({ children }) => {
   async function addCustomCategory(name, type, icon) {
     const id = generateId()
     try {
-      await runSQL(
-        'INSERT INTO custom_categories (id, name, type, icon, syncStatus) VALUES (?, ?, ?, ?, ?)',
-        [id, name, type, icon, isLoggedIn ? 'pending' : 'local']
-      )
+      await inTransaction(async (tx) => {
+        await tx.run(
+          'INSERT INTO custom_categories (id, name, type, icon, syncStatus) VALUES (?, ?, ?, ?, ?)',
+          [id, name, type, icon, isLoggedIn ? 'pending' : 'local']
+        )
+        if (isLoggedIn) await stageChange(tx, 'customCategory', 'CREATE', id, { name, type, icon })
+      })
       qc.invalidateQueries({ queryKey: QK.customCategories })
 
       if (isLoggedIn) {
-        const online = await getIsOnline()
-        const errorType = await syncOne('customCategory', 'CREATE', id, { name, type, icon }, online)
+        const errorType = await sendChange('customCategory', id)
         showToast(errorType, isLoggedIn, logout, toastT())
       } else {
         showToast(null, false, logout, toastT())
@@ -524,12 +504,14 @@ const ExpensiaContextProvider = ({ children }) => {
 
   async function editCustomCategory(id, name, icon) {
     try {
-      await runSQL('UPDATE custom_categories SET name = ?, icon = ? WHERE id = ?', [name, icon, id])
+      await inTransaction(async (tx) => {
+        await tx.run('UPDATE custom_categories SET name = ?, icon = ? WHERE id = ?', [name, icon, id])
+        if (isLoggedIn) await stageChange(tx, 'customCategory', 'UPDATE', id, { name, icon })
+      })
       qc.invalidateQueries({ queryKey: QK.customCategories })
 
       if (isLoggedIn) {
-        const online = await getIsOnline()
-        const errorType = await syncOne('customCategory', 'UPDATE', id, { name, icon }, online)
+        const errorType = await sendChange('customCategory', id)
         showToast(errorType, isLoggedIn, logout, toastT())
       } else {
         showToast(null, false, logout, toastT())
@@ -542,15 +524,16 @@ const ExpensiaContextProvider = ({ children }) => {
 
   async function deleteCustomCategory(id) {
     try {
+      await inTransaction(async (tx) => {
+        if (isLoggedIn) await stageChange(tx, 'customCategory', 'DELETE', id)
+        await tx.run('DELETE FROM custom_categories WHERE id = ?', [id])
+      })
+      qc.invalidateQueries({ queryKey: QK.customCategories })
       if (isLoggedIn) {
-        const online = await getIsOnline()
-        const errorType = await syncOne('customCategory', 'DELETE', id, {}, online)
-        showToast(errorType, isLoggedIn, logout, toastT())
+        showToast(await sendChange('customCategory', id), isLoggedIn, logout, toastT())
       } else {
         showToast(null, false, logout, toastT())
       }
-      await runSQL('DELETE FROM custom_categories WHERE id = ?', [id])
-      qc.invalidateQueries({ queryKey: QK.customCategories })
     } catch {
       showToast('LOCAL_ERROR', isLoggedIn, logout, toastT())
       throw new Error('Failed to delete category')

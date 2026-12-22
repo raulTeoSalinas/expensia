@@ -44,6 +44,53 @@ async function markSynced(entity, localId, backendId) {
   )
 }
 
+// A queued request is done: drop it and record the backendId. The row is 'synced' only once
+// nothing else of it waits (an edit made while its create was on its way keeps it 'pending').
+async function settleItem(item, backendId) {
+  await inTransaction(async (tx) => {
+    await tx.run('DELETE FROM sync_queue WHERE id = ?', [item.id])
+    if (item.operation === 'DELETE') return
+    const more = await tx.queryOne('SELECT 1 AS n FROM sync_queue WHERE entity = ? AND localId = ? LIMIT 1', [item.entity, item.localId])
+    await tx.run(
+      `UPDATE ${entityTable(item.entity)} SET backendId = COALESCE(?, backendId)${more ? '' : ", syncStatus = 'synced'"} WHERE id = ?`,
+      [backendId ?? null, item.localId]
+    )
+  })
+}
+
+// ─── Staging a change made with a session ─────────────────────────────────────
+// Called by the app inside the same SQLite transaction as the change itself (the row, its
+// balance), and before deleting a row. From the moment the change lands the row is 'pending' and
+// its request waits in sync_queue, so a page of the pull written right after it never takes the
+// row for an untouched one and puts the server's copy over the edit. pushChange then sends it.
+export async function stageChange(tx, entity, operation, localId, payload = {}) {
+  const table = entityTable(entity)
+  const row = await tx.queryOne(`SELECT backendId, syncStatus FROM ${table} WHERE id = ?`, [localId])
+  const enqueueHere = (op, body) => tx.run(
+    `INSERT INTO sync_queue (entity, operation, localId, payload, createdAt) VALUES (?, ?, ?, ?, ?)`,
+    [entity, op, localId, JSON.stringify(body), new Date().toISOString()]
+  )
+
+  if (operation === 'DELETE') {
+    // A row that never reached the server is just deleted here: its queued create and edits go
+    if (!row?.backendId) {
+      await tx.run('DELETE FROM sync_queue WHERE entity = ? AND localId = ?', [entity, localId])
+      return
+    }
+    // The DELETE keeps the backendId: the row is deleted right after
+    await enqueueHere('DELETE', { backendId: row.backendId })
+    return
+  }
+  // Not uploaded and no create queued (made without a session, or rejected): pushLocalOnly
+  // uploads it with its new values
+  if (operation === 'UPDATE' && !row?.backendId && (row?.syncStatus === 'local' || row?.syncStatus === 'failed')) {
+    await tx.run(`UPDATE ${table} SET syncStatus = 'local' WHERE id = ?`, [localId])
+    return
+  }
+  await enqueueHere(operation, payload)
+  await tx.run(`UPDATE ${table} SET syncStatus = 'pending' WHERE id = ?`, [localId])
+}
+
 function entityTable(entity) {
   const map = {
     account: 'accounts',
@@ -192,6 +239,8 @@ let generation = 0
 
 export function cancelSync() {
   generation++
+  resyncs = 0
+  resyncPlanned = false
 }
 
 function guarded(task) {
@@ -220,70 +269,82 @@ function setSyncing(value) {
 
 // ─── processQueue — uploads changes made with a session ───────────────────────
 
+// Sends one queued request. Returns what happened to it:
+//   'done'     — the server has it (or has nothing left to change); the item is gone
+//   'wait'     — it can't go yet (its create, or its account, is not on the server)
+//   'later'    — a 5xx: it stays for the next sync
+//   'stop'     — no network, expired session, 401/429, unverified email: every request would fail
+//   'rejected' — the server refused it: the row is 'failed' and the item is gone
+async function sendItem(item) {
+  const payload = JSON.parse(item.payload)
+  const table = entityTable(item.entity)
+  const row = await queryOneSQL(`SELECT * FROM ${table} WHERE id = ?`, [item.localId])
+  // A queued DELETE keeps the backendId in its payload: the local row is already gone
+  const backendId = row?.backendId ?? payload.backendId ?? null
+
+  if (item.operation === 'CREATE') {
+    // Deleted before it was uploaded
+    if (!row) {
+      await dequeue(item.id)
+      return { outcome: 'done' }
+    }
+    // Already on the server (a retry, pushLocalOnly or the pull linked it by clientId)
+    if (row.backendId) {
+      await settleItem(item, row.backendId)
+      return { outcome: 'done' }
+    }
+  } else if (!backendId) {
+    // Never reached the server and is gone now: nothing to tell it
+    if (!row) {
+      await dequeue(item.id)
+      return { outcome: 'done' }
+    }
+    return { outcome: 'wait' } // waits for its CREATE
+  }
+
+  let body
+  if (item.operation === 'DELETE') {
+    body = undefined
+  } else if (item.entity === 'transaction') {
+    body = await transactionBody(item.localId)
+    if (!body) return { outcome: 'wait' } // its account is not on the server yet
+  } else {
+    body = { ...payload }
+    delete body.backendId
+  }
+  if (item.operation === 'CREATE') body = { ...body, clientId: item.localId }
+
+  const [endpoint, method] = resolveEndpoint(item.entity, item.operation, payload, backendId)
+  const res = await callAPI(endpoint, {
+    method,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+
+  // Deleting something the server no longer has is done
+  if (item.operation === 'DELETE' && res.status === 404) {
+    await dequeue(item.id)
+    return { outcome: 'done', res }
+  }
+
+  const outcome = classify(res)
+  if (outcome === 'stop' || outcome === 'later') return { outcome, res }
+  if (outcome === 'rejected') {
+    if (row) await markFailed(item.entity, item.localId)
+    await dequeue(item.id)
+    return { outcome, res }
+  }
+  await settleItem(item, responseId(res.data) ?? backendId)
+  return { outcome: 'done', res }
+}
+
 async function processQueueNow(cancelled = () => false) {
   const items = await querySQL(
     'SELECT * FROM sync_queue ORDER BY createdAt ASC, id ASC'
   )
-
   for (const item of items) {
     if (cancelled()) return
-    const payload = JSON.parse(item.payload)
-    const table = entityTable(item.entity)
-    const row = await queryOneSQL(`SELECT * FROM ${table} WHERE id = ?`, [item.localId])
-    // A queued DELETE keeps the backendId in its payload: the local row is already gone
-    const backendId = row?.backendId ?? payload.backendId ?? null
-
-    if (item.operation === 'CREATE') {
-      // Deleted before it was uploaded, or already uploaded (a retry or pushLocalOnly got there first)
-      if (!row || row.backendId) {
-        await dequeue(item.id)
-        continue
-      }
-    } else if (!backendId) {
-      // Never reached the server and is gone now: nothing to tell it
-      if (!row) {
-        await dequeue(item.id)
-        continue
-      }
-      // Waits for its CREATE
-      continue
-    }
-
-    let body
-    if (item.operation === 'DELETE') {
-      body = undefined
-    } else if (item.entity === 'transaction') {
-      body = await transactionBody(item.localId)
-      if (!body) continue // its account is not on the server yet
-    } else {
-      body = { ...payload }
-      delete body.backendId
-    }
-    if (item.operation === 'CREATE') body = { ...body, clientId: item.localId }
-
-    const [endpoint, method] = resolveEndpoint(item.entity, item.operation, payload, backendId)
-    const res = await callAPI(endpoint, {
-      method,
-      body: body === undefined ? undefined : JSON.stringify(body),
-    })
-
-    // Deleting something the server no longer has is done
-    if (item.operation === 'DELETE' && res.status === 404) {
-      await dequeue(item.id)
-      continue
-    }
-
-    const outcome = classify(res)
+    const { outcome } = await sendItem(item)
     if (outcome === 'stop') break
-    if (outcome === 'later') continue
-    if (outcome === 'rejected') {
-      if (row) await markFailed(item.entity, item.localId)
-      await dequeue(item.id)
-      continue
-    }
-
-    if (row) await markSynced(item.entity, item.localId, responseId(res.data) ?? backendId)
-    await dequeue(item.id)
   }
 }
 
@@ -305,7 +366,9 @@ export function processQueue() {
 // inside one reads the rows as they are at that moment, not a copy taken before the request.
 //
 // The user keeps using the app meanwhile. Saves made during a full sync stay on the device
-// until it ends (syncOne), so the server doesn't change under the pull because of this device.
+// until it ends (pushChange), so the server doesn't change under the pull because of this device.
+// A change is staged in the same SQLite transaction as the change itself (stageChange), so a
+// page written right after it always finds it queued.
 // What the pull still has to respect, page by page:
 //   - a row with a change of its own waiting to go up (pullAction): its values stay;
 //   - a row deleted here whose DELETE waits in the queue: it does not come back;
@@ -331,6 +394,17 @@ async function deleteIds(tx, entity, ids) {
     await tx.run(`DELETE FROM ${entityTable(entity)} WHERE id IN (${placeholders(chunk)})`, chunk)
     await tx.run(`DELETE FROM sync_queue WHERE entity = ? AND localId IN (${placeholders(chunk)})`, [entity, ...chunk])
   }
+}
+
+// Deletes transactions the server no longer has (or holds once), taking what each one added to
+// its account's balance with it: the balance stays right even if the run stops before
+// writeBalances, or writeBalances leaves it as it is.
+async function dropRows(tx, rows) {
+  if (rows.length === 0) return
+  for (const r of rows) {
+    await tx.run('UPDATE accounts SET amount = ROUND(amount - ?, 2) WHERE id = ?', [txDelta(r), r.accountId])
+  }
+  await deleteIds(tx, 'transaction', rows.map(r => r.id))
 }
 
 async function upsertAccounts(tx, accounts) {
@@ -459,10 +533,10 @@ async function writeTransactionPage(tx, acc, txList, seen, state) {
     }
 
     // Two local rows for one server row (from before this check existed): keep the one with a
-    // change of its own, drop the rest. The balances are worked out again at the end.
+    // change of its own, drop the rest with their share of the balance.
     const matches = byBackendId.get(key) ?? []
     let local = matches.find(r => r.queued || r.syncStatus !== 'synced') ?? matches[0] ?? null
-    if (matches.length > 1) await deleteIds(tx, 'transaction', matches.filter(r => r !== local).map(r => r.id))
+    if (matches.length > 1) await dropRows(tx, matches.filter(r => r !== local))
     if (!local && remote.clientId) local = byClientId.get(remote.clientId) ?? null
 
     if (!local) {
@@ -493,34 +567,76 @@ async function writeTransactionPage(tx, acc, txList, seen, state) {
   return true
 }
 
-// After every page: drop the rows deleted on another device, and set each balance.
+// Rows here that no page listed, in accounts read to the end: deleted on another device, or
+// skipped because the list moved under the offset pages (a row deleted or moved on the server
+// shifts the rest by one). Each is asked for by id, at most MAX_CHECKS a sync: a 404 means it
+// is gone. Accounts with an unseen row the server still has, or that were not checked to the
+// end, are `unsure`. Returns null when the run must stop.
+const MAX_CHECKS = 100
+
+async function checkUnseen(paged, cancelled) {
+  const gone = new Set()
+  const unsure = new Set()
+  let checks = 0
+  for (const [remoteAccId, state] of paged) {
+    if (!state.complete) continue
+    const rows = await querySQL(
+      `SELECT t.backendId FROM transactions t JOIN accounts a ON a.id = t.accountId
+       WHERE a.backendId = ? AND t.syncStatus = 'synced' AND t.backendId IS NOT NULL
+         AND t.id NOT IN (SELECT localId FROM sync_queue WHERE entity = 'transaction')`,
+      [remoteAccId]
+    )
+    for (const { backendId } of rows) {
+      if (state.seen.has(String(backendId))) continue
+      if (checks >= MAX_CHECKS) {
+        unsure.add(remoteAccId)
+        break
+      }
+      if (cancelled()) return null
+      checks++
+      const res = await callAPI(`/api/transactions/${backendId}`, { method: 'GET' })
+      if (res.errorType === ErrorType.CLIENT && res.status === 404) gone.add(String(backendId))
+      else if (classify(res) === 'stop') return null
+      else unsure.add(remoteAccId) // still on the server (a page skipped it), or no clear answer
+    }
+  }
+  return { gone, unsure }
+}
+
+// After the pages: drop the rows the server confirmed gone, and set each balance that can be
+// worked out. Returns how many accounts' balances could not be.
 //
 // The balance is worked out from the rows, never added to what is there, so it can't count a
 // row twice whenever the user saves: the server's balance, minus what the server's rows add,
 // plus what the device's rows add. Rows the server doesn't have yet, local edits and deletes
 // waiting in the queue all count as they are on the device.
 //
-// Pages are read by offset, so a row deleted or moved on the server while they were being read
-// shifts the rest and one row is never seen. Deleting what was not seen is only safe when the
-// list held still: the balance didn't change and no row came twice. Otherwise the cleanup
-// waits for the next sync (no request gives a count or a stable cursor).
-async function writeBalances(tx, before, after, paged) {
+// That only holds when `seen` is every row the server's balance counts: the list held still
+// while it was read (the balance didn't change, no row came twice) and no unseen row is still on
+// the server. Otherwise the balance stays as the device's own writes left it, and the sync runs
+// again soon (scheduleResync).
+async function writeBalances(tx, before, after, paged, checked) {
+  let unsettled = 0
   for (const acc of after) {
-    const state = paged.get(String(acc.id))
+    const key = String(acc.id)
+    const state = paged.get(key)
     if (!state?.complete) continue
     const accRow = await tx.queryOne('SELECT id FROM accounts WHERE backendId = ?', [acc.id])
     if (!accRow) continue
 
-    const stable = !state.moved && before.get(String(acc.id)) === Number(acc.amount)
-    if (stable) {
-      const synced = await tx.query(
-        `SELECT id, backendId FROM transactions
-         WHERE accountId = ? AND syncStatus = 'synced' AND backendId IS NOT NULL
-           AND id NOT IN (SELECT localId FROM sync_queue WHERE entity = 'transaction')`,
-        [accRow.id]
-      )
-      const gone = synced.filter(r => !state.seen.has(String(r.backendId))).map(r => r.id)
-      if (gone.length > 0) await deleteIds(tx, 'transaction', gone)
+    // Still synced and untouched here: a change made meanwhile keeps its row
+    const synced = await tx.query(
+      `SELECT id, backendId, type, amount, accountId FROM transactions
+       WHERE accountId = ? AND syncStatus = 'synced' AND backendId IS NOT NULL
+         AND id NOT IN (SELECT localId FROM sync_queue WHERE entity = 'transaction')`,
+      [accRow.id]
+    )
+    await dropRows(tx, synced.filter(r => checked.gone.has(String(r.backendId))))
+
+    const stable = !state.moved && before.get(key) === Number(acc.amount) && !checked.unsure.has(key)
+    if (!stable) {
+      unsettled++
+      continue
     }
 
     let serverRows = 0
@@ -533,6 +649,7 @@ async function writeBalances(tx, before, after, paged) {
     await tx.run('UPDATE accounts SET amount = ? WHERE id = ?',
       [round2(Number(acc.amount) - serverRows + Number(local)), accRow.id])
   }
+  return unsettled
 }
 
 async function pullFromBackend(cancelled = () => false) {
@@ -581,15 +698,18 @@ async function pullFromBackend(cancelled = () => false) {
     }
   }
 
-  // 4. The balances as they are now, to tell whether the lists held still while being read
+  // 4. Ask about the rows no page listed, then read the balances as they are now, to tell
+  //    whether the lists held still while being read
   if (cancelled()) return false
+  const checked = await checkUnseen(paged, cancelled)
+  if (!checked || cancelled()) return false
   const { data: accAfter, errorType: afterErr } = await callAPI('/api/accounts', { method: 'GET' })
   if (afterErr || !Array.isArray(accAfter?.accounts)) return false
   if (cancelled()) return false
   const before = new Map(accData.accounts.map(a => [String(a.id), Number(a.amount)]))
-  await inTransaction(tx => writeBalances(tx, before, accAfter.accounts, paged))
+  const unsettled = await inTransaction(tx => writeBalances(tx, before, accAfter.accounts, paged, checked))
 
-  return true
+  return { unsettled }
 }
 
 // ─── pushLocalOnly — uploads rows created without a session ──────────────────
@@ -780,7 +900,8 @@ export function syncAll() {
         const pushed = await pushLocalOnly(cancelled)
         if (cancelled()) return false
         const pulled = await pullFromBackend(cancelled)
-        return pushed && pulled && !cancelled()
+        if (pulled) settleResync(pulled.unsettled)
+        return pushed && !!pulled && !cancelled()
       } finally {
         setSyncing(false)
       }
@@ -789,6 +910,33 @@ export function syncAll() {
     })
   }
   return fullSyncInFlight
+}
+
+// A pull that could not work out a balance (the server changed while it was read) runs again
+// soon, a few times in a row at most; the next one usually finds the lists still. Logging out
+// or another account signing in (cancelSync) drops what is planned.
+const RESYNC_DELAYS_MS = [3000, 15000, 60000]
+let resyncs = 0
+let resyncPlanned = false
+let resyncTimer = (fn, ms) => setTimeout(fn, ms)
+
+// Tests replace the timer to run the planned sync when they choose
+export function setResyncTimer(timer) {
+  resyncTimer = timer
+}
+
+function settleResync(unsettled) {
+  if (unsettled === 0) {
+    resyncs = 0
+    return
+  }
+  if (resyncPlanned || resyncs >= RESYNC_DELAYS_MS.length) return
+  resyncPlanned = true
+  const started = generation
+  resyncTimer(() => {
+    resyncPlanned = false
+    if (started === generation) void syncAll().catch(() => {})
+  }, RESYNC_DELAYS_MS[resyncs++])
 }
 
 // Runs on login: uploads what was created without a session, then pulls the account.
@@ -876,87 +1024,45 @@ export async function dropOtherAccountData() {
   })
 }
 
-// ─── Sync a single operation (called after each CRUD action) ──────────────────
+// ─── Sending one change right away (after each save) ──────────────────────────
+// The change is already staged (stageChange): this only sends what waits for that row, in
+// order. It runs in the sync chain, so it never overlaps a pull: an upload still on its way
+// while the pull reads the balances would make them disagree with the rows it saw.
 
-export async function syncOne(entity, operation, localId, payload, isOnline) {
-  const table = entityTable(entity)
-  const row = await queryOneSQL(`SELECT backendId, syncStatus FROM ${table} WHERE id = ?`, [localId])
-  const backendId = row?.backendId
-
-  // A row that never reached the server can just be deleted locally;
-  // drop its queued create and edits so they are never sent.
-  if (operation === 'DELETE' && !backendId) {
-    await runSQL('DELETE FROM sync_queue WHERE entity = ? AND localId = ?', [entity, localId])
-    return null
+export async function pushChange(entity, localId, isOnline) {
+  const items = await querySQL(
+    'SELECT * FROM sync_queue WHERE entity = ? AND localId = ? ORDER BY createdAt ASC, id ASC',
+    [entity, localId]
+  )
+  if (items.length === 0) {
+    // Nothing to send now: a row made without a session (or rejected) goes up with the next sync
+    const row = await queryOneSQL(`SELECT syncStatus FROM ${entityTable(entity)} WHERE id = ?`, [localId])
+    return row?.syncStatus === 'local' ? ErrorType.NETWORK : null
   }
+  if (!isOnline) return ErrorType.NETWORK
 
-  // A queued DELETE remembers the backendId, since the local row is deleted right after
-  const queued = operation === 'DELETE' ? { backendId } : payload
-  const queue = async () => {
-    await enqueue(entity, operation, localId, queued)
-    if (operation !== 'DELETE') await setStatus(entity, localId, 'pending')
-  }
-
-  if (operation === 'UPDATE' && !backendId) {
-    if (row?.syncStatus === 'local' || row?.syncStatus === 'failed') {
-      // No create is queued for it: pushLocalOnly uploads it with these new values
-      await setStatus(entity, localId, 'local')
-    } else {
-      // Its create is queued; the edit follows it
-      await queue()
-    }
-    return ErrorType.NETWORK
-  }
-
-  if (!isOnline) {
-    await queue()
-    return ErrorType.NETWORK
-  }
-
-  // A full sync is running: the change waits on the device and goes up right after it, so the
-  // server doesn't change while the pull reads it in several requests (see pullFromBackend).
-  // It is saved, so the screen reports it as saved.
-  if (syncing) {
-    await queue()
+  // A full sync is running or about to: the change goes up right after it, so the server doesn't
+  // change while the pull reads it in several requests. It is saved, so the screen says so.
+  if (fullSyncInFlight) {
     void processQueue().catch(() => {})
     return null
   }
 
-  const resolved = resolveEndpoint(entity, operation, payload, backendId)
-  if (!resolved) return ErrorType.CLIENT
-
-  // Transactions are sent with the ids the account and category have right now
-  let body
-  if (operation === 'DELETE') {
-    body = undefined
-  } else if (entity === 'transaction') {
-    body = await transactionBody(localId)
-    if (!body) {
-      // Its account is still waiting to be uploaded
-      await queue()
-      return ErrorType.NETWORK
+  return guarded(async (cancelled) => {
+    let last = { outcome: 'done' }
+    for (const item of items) {
+      if (cancelled()) return ErrorType.NETWORK
+      // Read again: the sync that ran before this one may have sent it already
+      const current = await queryOneSQL('SELECT * FROM sync_queue WHERE id = ?', [item.id])
+      if (!current) continue
+      last = await sendItem(current)
+      if (last.outcome !== 'done') break
     }
-  } else {
-    body = payload
-  }
-  if (operation === 'CREATE') body = { ...body, clientId: localId }
-
-  const [endpoint, method] = resolved
-  const res = await callAPI(endpoint, {
-    method,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    switch (last.outcome) {
+      case 'done': return null
+      case 'rejected': return ErrorType.CLIENT
+      case 'stop': return last.res?.errorType === ErrorType.SESSION_EXPIRED ? ErrorType.SESSION_EXPIRED : ErrorType.NETWORK
+      default: return ErrorType.NETWORK // 'wait' or 'later': kept for the next sync
+    }
   })
-
-  const outcome = classify(res)
-  if (outcome === 'ok' || (operation === 'DELETE' && res.status === 404)) {
-    if (operation !== 'DELETE') await markSynced(entity, localId, responseId(res.data) ?? backendId)
-    return null
-  }
-  if (outcome === 'rejected') {
-    if (operation !== 'DELETE') await markFailed(entity, localId)
-    return ErrorType.CLIENT
-  }
-  // No network, 5xx, expired session, 401/403/429: keep it for the next sync
-  await queue()
-  return res.errorType === ErrorType.SESSION_EXPIRED ? ErrorType.SESSION_EXPIRED : ErrorType.NETWORK
 }
