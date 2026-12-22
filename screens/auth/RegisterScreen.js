@@ -1,4 +1,4 @@
-import { use, useRef, useState } from 'react'
+import { use, useEffect, useRef, useState } from 'react'
 import { router, useLocalSearchParams } from 'expo-router'
 import { Button, Screen } from '@components/ui'
 import { ExpensiaContext } from '@context/expensiaContext'
@@ -8,6 +8,7 @@ import { space } from '@theme/tokens'
 import { OnboardingHeading } from '../CreateAccountsScreen'
 import { AuthField, FieldStack, useAuthFinish, useAuthLanguage, useAuthStrings } from './flow'
 import { getAuthName } from '@utils/authLanguage'
+import { ProviderButtons, useProviderSignIn } from './providers'
 
 // Which field shows a failed sign-up's message (it replaces that field's label)
 const fieldFor = (message, t) => (message === t.errorEmailInUse ? 'email' : message === t.errorPasswordShort(MIN_PASSWORD_LENGTH) ? 'password' : 'confirm')
@@ -28,6 +29,15 @@ const RegisterScreen = () => {
   const [confirm, setConfirm] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
+
+  // Apple or Google found an account with a password for that email: back to the sign-in step,
+  // which asks for it and links the token once signed in
+  const { passwordAsk, appleAvailable, googleAvailable } = useProviderSignIn()
+  const askOnOpen = useRef(passwordAsk)
+  const providers = [appleAvailable && 'Apple', googleAvailable && 'Google'].filter(Boolean)
+  useEffect(() => {
+    if (passwordAsk && passwordAsk !== askOnOpen.current && router.canGoBack()) router.back()
+  }, [passwordAsk])
 
   // Only once the second field is as long as the first, so it doesn't turn red while typing
   const mismatch = confirm.length >= password.length && confirm !== password
@@ -60,7 +70,9 @@ const RegisterScreen = () => {
 
   return (
     <Screen contentStyle={{ gap: space.xl }} footer={<Button title={t.registerBtn} loading={busy} disabled={!ready || busy} onPress={submit} />}>
-      <OnboardingHeading step={t.registerStep} title={t.registerTitleH} accent={t.registerAccent} subtitle={t.registerSub} />
+      <OnboardingHeading step={t.registerStep} title={t.registerTitleH} accent={t.registerAccent} subtitle={providers.length ? t.registerSubProviders(providers) : t.registerSub} />
+
+      <ProviderButtons disabled={busy} showError />
 
       <FieldStack>
         <AuthField
