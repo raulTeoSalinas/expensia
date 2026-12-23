@@ -1,6 +1,7 @@
 import { use, useRef, useState } from 'react'
 import { useLocalSearchParams } from 'expo-router'
 import { ExpensiaContext } from '@context/expensiaContext'
+import { useSubscription } from '@context/subscriptionContext'
 import { peek } from '@utils/routeHandoff'
 import haptics from '@utils/haptics'
 import { captureSupported } from '../services/applePayCapture'
@@ -14,8 +15,9 @@ const toAmount = (value) => {
  * The onboarding's last step (the reminder): create the user with the accounts and cards the
  * earlier steps handed along. Creating it swaps the onboarding stack for the app, so anything to ask
  * first goes in `before`. Where Apple Pay payments can be captured, the app then opens on its
- * optional setup step (app/apple-pay-setup) before Summary. `saving` names the button that is
- * finishing, for its spinner.
+ * optional setup step (app/apple-pay-setup) before Summary; and when the server enforces plans,
+ * Expensia Pro's paywall comes last (app/pro-offer). `saving` names the button that is finishing,
+ * for its spinner.
  */
 export default function useFinishOnboarding() {
   const { userName = '', language = 'en', accountsKey, cardsKey } = useLocalSearchParams()
@@ -23,6 +25,8 @@ export default function useFinishOnboarding() {
   const [accounts] = useState(() => peek(accountsKey) ?? [])
   const [cards] = useState(() => peek(cardsKey) ?? [])
   const { createUser, addAccount } = use(ExpensiaContext)
+  // Only when the server says plans are enforced: otherwise the app sells nothing by itself
+  const { configEnforced, canBuy } = useSubscription()
   const [saving, setSaving] = useState(null)
   // Set synchronously: a second tap before the re-render must not create the user twice
   const busy = useRef(false)
@@ -33,7 +37,7 @@ export default function useFinishOnboarding() {
     setSaving(tag)
     try {
       if (before) await before()
-      await createUser(userName, language, { offerApplePay: captureSupported() })
+      await createUser(userName, language, { offerApplePay: captureSupported(), offerPro: configEnforced && canBuy })
       for (const acc of accounts) {
         await addAccount(acc.name, acc.icon, false, toAmount(acc.amount), acc.color ?? null)
       }

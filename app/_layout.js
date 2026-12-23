@@ -5,7 +5,7 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import { BottomSheetModalProvider, useBottomSheetModalInternal } from '@gorhom/bottom-sheet'
 import { useAnimatedReaction } from 'react-native-reanimated'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { Stack } from 'expo-router'
+import { router, Stack } from 'expo-router'
 import { DarkTheme, DefaultTheme, HeaderHeightContext, ThemeProvider } from 'expo-router/react-navigation'
 import { StatusBar } from 'expo-status-bar'
 import { useFonts } from 'expo-font'
@@ -105,7 +105,7 @@ function ModalSheetHostOffset() {
 
 function RootStack() {
   const colors = useColors()
-  const { user, applePayOffer } = use(ExpensiaContext)
+  const { user, applePayOffer, proOffer, proOfferNext, clearProOfferNext } = use(ExpensiaContext)
   const { isLoggedIn } = useAuth()
   const ready = useAppReady()
 
@@ -127,12 +127,21 @@ function RootStack() {
   // Apple Pay payments captured by the Shortcuts action while the app was closed
   useApplePayCapture()
 
+  // A first action picked on the onboarding's "Ya eres Pro" opens once the tabs replaced it
+  useEffect(() => {
+    if (proOffer || !proOfferNext || !user) return
+    const href = proOfferNext
+    clearProOfferNext()
+    // Once the tabs have replaced the offer. Not cancelled when clearing re-runs this effect.
+    setTimeout(() => router.push(href), 400)
+  }, [proOffer, proOfferNext, !!user])
+
   // Wait for the stored session too, so the tab set (Chat only when logged in) is stable on first render
   if (!ready) return null
 
   return (
     <Stack screenLayout={sheetHostLayout} screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}>
-      <Stack.Protected guard={!!user && !applePayOffer}>
+      <Stack.Protected guard={!!user && !applePayOffer && !proOffer}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen
           name="new-transaction"
@@ -161,17 +170,36 @@ function RootStack() {
         <Stack.Screen name="settings" options={{ presentation: 'modal' }} />
         <Stack.Screen name="ai-transactions" options={{ presentation: 'fullScreenModal', animation: 'fade' }} />
         <Stack.Screen name="batch-review" options={{ ...inlineHeaderOptions(), presentation: 'modal', gestureEnabled: false, title: '' }} />
-        {/* Expensia Pro: from Settings, and when the server refuses something for the plan (402) */}
-        <Stack.Screen name="paywall" options={{ ...inlineHeaderOptions(), presentation: 'modal', title: '' }} />
+        {/* Expensia Pro: from Settings, from a feature's sheet, and when the server refuses something for the plan (402) */}
+        <Stack.Screen name="paywall" options={{ presentation: 'modal' }} />
+        {/* What a Pro feature does, with an example, before the paywall (screens/ProSheetScreen) */}
+        <Stack.Screen
+          name="pro"
+          options={{
+            presentation: 'formSheet',
+            sheetAllowedDetents: 'fitToContents',
+            sheetGrabberVisible: true,
+            sheetCornerRadius: 32,
+            contentStyle: { backgroundColor: 'transparent' },
+          }}
+        />
+        {/* "Ya eres Pro", right after buying */}
+        <Stack.Screen name="pro-welcome" options={{ presentation: 'modal', gestureEnabled: false }} />
       </Stack.Protected>
       {/* Right after the onboarding creates the user, where Apple Pay can be captured, its optional
           setup step (app/apple-pay-setup) replaces the onboarding in the same render, once. Closing it
           turns applePayOffer off and Summary replaces it the same way. Nothing to swipe back to, and a
           relaunch skips it (the offer is in memory only). */}
-      <Stack.Protected guard={!!user && applePayOffer} redirectTo={user ? '(tabs)' : undefined}>
+      <Stack.Protected guard={!!user && applePayOffer} redirectTo={user ? (proOffer ? 'pro-offer' : '(tabs)') : undefined}>
         <Stack.Screen name="apple-pay-setup" options={{ gestureEnabled: false }} />
       </Stack.Protected>
-      <Stack.Protected guard={!user} redirectTo={applePayOffer ? 'apple-pay-setup' : undefined}>
+      {/* When the server enforces plans, Expensia Pro's paywall is the onboarding's last step, after
+          Apple Pay (or the reminder where Apple Pay doesn't apply), the same way: in memory, once.
+          Its X goes on to Summary. */}
+      <Stack.Protected guard={!!user && !applePayOffer && proOffer} redirectTo={user ? '(tabs)' : undefined}>
+        <Stack.Screen name="pro-offer" options={{ gestureEnabled: false }} />
+      </Stack.Protected>
+      <Stack.Protected guard={!user} redirectTo={applePayOffer ? 'apple-pay-setup' : proOffer ? 'pro-offer' : undefined}>
         <Stack.Screen name="(onboarding)" />
       </Stack.Protected>
       {/* Sign in / sign up, opened from Settings and from the welcome screen */}

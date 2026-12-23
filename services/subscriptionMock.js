@@ -29,7 +29,7 @@ const ASK_TO_BUY = MOCK_SUBSCRIPTIONS && process.env.EXPO_PUBLIC_SUBSCRIPTIONS_M
 
 const KEY = 'subscriptionMock.v1'
 const DAY = 24 * 60 * 60 * 1000
-const TRIAL_DAYS = 7
+const TRIAL_DAYS = 14
 const LIMITS = { trial: 100, pro: 300 }
 
 // { apple: { productId, originalTransactionId, transactionId, purchasedAt, expiresAt, trial, appAccountToken } | null
@@ -93,7 +93,8 @@ async function me() {
     willRenew: !!mine,
     source: mine ? 'app_store' : null,
     enforced: ENFORCE !== '',
-    credits: { limit, used, remaining: limit - used, resetsAt: monthStart(1).toISOString() },
+    // A trial's credits last the trial, as the server counts them
+    credits: { limit, used, remaining: limit - used, resetsAt: (mine && apple.trial ? new Date(apple.expiresAt) : monthStart(1)).toISOString() },
   }
 }
 
@@ -124,6 +125,7 @@ async function verify(body) {
 
 /** Answers the subscription routes, and the 402s ENFORCE asks for; null lets a call through */
 export async function mockInterceptor(endpoint, options = {}) {
+  if (endpoint === '/api/subscriptions/config') return ok({ enforced: ENFORCE !== '' })
   if (endpoint === '/api/subscriptions/me') {
     await new Promise((r) => setTimeout(r, 300))
     return ok(await me())

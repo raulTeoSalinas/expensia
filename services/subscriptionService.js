@@ -17,6 +17,14 @@ export const APP_ACCOUNT_TOKEN_MISMATCH = 'APP_ACCOUNT_TOKEN_MISMATCH'
 // an error, left unfinished in case the server was wrong), 503 SUBSCRIPTIONS_NOT_CONFIGURED and
 // VERIFICATION_UNAVAILABLE (try again later, see isTransientError).
 
+// What each AI call costs, as the server charges it (expensia-api CREDIT_COSTS)
+export const CREDIT_COSTS = { chat: 1, voice: 1, photo: 3, pdfPage: 3 }
+
+// Where a paywall or a feature's sheet was opened from: its title, and the benefit it leads with
+export const SOURCES = ['onboarding', 'voice', 'photo', 'pdf', 'chat', 'sync', 'settings']
+/** The sources that have a sheet of their own before the paywall */
+export const SHEET_SOURCES = ['voice', 'photo', 'pdf', 'chat', 'sync']
+
 /**
  * A request the server refused for the plan: no subscription, or no credits left until
  * `resetsAt`. Thrown by the AI calls so their screens can open the paywall or say when the
@@ -52,6 +60,18 @@ function requestError(res) {
   return error
 }
 
+export const SUBSCRIPTION_CONFIG_KEY = ['subscriptionConfig']
+
+/**
+ * Whether the server enforces plans, asked without an account (GET /api/subscriptions/config,
+ * public): the onboarding offers Pro, and features ask for it before calling the server, only then.
+ * Any failure, the route missing included, reads as not enforced: the app sells nothing by itself.
+ */
+export async function fetchSubscriptionConfig() {
+  const res = await callAPI('/api/subscriptions/config')
+  return { enforced: !res.errorType && res.data?.enforced === true }
+}
+
 /**
  * The signed-in account's plan:
  * { plan: 'free'|'pro', status: 'none'|'trial'|'active'|'grace'|'billing_retry'|'expired'|'revoked',
@@ -68,10 +88,11 @@ export async function fetchSubscription() {
  * the subscription to this account. Resolves the plan as /me gives it. Throws an Error with the
  * server's `status` and `code` (see the codes above).
  */
-export async function verifyAppleTransaction(signedTransaction) {
+export async function verifyAppleTransaction(signedTransaction, locale) {
   const res = await callAPI('/api/subscriptions/apple/verify', {
     method: 'POST',
-    body: JSON.stringify({ signedTransaction }),
+    // `locale`: the language of the server's emails about the plan (the reminder before a charge)
+    body: JSON.stringify({ signedTransaction, ...(locale ? { locale } : {}) }),
   })
   if (res.errorType) throw requestError(res)
   return res.data

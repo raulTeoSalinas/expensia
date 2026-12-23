@@ -28,7 +28,7 @@ import { space } from '@theme/tokens'
 import { showAlert } from '@utils/keyboard'
 import { captureSupported } from '../services/applePayCapture'
 import { planState, showCredits } from '../services/subscriptionService'
-import { planLabel, showStoreOutcome } from '@utils/plan'
+import { openProSheet, planLabel, showStoreOutcome } from '@utils/plan'
 
 function Badge({ icon, md, color }) {
   return (
@@ -291,7 +291,14 @@ const SettingsScreen = () => {
       {/* Signed in and verified there is nothing to open, so it is a plain card: a disabled
           pressable would dim it as if the account were blocked. */}
       {isLoggedIn && !needsVerification ? (
-        profileCard
+        syncPaused ? (
+          // Sync paused for the plan: the card opens what Pro's backup does, on to the plans
+          <HapticPressable haptic="light" pressScale={0.98} onPress={() => openProSheet('sync')}>
+            {profileCard}
+          </HapticPressable>
+        ) : (
+          profileCard
+        )
       ) : (
         <HapticPressable haptic="light" pressScale={0.98} onPress={openAuth}>
           {profileCard}
@@ -314,7 +321,7 @@ const SettingsScreen = () => {
             }
             subtitleLines={2}
             chevron
-            onPress={() => router.push('/paywall')}
+            onPress={() => router.push({ pathname: '/paywall', params: { source: 'settings' } })}
           />
           {verified && canBuy && plan.kind !== 'free' && subscription?.source === 'app_store' ? (
             <>

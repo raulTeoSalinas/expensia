@@ -1,6 +1,5 @@
 import { createContext, use, useCallback, useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { router } from 'expo-router'
 import Toast from 'react-native-toast-message'
 import { useAuth } from './authContext'
 import { ExpensiaContext } from './expensiaContext'
@@ -9,6 +8,8 @@ import { isSyncPaused, onSyncPausedChange, syncAll } from '../services/syncServi
 import {
   APP_ACCOUNT_TOKEN_MISMATCH,
   fetchSubscription,
+  fetchSubscriptionConfig,
+  SUBSCRIPTION_CONFIG_KEY,
   hasPro,
   isTransientError,
   TRANSACTION_OTHER_ACCOUNT,
@@ -17,6 +18,8 @@ import {
 import * as store from '../services/store'
 import * as held from '../services/heldTransactions'
 import { es, en } from '@utils/languages'
+import { openProSheet } from '@utils/plan'
+import { syncTrialReminder } from '@utils/trialReminder'
 
 // Expensia Pro across the app:
 //   - the account's plan from /api/subscriptions/me (React Query), read again on every launch
@@ -39,7 +42,10 @@ export function SubscriptionProvider({ children }) {
   const qc = useQueryClient()
   const { isLoggedIn, backendUser } = useAuth()
   const { user } = use(ExpensiaContext)
-  const t = (user?.language === 'en' ? en : es).subscription
+  const lang = user?.language === 'en' ? 'en' : 'es'
+  const langRef = useRef(lang)
+  langRef.current = lang
+  const t = (lang === 'en' ? en : es).subscription
   const tRef = useRef(t)
   tRef.current = t
 
@@ -61,6 +67,32 @@ export function SubscriptionProvider({ children }) {
     staleTime: 60_000,
     retry: 1,
   })
+
+  // Whether plans are enforced, known without an account: the onboarding offers Pro only then
+  const config = useQuery({ queryKey: SUBSCRIPTION_CONFIG_KEY, queryFn: fetchSubscriptionConfig, staleTime: 10 * 60_000, retry: 0 })
+  const configEnforced = config.data?.enforced === true
+
+  // Whether a Pro feature has to ask for Pro before calling the server, so a recording or a photo
+  // isn't spent on a call that would be refused. Signed in, /me decides (unknown until it answers:
+  // then the server's 402 does); signed out, the public config.
+  const subscription = query.data ?? null
+  const needsPro = owner ? !!subscription?.enforced && !hasPro(subscription) : configEnforced
+  const needsProRef = useRef(needsPro)
+  needsProRef.current = needsPro
+  /** Opens the feature's sheet and resolves true when the feature needs Pro first */
+  const gate = useCallback((source) => {
+    if (!needsProRef.current) return false
+    openProSheet(source)
+    return true
+  }, [])
+
+  // The notice 5 days before a trial is charged: rescheduled when the plan changes, cancelled
+  // when it won't renew or there is no trial (or no account) any more
+  const reminderKey = owner ? (query.isSuccess ? `${subscription?.status}|${subscription?.expiresAt}|${subscription?.willRenew}|${lang}` : null) : 'none'
+  useEffect(() => {
+    if (reminderKey === null) return
+    void syncTrialReminder(owner ? subscription : null, lang).catch((e) => console.log('Trial reminder failed:', e?.message))
+  }, [reminderKey])
 
   // An AI call says how many credits are left: no need to ask /me again
   useEffect(
@@ -108,7 +140,7 @@ export function SubscriptionProvider({ children }) {
         if (await held.isHeldFor(id, account)) return { otherAccount: true }
         const jws = await store.signedTransactionOf(purchase)
         if (!jws) return { error: true }
-        const data = await verifyAppleTransaction(jws)
+        const data = await verifyAppleTransaction(jws, langRef.current)
         qc.setQueryData(keyRef.current, data)
         await store.finish(purchase).catch((e) => console.log('finishTransaction failed:', e?.message))
         void held.release(id)
@@ -254,7 +286,7 @@ export function SubscriptionProvider({ children }) {
           text2: tRef.current.syncPausedBody,
           onPress: () => {
             Toast.hide()
-            router.push('/paywall')
+            openProSheet('sync')
           },
         })
       }),
@@ -264,7 +296,10 @@ export function SubscriptionProvider({ children }) {
   return (
     <SubscriptionContext
       value={{
-        subscription: query.data ?? null,
+        subscription,
+        configEnforced,
+        needsPro,
+        gate,
         loading: query.isLoading,
         refresh: () => qc.invalidateQueries({ queryKey: keyRef.current }),
         canBuy: store.storeAvailable(),

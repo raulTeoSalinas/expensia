@@ -6,6 +6,7 @@ import HapticPressable from './ui/HapticPressable'
 import Icon from './ui/Icon'
 import { syncIconProps } from './SyncStatusIcon'
 import { useAuth } from '../context/authContext'
+import { useSubscription } from '../context/subscriptionContext'
 import { useColors } from '@context/themeContext'
 import { useTranslation } from '@hooks/useTranslation'
 import { retryItem } from '../services/syncService'
@@ -19,6 +20,8 @@ import { retryItem } from '../services/syncService'
 export default function SyncStatusRow({ entity, localId, syncStatus }) {
   const colors = useColors()
   const { isLoggedIn } = useAuth()
+  // Uploads need Pro when plans are enforced: Retry opens what Pro's backup does instead
+  const { gate } = useSubscription()
   const qc = useQueryClient()
   const strings = useTranslation()
   const t = strings.transactionScreen
@@ -33,6 +36,7 @@ export default function SyncStatusRow({ entity, localId, syncStatus }) {
   const label = synced ? t.syncSynced : stillFailing ? t.syncStillFailing : failed ? t.syncFailed : t.syncPending
 
   const retry = async () => {
+    if (gate('sync')) return
     setRetrying(true)
     setStillFailing(false)
     try {

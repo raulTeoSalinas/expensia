@@ -42,7 +42,7 @@
           "introductoryOffer" : {
             "internalID" : "6740000012",
             "paymentMode" : "free",
-            "subscriptionPeriod" : "P1W"
+            "subscriptionPeriod" : "P2W"
           },
           "localizations" : [
             {
@@ -79,7 +79,7 @@
           "introductoryOffer" : {
             "internalID" : "6740000011",
             "paymentMode" : "free",
-            "subscriptionPeriod" : "P1W"
+            "subscriptionPeriod" : "P2W"
           },
           "localizations" : [
             {
