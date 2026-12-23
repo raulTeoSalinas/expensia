@@ -17,6 +17,10 @@ export const APP_ACCOUNT_TOKEN_MISMATCH = 'APP_ACCOUNT_TOKEN_MISMATCH'
 // verify: a subscription shared through Family Sharing. Expensia Pro isn't offered that way:
 // finished, and the person is told to subscribe from their own Apple ID.
 export const FAMILY_SHARED_NOT_SUPPORTED = 'FAMILY_SHARED_NOT_SUPPORTED'
+// verify: a purchase with no token of an existing account (an offer code, a deleted account's)
+// links only from a JWS the App Store signed in the last 10 minutes. AppStore.sync() (what
+// Restore does) has StoreKit sign it again.
+export const STALE_TRANSACTION = 'STALE_TRANSACTION'
 // Other verify codes: 400 INVALID_TRANSACTION and UNKNOWN_PRODUCT (not Apple's, or not ours:
 // an error, left unfinished in case the server was wrong), 503 SUBSCRIPTIONS_NOT_CONFIGURED and
 // VERIFICATION_UNAVAILABLE, and 429 rate_limited (try again later, see isTransientError).

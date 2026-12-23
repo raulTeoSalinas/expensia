@@ -16,6 +16,7 @@ import {
   subscriptionKey,
   PLAN_CREDITS,
   PRODUCT_IDS,
+  STALE_TRANSACTION,
   hasPro,
   isTransientError,
   TRANSACTION_OTHER_ACCOUNT,
@@ -164,6 +165,18 @@ export function SubscriptionProvider({ children }) {
   // a minute: a Restore later, or another account, asks the server again.
   const finished = useRef(new Map())
   const remember = (id, account, outcome) => finished.current.set(id, { account, at: Date.now(), outcome })
+  // Transactions StoreKit was already asked to sign again (AppStore.sync) in this session: once
+  // per transaction, never in a loop
+  const resigned = useRef(new Set())
+
+  // The same purchase signed just now: AppStore.sync() (as Restore), then StoreKit's copy of this
+  // transaction, or of the latest one of its subscription. Null when StoreKit doesn't have it.
+  const freshlySigned = async (purchase) => {
+    const list = await store.restoreTransactions().catch(() => [])
+    const original = purchase.originalTransactionIdentifierIOS
+    const again = list.find((p) => txId(p) === txId(purchase)) ?? (original ? list.find((p) => p.originalTransactionIdentifierIOS === original) : null)
+    return again ? store.signedTransactionOf(again) : null
+  }
   const [phase, setPhaseState] = useState(null) // null | 'purchasing' | 'verifying' | 'restoring'
   // The same, at once, for listeners: a purchase or a Restore in progress says its own outcome
   const phaseRef = useRef(null)
@@ -215,7 +228,19 @@ export function SubscriptionProvider({ children }) {
         }
         const jws = await store.signedTransactionOf(purchase)
         if (!jws) return { error: true }
-        const data = await verifyAppleTransaction(jws, langRef.current)
+        let data
+        try {
+          data = await verifyAppleTransaction(jws, langRef.current)
+        } catch (e) {
+          // Signed too long ago for the server to link it: signed again once and sent again. If
+          // the server still refuses it, it ends as any lasting refusal below (remembered, an
+          // {error}: no alert in the background, the generic one in Restore).
+          if (e?.code !== STALE_TRANSACTION || resigned.current.has(id)) throw e
+          resigned.current.add(id)
+          const fresh = await freshlySigned(purchase)
+          if (!fresh || userIdRef.current !== account) throw e
+          data = await verifyAppleTransaction(fresh, langRef.current)
+        }
         // The plan is this account's: written under its key, and only while it is still the one
         // signed in (another account may have signed in while the server answered)
         const current = userIdRef.current === account
@@ -449,6 +474,8 @@ export function SubscriptionProvider({ children }) {
         await qc.invalidateQueries({ queryKey: keyRef.current })
         return { none: true }
       }
+      // Restore just ran AppStore.sync(): these are signed already, no need to ask StoreKit again
+      own.forEach((p) => resigned.current.add(txId(p)))
       // Newest first, until one gives the plan. Asked for: each is sent even if it was refused
       // before (that costs a verify, and it's the person's call). No network or a 429 ends the
       // round: the next ones would only get the same.
