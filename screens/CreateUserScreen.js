@@ -7,13 +7,14 @@ import Text from '@components/Text'
 import WelcomeArt from '@components/welcome/WelcomeArt'
 import Wordmark from '@components/Wordmark'
 import Flag from '@components/Flag'
-import { Button, HapticPressable, Icon, Sheet } from '@components/ui'
+import { Button, HapticPressable, Icon } from '@components/ui'
 import { useColors, useTheme } from '@context/themeContext'
 import { APPEARANCES, AppearanceBadge, appearanceOf } from '@components/Appearance'
+import ChoiceSheet from '@components/ChoiceSheet'
 import { es, en } from '@utils/languages'
 import haptics from '@utils/haptics'
 import { setAuthLanguage, setAuthName } from '@utils/authLanguage'
-import { font, gutter, radius, space } from '@theme/tokens'
+import { font, gutter, space } from '@theme/tokens'
 
 const deviceLanguage = () => {
   try {
@@ -27,48 +28,6 @@ const LANGUAGES = [
   { code: 'es', label: 'Español', flag: 'mx' },
   { code: 'en', label: 'English', flag: 'us' },
 ]
-
-// A sheet of choices in the welcome's style: tapping one applies it right away and closes
-function OptionSheet({ visible, onClose, title, options, value, onSelect }) {
-  const colors = useColors()
-  return (
-    <Sheet visible={visible} onClose={onClose} title={title}>
-      <View style={{ borderRadius: radius.l, borderCurve: 'continuous', overflow: 'hidden', borderWidth: 1, borderColor: colors.border }}>
-        {options.map((o, i) => {
-          const selected = o.value === value
-          return (
-            <HapticPressable
-              key={o.value}
-              haptic="selection"
-              pressScale={0.98}
-              onPress={() => {
-                onSelect(o.value)
-                onClose()
-              }}
-              accessibilityRole="button"
-              accessibilityState={{ selected }}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                paddingHorizontal: space.l,
-                paddingVertical: space.l,
-                borderTopWidth: i > 0 ? 1 : 0,
-                borderTopColor: colors.separator,
-              }}
-            >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.m }}>
-                {o.leading}
-                <Text variant="body" weight={selected ? 'bold' : 'normal'}>{o.label}</Text>
-              </View>
-              {selected ? <Icon name="checkmark" md="check" size={17} color={colors.tint} weight="semibold" /> : null}
-            </HapticPressable>
-          )
-        })}
-      </View>
-    </Sheet>
-  )
-}
 
 // The round outlined buttons of the brand bar (language, appearance)
 function BarButton({ icon, md, label, onPress }) {
@@ -231,7 +190,7 @@ const CreateUserScreen = () => {
         </SafeAreaView>
       </KeyboardAvoidingView>
 
-      <OptionSheet
+      <ChoiceSheet
         visible={showLanguages}
         onClose={() => setShowLanguages(false)}
         title={t.language}
@@ -240,11 +199,11 @@ const CreateUserScreen = () => {
         onSelect={setLanguage}
       />
 
-      <OptionSheet
+      <ChoiceSheet
         visible={showAppearance}
         onClose={() => setShowAppearance(false)}
         title={ts.appearance}
-        options={APPEARANCES.map((a) => ({ value: a.value, label: ts[a.label], leading: <AppearanceBadge preference={a.value} size={26} /> }))}
+        options={APPEARANCES.map((a) => ({ value: a.value, label: ts[a.label], leading: <AppearanceBadge preference={a.value} /> }))}
         value={preference}
         onSelect={setPreference}
       />

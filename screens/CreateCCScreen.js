@@ -44,11 +44,10 @@ const CreateCCScreen = () => {
     setEditing(null)
   }
 
-  // The user is created on the last step (Apple Pay where it's offered, else the reminder).
+  // The user is created on the last step (reminder), once everything is chosen.
   const goToReminder = (skipCards) => {
     haptics.medium()
     router.push({
-      // The reminder comes next; where Apple Pay payments can be captured, its optional step follows it
       pathname: '/reminder',
       params: { userName, language, accountsKey, cardsKey: stash(skipCards ? [] : accounts) },
     })

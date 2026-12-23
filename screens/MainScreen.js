@@ -70,7 +70,7 @@ const HAVE_HEIGHT = 8
 // 4 and not 3: a logo segment's 1 pt accent edge would leave a 1 pt fill, and its color would be lost
 const OWE_HEIGHT = 4
 const HAVE_KEY = { width: 14, height: HAVE_HEIGHT }
-const OWE_KEY = { width: 14, height: 3 }
+const OWE_KEY = { width: 14, height: OWE_HEIGHT }
 
 /**
  * Where the liquid money sits: one slice per funded account, in that account's color. What you

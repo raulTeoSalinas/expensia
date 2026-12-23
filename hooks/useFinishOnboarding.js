@@ -1,8 +1,9 @@
-import { use, useState } from 'react'
+import { use, useRef, useState } from 'react'
 import { useLocalSearchParams } from 'expo-router'
 import { ExpensiaContext } from '@context/expensiaContext'
 import { peek } from '@utils/routeHandoff'
 import haptics from '@utils/haptics'
+import { captureSupported } from '../services/applePayCapture'
 
 const toAmount = (value) => {
   const n = parseFloat(String(value ?? '').replace(/,/g, ''))
@@ -10,10 +11,11 @@ const toAmount = (value) => {
 }
 
 /**
- * The onboarding's last step, wherever it falls (the reminder, or Apple Pay after it where the
- * capture works): create the user with the accounts and cards the earlier steps handed along.
- * Creating it swaps the onboarding stack for the app, so anything to ask first goes in `before`.
- * `saving` names the button that is finishing, for its spinner.
+ * The onboarding's last step (the reminder): create the user with the accounts and cards the
+ * earlier steps handed along. Creating it swaps the onboarding stack for the app, so anything to ask
+ * first goes in `before`. Where Apple Pay payments can be captured, the app then opens on its
+ * optional setup step (app/apple-pay-setup) before Summary. `saving` names the button that is
+ * finishing, for its spinner.
  */
 export default function useFinishOnboarding() {
   const { userName = '', language = 'en', accountsKey, cardsKey } = useLocalSearchParams()
@@ -22,13 +24,16 @@ export default function useFinishOnboarding() {
   const [cards] = useState(() => peek(cardsKey) ?? [])
   const { createUser, addAccount } = use(ExpensiaContext)
   const [saving, setSaving] = useState(null)
+  // Set synchronously: a second tap before the re-render must not create the user twice
+  const busy = useRef(false)
 
   const finish = async (tag, before) => {
-    if (saving) return
+    if (busy.current) return
+    busy.current = true
     setSaving(tag)
     try {
       if (before) await before()
-      await createUser(userName, language)
+      await createUser(userName, language, { offerApplePay: captureSupported() })
       for (const acc of accounts) {
         await addAccount(acc.name, acc.icon, false, toAmount(acc.amount), acc.color ?? null)
       }
@@ -38,6 +43,7 @@ export default function useFinishOnboarding() {
       haptics.success()
     } catch (e) {
       haptics.error()
+      busy.current = false
       setSaving(null)
       console.log('Error creating user:', e)
     }
