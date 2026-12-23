@@ -1,5 +1,5 @@
 import { runSQL, querySQL, queryOneSQL, inTransaction } from './db'
-import { callAPI, ErrorType } from './apiService'
+import { callAPI as requestAPI, ErrorType } from './apiService'
 import { clearCapture } from '../modules/expensia-capture'
 
 function generateId() {
@@ -225,7 +225,7 @@ function txDelta(tx) {
 
 const round2 = n => Math.round(n * 100) / 100
 
-// What to do after a failed request. A 401, a 429, an expired session or a 403 for an
+// What to do after a failed request. A 401, a 402, a 429, an expired session or a 403 for an
 // unverified email means every request will fail for now, so stop and try again on the
 // next sync instead of marking rows as failed. Any other 403 ('Forbidden': the row
 // belongs to someone else) is about that one row and must not hold up the rest.
@@ -234,6 +234,9 @@ function classify({ errorType, status, errorMessage }) {
   if (errorType === ErrorType.NETWORK || errorType === ErrorType.SESSION_EXPIRED) return 'stop'
   if (errorType === ErrorType.SERVER) return 'later'
   if (status === 401 || status === 429) return 'stop'
+  // No plan with sync (or the server is out of something for this account): nothing is wrong
+  // with the row, so keep it for the next sync
+  if (status === 402) return 'stop'
   if (status === 403 && errorMessage === 'Email not verified') return 'stop'
   return 'rejected'
 }
@@ -355,7 +358,9 @@ function guarded(task) {
   })
 }
 
-// Whether a full sync is running, for the "Syncing…" indicator
+// Whether a full sync is running, for the "Syncing…" indicator. Not while sync is paused for the
+// plan: such a run only finds out it can't sync, nothing is syncing.
+let running = false
 let syncing = false
 const syncingListeners = new Set()
 
@@ -366,10 +371,55 @@ export function onSyncingChange(listener) {
   return () => syncingListeners.delete(listener)
 }
 
-function setSyncing(value) {
+function showSyncing() {
+  const value = running && !paused
   if (syncing === value) return
   syncing = value
   syncingListeners.forEach(listener => listener(value))
+}
+
+function setSyncing(value) {
+  running = value
+  showSyncing()
+}
+
+// ─── Paused: the plan doesn't include sync ────────────────────────────────────
+// Once the server enforces plans, an account without Expensia Pro gets 402 SUBSCRIPTION_REQUIRED
+// on the data routes. That is no failure of the rows: the run stops (classify) and everything
+// stays on the device, marked as waiting, until a sync goes through again (a subscription,
+// a restore). The UI shows a discreet notice meanwhile (useSyncPaused).
+let paused = false
+const pausedListeners = new Set()
+
+export const isSyncPaused = () => paused
+
+export function onSyncPausedChange(listener) {
+  pausedListeners.add(listener)
+  return () => pausedListeners.delete(listener)
+}
+
+function setPaused(value) {
+  if (paused === value) return
+  paused = value
+  pausedListeners.forEach(listener => listener(value))
+  showSyncing()
+}
+
+// The account's plan (/me) says there is no sync before any request does. A request that goes
+// through again (a sync after a purchase) ends the pause.
+export function pauseSync() {
+  setPaused(true)
+}
+
+// pushChanges' answer while sync is paused: saved on this device, and nothing went wrong
+export const SYNC_PAUSED = 'SYNC_PAUSED'
+
+// Every request of this file goes through here, so any of them can tell that sync is paused
+async function callAPI(endpoint, options) {
+  const res = await requestAPI(endpoint, options)
+  if (res.status === 402 && res.errorCode === 'SUBSCRIPTION_REQUIRED') setPaused(true)
+  else if (!res.errorType) setPaused(false)
+  return res
 }
 
 // ─── processQueue — uploads changes made with a session ───────────────────────
@@ -1243,6 +1293,17 @@ export async function retryItem(entity, localId) {
 // ─── Before logging out ───────────────────────────────────────────────────────
 
 // How many records have a change the server does not have yet: rows not synced, plus synced
+// Whether this device has rows that reached the cloud once (they have a backendId): the account's
+// backup has data even if the plan never had Pro (accounts from before plans were charged).
+export async function hasCloudCopies() {
+  const row = await queryOneSQL(
+    `SELECT EXISTS(SELECT 1 FROM accounts WHERE backendId IS NOT NULL)
+         OR EXISTS(SELECT 1 FROM transactions WHERE backendId IS NOT NULL)
+         OR EXISTS(SELECT 1 FROM custom_categories WHERE backendId IS NOT NULL) AS found`
+  )
+  return !!row?.found
+}
+
 // (or deleted) rows with something queued, plus rows deleted before their create was answered
 // (a tombstone: the server may still have them). A record counts once, however many of its
 // changes wait: a pending row with a queued edit is one change for the user, not two.
@@ -1268,6 +1329,7 @@ export async function countUnsynced() {
 // A sync still running stops first (at its next request), so no upload or page is cut in half.
 export async function wipeLocalData() {
   cancelSync()
+  setPaused(false)
   await exclusive(async () => {
     await runSQL('DELETE FROM sync_queue')
     await runSQL('DELETE FROM sync_tombstones')
@@ -1317,8 +1379,13 @@ export async function pushChanges(entity, localIds, isOnline) {
       `SELECT 1 AS n FROM ${entityTable(entity)} WHERE syncStatus = 'local' AND id IN (${placeholders(localIds)}) LIMIT 1`,
       localIds
     )
+    // While paused nothing reaches the cloud, whatever the change was (a delete of a row that
+    // never went up leaves nothing queued): never "synced"
+    if (paused) return SYNC_PAUSED
     return local ? ErrorType.NETWORK : null
   }
+  // Without a plan the server would refuse it: it waits on the device, as the rest does
+  if (paused) return SYNC_PAUSED
   if (!isOnline) return ErrorType.NETWORK
 
   // A full sync is running or about to: the change goes up right after it, so the server doesn't
@@ -1340,7 +1407,8 @@ export async function pushChanges(entity, localIds, isOnline) {
       const expired = (result ?? stopped)?.res?.errorType === ErrorType.SESSION_EXPIRED
       error = worse(error, expired ? ErrorType.SESSION_EXPIRED : ErrorType.NETWORK)
     }
-    return error
+    // Refused for the plan on the way (a 402 just paused sync): saved here, nothing to report
+    return paused && error === ErrorType.NETWORK ? SYNC_PAUSED : error
   })
 }
 

@@ -3,6 +3,7 @@ import * as ImagePicker from 'expo-image-picker'
 import * as DocumentPicker from 'expo-document-picker'
 import * as FileSystem from 'expo-file-system/legacy'
 import { callAPI } from '../services/apiService'
+import { throwIfPlanError } from '../services/subscriptionService'
 
 function formatLocalDate(date) {
   const y = date.getFullYear()
@@ -21,7 +22,7 @@ export function useImageTransaction() {
   const parse = async (base64, mimeType, filename) => {
     setIsLoading(true)
     try {
-      const { data, errorType } = await callAPI('/api/image-parse', {
+      const res = await callAPI('/api/image-parse', {
         method: 'POST',
         body: JSON.stringify({
           fileBase64: base64,
@@ -30,6 +31,9 @@ export function useImageTransaction() {
           clientDate: formatLocalDate(new Date()),
         }),
       })
+      // No plan or no credits left: the screen opens the paywall or says when they renew
+      throwIfPlanError(res)
+      const { data, errorType } = res
       if (errorType) throw new Error(errorType)
       // { type, amount, globalCategoryId, customCategoryId, idAccount, date, description }
       return data

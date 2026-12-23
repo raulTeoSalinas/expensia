@@ -13,6 +13,10 @@ import { ExpensiaContext } from '@context/expensiaContext'
 import { useColors } from '@context/themeContext'
 import { useTranslation } from '@hooks/useTranslation'
 import { callAPI } from '../services/apiService'
+import { planErrorOf } from '../services/subscriptionService'
+import { handlePlanError } from '@utils/plan'
+import CreditMeter from '@components/CreditMeter'
+import { useSubscription } from '@context/subscriptionContext'
 import haptics from '@utils/haptics'
 import { brandGradient, colors } from '@theme/colors'
 import { font, gutter, radius, space } from '@theme/tokens'
@@ -234,6 +238,8 @@ function EmptyState({ t, onPick }) {
 const ChatScreen = () => {
   const colors = useColors()
   const { user } = use(ExpensiaContext)
+  // With plans enforced and no Pro, the chat's sheet opens before sending, and the text stays
+  const { gate } = useSubscription()
   const strings = useTranslation()
   const t = strings.chatScreen
 
@@ -287,6 +293,7 @@ const ChatScreen = () => {
   const sendMessage = async () => {
     const content = inputText.trim()
     if (!content || isLoading) return
+    if (gate('chat')) return
     haptics.light()
 
     const userMsg = { id: Date.now().toString(), role: 'user', content }
@@ -296,7 +303,7 @@ const ChatScreen = () => {
     setIsLoading(true)
     setError(null)
 
-    const { data, errorType } = await callAPI('/api/chat', {
+    const res = await callAPI('/api/chat', {
       method: 'POST',
       body: JSON.stringify({
         messages: nextMessages.slice(-30).map((m) => ({ role: m.role, content: m.content })),
@@ -308,6 +315,17 @@ const ChatScreen = () => {
 
     setIsLoading(false)
 
+    // No plan or no credits left: the message wasn't answered, so it goes back to the input to
+    // send again later, and the paywall opens or an alert says when the credits renew
+    const planError = planErrorOf(res)
+    if (planError) {
+      setMessages((prev) => prev.filter((m) => m.id !== userMsg.id))
+      setInputText((current) => current || content)
+      handlePlanError(planError, user?.language === 'en' ? 'en' : 'es', 'chat')
+      return
+    }
+
+    const { data, errorType } = res
     if (errorType || !data?.reply) {
       haptics.error()
       setError(t.errorGeneric)
@@ -362,6 +380,8 @@ const ChatScreen = () => {
         {/* Composer: the native SafeAreaView pads by this view's safe area, which includes the tab bar.
             While the keyboard is up the tab bar is hidden behind it, so drop that padding. */}
         <SafeAreaView edges={keyboardVisible ? [] : ['bottom']} style={{ paddingHorizontal: gutter, paddingBottom: space.s }}>
+          {/* The credits left; not while a message is on its way or being typed */}
+          <CreditMeter hidden={isLoading || keyboardVisible} compact style={{ paddingHorizontal: space.s, marginBottom: space.m }} />
           {error ? (
             <Animated.View entering={FadeInDown} exiting={FadeOut} layout={LinearTransition} style={{ marginBottom: space.s }}>
               <HapticPressable haptic="none" onPress={() => setError(null)}>

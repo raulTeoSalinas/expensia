@@ -1,0 +1,112 @@
+{
+  "identifier" : "6B0E3F5A-1C2D-4E8F-9A7B-3D5C1E2F4A6B",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+
+  ],
+  "settings" : {
+    "_compatibilityTimeRate" : {
+      "3" : 6
+    },
+    "_locale" : "es_MX",
+    "_storefront" : "MEX",
+    "_storeKitErrors" : [
+
+    ]
+  },
+  "subscriptionGroups" : [
+    {
+      "id" : "22744708",
+      "localizations" : [
+        {
+          "description" : "Sincronización, ExpensAI y MCP",
+          "displayName" : "Expensia Pro",
+          "locale" : "es_MX"
+        }
+      ],
+      "name" : "Expensia Pro",
+      "subscriptions" : [
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+
+          ],
+          "displayPrice" : "549",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "6740000002",
+          "introductoryOffer" : {
+            "internalID" : "6740000012",
+            "paymentMode" : "free",
+            "subscriptionPeriod" : "P2W"
+          },
+          "localizations" : [
+            {
+              "description" : "Expensia Pro, pago anual",
+              "displayName" : "Expensia Pro anual",
+              "locale" : "es_MX"
+            },
+            {
+              "description" : "Expensia Pro, billed yearly",
+              "displayName" : "Expensia Pro Annual",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "expensia_pro_annual",
+          "recurringSubscriptionPeriod" : "P1Y",
+          "referenceName" : "Expensia Pro anual",
+          "subscriptionGroupID" : "22744708",
+          "type" : "RecurringSubscription",
+          "winbackOffers" : [
+
+          ]
+        },
+        {
+          "adHocOffers" : [
+
+          ],
+          "codeOffers" : [
+
+          ],
+          "displayPrice" : "69",
+          "familyShareable" : false,
+          "groupNumber" : 2,
+          "internalID" : "6740000001",
+          "introductoryOffer" : {
+            "internalID" : "6740000011",
+            "paymentMode" : "free",
+            "subscriptionPeriod" : "P2W"
+          },
+          "localizations" : [
+            {
+              "description" : "Expensia Pro, pago mensual",
+              "displayName" : "Expensia Pro mensual",
+              "locale" : "es_MX"
+            },
+            {
+              "description" : "Expensia Pro, billed monthly",
+              "displayName" : "Expensia Pro Monthly",
+              "locale" : "en_US"
+            }
+          ],
+          "productID" : "expensia_pro_monthly",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Expensia Pro mensual",
+          "subscriptionGroupID" : "22744708",
+          "type" : "RecurringSubscription",
+          "winbackOffers" : [
+
+          ]
+        }
+      ]
+    }
+  ],
+  "version" : {
+    "major" : 4,
+    "minor" : 0
+  }
+}

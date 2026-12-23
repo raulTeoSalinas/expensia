@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { initDB, runSQL, querySQL, queryOneSQL, inTransaction } from '../services/db'
-import { stageChange, pushChanges } from '../services/syncService'
+import { stageChange, pushChanges, SYNC_PAUSED } from '../services/syncService'
 import { ErrorType } from '../services/apiService'
 import { getIsOnline } from '../hooks/useNetworkStatus'
 import { useAuth } from './authContext'
@@ -32,6 +32,10 @@ function showToast(errorType, isLoggedIn, logoutFn, t) {
   }
   if (errorType === null) {
     Toast.show({ type: 'success', text1: t.savedSynced })
+  } else if (errorType === SYNC_PAUSED) {
+    // No plan with sync: saved on the device, as without an account. The home screen's banner
+    // says the backup is paused; a toast on every save would only nag.
+    Toast.show({ type: 'success', text1: t.savedDevice })
   } else if (errorType === ErrorType.NETWORK || errorType === ErrorType.SERVER) {
     console.log('error type', errorType)
     Toast.show({ type: 'info', text1: t.savedOfflineTitle, text2: t.savedOfflineSub })
@@ -51,6 +55,10 @@ const ExpensiaContextProvider = ({ children }) => {
   // Set by createUser when the onboarding ends where Apple Pay can be captured: the app opens on its
   // setup step (app/apple-pay-setup) instead of Summary, once. In memory only, so a relaunch skips it.
   const [applePayOffer, setApplePayOffer] = useState(false)
+  // Expensia Pro's paywall as the onboarding's very last step (app/pro-offer), once, in memory only.
+  // `proOfferNext`: where to go once it closes (a first action from "Ya eres Pro"), opened over the tabs.
+  const [proOffer, setProOffer] = useState(false)
+  const [proOfferNext, setProOfferNext] = useState(null)
   const [dbReady, setDbReady] = useState(false)
 
   // Toasts read the language when they show, not from the last render: the onboarding creates
@@ -149,7 +157,7 @@ const ExpensiaContextProvider = ({ children }) => {
 
   // ─── User ─────────────────────────────────────────────────────────────────
 
-  async function createUser(name, language, { offerApplePay = false } = {}) {
+  async function createUser(name, language, { offerApplePay = false, offerPro = false } = {}) {
     const id = generateId()
     await runSQL(
       'INSERT INTO users (id, name, language, isPrivacyEnabled) VALUES (?, ?, ?, 0)',
@@ -158,8 +166,9 @@ const ExpensiaContextProvider = ({ children }) => {
     const newUser = { id, name, language, isPrivacyEnabled: 0 }
     await finishOnboarding()
     languageRef.current = language
-    // Same render as the user, so the stack swaps straight to the Apple Pay step
+    // Same render as the user, so the stack swaps straight to the Apple Pay step (or the paywall)
     setApplePayOffer(offerApplePay)
+    setProOffer(offerPro)
     setUser(newUser)
     qc.setQueryData(QK.user, newUser)
     return newUser
@@ -200,6 +209,8 @@ const ExpensiaContextProvider = ({ children }) => {
     // Their payments are gone with the inbox: every activity still showing ends (older than 0 s)
     endActivities([], 0)
     setApplePayOffer(false)
+    setProOffer(false)
+    setProOfferNext(null)
     setUser(null)
     qc.clear()
   }
@@ -645,6 +656,13 @@ const ExpensiaContextProvider = ({ children }) => {
     createUser,
     applePayOffer,
     closeApplePayOffer: () => setApplePayOffer(false),
+    proOffer,
+    closeProOffer: (next = null) => {
+      setProOfferNext(next)
+      setProOffer(false)
+    },
+    proOfferNext,
+    clearProOfferNext: () => setProOfferNext(null),
     deleteUser,
     updateUserName,
     editUserLanguage,

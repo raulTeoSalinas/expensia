@@ -6,6 +6,7 @@ import HapticPressable from './ui/HapticPressable'
 import Icon from './ui/Icon'
 import { syncIconProps } from './SyncStatusIcon'
 import { useAuth } from '../context/authContext'
+import { useSubscription } from '../context/subscriptionContext'
 import { useColors } from '@context/themeContext'
 import { useTranslation } from '@hooks/useTranslation'
 import { retryItem } from '../services/syncService'
@@ -19,6 +20,8 @@ import { retryItem } from '../services/syncService'
 export default function SyncStatusRow({ entity, localId, syncStatus }) {
   const colors = useColors()
   const { isLoggedIn } = useAuth()
+  // Uploads need Pro when plans are enforced: Retry opens what Pro's backup does instead
+  const { gate, syncPaused } = useSubscription()
   const qc = useQueryClient()
   const strings = useTranslation()
   const t = strings.transactionScreen
@@ -29,10 +32,13 @@ export default function SyncStatusRow({ entity, localId, syncStatus }) {
 
   const synced = syncStatus === 'synced'
   const failed = syncStatus === 'failed'
-  const { name, md, color } = syncIconProps(syncStatus, colors)
-  const label = synced ? t.syncSynced : stillFailing ? t.syncStillFailing : failed ? t.syncFailed : t.syncPending
+  // Sync paused for the plan: saved here, and the button leads to what Pro's backup does
+  const paused = syncPaused && !synced && !failed
+  const { name, md, color } = syncIconProps(syncStatus, colors, syncPaused)
+  const label = synced ? t.syncSynced : paused ? t.syncPaused : stillFailing ? t.syncStillFailing : failed ? t.syncFailed : t.syncPending
 
   const retry = async () => {
+    if (gate('sync')) return
     setRetrying(true)
     setStillFailing(false)
     try {
@@ -60,10 +66,10 @@ export default function SyncStatusRow({ entity, localId, syncStatus }) {
           onPress={retry}
           hitSlop={10}
           accessibilityRole="button"
-          accessibilityLabel={t.syncRetry}
+          accessibilityLabel={paused ? t.syncSeePro : t.syncRetry}
           style={{ paddingVertical: 6, paddingHorizontal: 12, borderRadius: 999, borderCurve: 'continuous', backgroundColor: colors.surfaceStrong }}
         >
-          <Text variant="footnote" weight="semibold" color="tint">{t.syncRetry}</Text>
+          <Text variant="footnote" weight="semibold" color="tint">{paused ? t.syncSeePro : t.syncRetry}</Text>
         </HapticPressable>
       ) : null}
     </View>

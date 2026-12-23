@@ -13,7 +13,7 @@ import Animated, {
   ZoomIn,
   ZoomOut,
 } from 'react-native-reanimated'
-import { router } from 'expo-router'
+import { router, useLocalSearchParams } from 'expo-router'
 import { StatusBar } from 'expo-status-bar'
 import Text from '@components/Text'
 import Wordmark from '@components/Wordmark'
@@ -24,6 +24,9 @@ import haptics from '@utils/haptics'
 import { useVoiceTransaction } from '@hooks/useVoiceTransaction'
 import { useImageTransaction } from '@hooks/useImageTransaction'
 import { useBankScreenshot } from '@hooks/useBankScreenshot'
+import { handlePlanError } from '@utils/plan'
+import CreditMeter from '@components/CreditMeter'
+import { useSubscription } from '@context/subscriptionContext'
 import { useAccounts } from '@hooks/queries'
 import { useColors } from '@context/themeContext'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
@@ -414,15 +417,20 @@ export default function IATransactionsScreen() {
   const colors = useColors()
   const insets = useSafeAreaInsets()
   const strings = useTranslation().iaTransactionsScreen
+  const lang = useLanguage()
   const { isRecording, isLoading: voiceIsLoading, meteringDb, startRecording, stopAndParse, cancelRecording } = useVoiceTransaction()
   const { isLoading: imageIsLoading, parseFromCamera, parseFromGallery, parseFromDocument } = useImageTransaction()
   const { isLoading: bankIsLoading, pickAndParse } = useBankScreenshot()
   const { data: accounts = [] } = useAccounts()
+  // A Pro feature asks for Pro before recording or reading a file, when plans are enforced
+  const { gate, needsPro } = useSubscription()
+  // `mode`: the tab to open on (voice | receipt | bank), e.g. "Importa un estado de cuenta"
+  const { mode } = useLocalSearchParams()
 
   const isLoading = voiceIsLoading || imageIsLoading || bankIsLoading
   const screenState = isLoading ? 'processing' : isRecording ? 'recording' : 'idle'
 
-  const [activeTab, setActiveTab] = useState('voice')
+  const [activeTab, setActiveTab] = useState(() => (TABS.includes(mode) ? mode : 'voice'))
   const [bankAccount, setBankAccount] = useState(null)
   const [bankNegativeSign, setBankNegativeSign] = useState(false)
   const [isBankAccountModalVisible, setIsBankAccountModalVisible] = useState(false)
@@ -470,6 +478,7 @@ export default function IATransactionsScreen() {
     if (screenState === 'processing') return
 
     if (screenState === 'idle') {
+      if (gate('voice')) return
       try {
         haptics.medium()
         await startRecording()
@@ -488,6 +497,7 @@ export default function IATransactionsScreen() {
       }
       navigateWithResult(result)
     } catch (e) {
+      if (handlePlanError(e, lang, 'voice')) return
       fail(strings.errorProcessing, e.message ?? strings.errorGeneric)
     }
   }
@@ -503,15 +513,19 @@ export default function IATransactionsScreen() {
   }
 
   const runImage = (parse, mapError = mapPermissionError) => async () => {
+    if (gate('photo')) return
     try {
       const result = await parse()
       if (result) navigateWithResult(result)
     } catch (e) {
+      if (handlePlanError(e, lang, 'photo')) return
       fail(strings.errorProcessing, mapError(e.message))
     }
   }
 
   const handleBank = async (source) => {
+    // Without Pro, what the import does comes before picking the account it goes to
+    if (gate('pdf')) return
     if (!bankAccount) return
     try {
       const result = await pickAndParse(source, bankNegativeSign)
@@ -526,6 +540,7 @@ export default function IATransactionsScreen() {
         params: { transactionsKey: stash(result.transactions), accountId: String(bankAccount.id), accountName: bankAccount.name },
       })
     } catch (e) {
+      if (handlePlanError(e, lang, 'pdf')) return
       fail(strings.errorProcessing, mapPermissionError(e.message))
     }
   }
@@ -667,10 +682,10 @@ export default function IATransactionsScreen() {
               </View>
             </Glass>
 
-            <View style={{ flexDirection: 'row', gap: space.m, opacity: bankAccount ? 1 : 0.4 }}>
-              <SourceTile icon="camera.fill" md="photo_camera" label={strings.bankTakePhoto} onPress={() => handleBank('camera')} disabled={!bankAccount} />
-              <SourceTile icon="photo.on.rectangle" md="image" label={strings.bankUpload} onPress={() => handleBank('gallery')} disabled={!bankAccount} />
-              <SourceTile icon="doc.richtext" md="picture_as_pdf" label={strings.bankPdf} onPress={() => handleBank('pdf')} disabled={!bankAccount} />
+            <View style={{ flexDirection: 'row', gap: space.m, opacity: bankAccount || needsPro ? 1 : 0.4 }}>
+              <SourceTile icon="camera.fill" md="photo_camera" label={strings.bankTakePhoto} onPress={() => handleBank('camera')} disabled={!bankAccount && !needsPro} />
+              <SourceTile icon="photo.on.rectangle" md="image" label={strings.bankUpload} onPress={() => handleBank('gallery')} disabled={!bankAccount && !needsPro} />
+              <SourceTile icon="doc.richtext" md="picture_as_pdf" label={strings.bankPdf} onPress={() => handleBank('pdf')} disabled={!bankAccount && !needsPro} />
             </View>
           </Animated.View>
         ) : null}
@@ -687,6 +702,9 @@ export default function IATransactionsScreen() {
           setBankNegativeSign(!acc.isCC)
         }}
       />
+      {/* The credits left, while nothing is going on (never mid-recording or mid-reading) */}
+      <CreditMeter hidden={screenState !== 'idle'} compact style={{ paddingHorizontal: gutter, paddingTop: space.m }} />
+
       <BankSignHelp visible={isBankHelpVisible} onClose={() => setIsBankHelpVisible(false)} strings={strings} />
     </View>
   )
