@@ -796,13 +796,24 @@ export const es = {
         timelineCharge: (price) => `Se cobra ${price}`,
         // The paywall's hero: an expense dictated and recorded, in a loop
         demo: {
-            a11y: 'Ejemplo: dices «Café 85» o le tomas foto a un ticket, y el gasto queda registrado.',
+            a11y: 'Ejemplo: dictas «Café 85», le tomas foto a un ticket, importas tu estado de cuenta o le preguntas a la IA, y tus gastos quedan registrados.',
             label: 'EJEMPLO',
             said: 'Café 85',
             // [name, category id from utils/category, amount]
             voice: ['Café', 'food', '$85.00'],
             photo: ['Farmacia', 'health', '$236.50'],
             ticket: { store: 'FARMACIA', total: 'TOTAL' },
+            statement: {
+                tag: 'PDF',
+                title: 'Estado de cuenta',
+                rows: [
+                    ['Netflix', 'entertainment', '$219.00'],
+                    ['Gasolina', 'transport', '$650.00'],
+                    ['Súper', 'groceries', '$1,284.30'],
+                ],
+            },
+            // The answer reads "<amount><answer>"
+            chat: { question: '¿Cuánto gasté en comida?', amount: '$2,340', answer: ' este mes, 12% menos que el mes pasado.' },
             rows: [
                 ['Súper', 'groceries', '$420.00'],
                 ['Gasolina', 'transport', '$650.00'],
@@ -1742,13 +1753,24 @@ export const en = {
         timelineRemind: 'We remind you',
         timelineCharge: (price) => `${price} is charged`,
         demo: {
-            a11y: 'Example: you say "Coffee 85" or take a photo of a receipt, and the expense is recorded.',
+            a11y: 'Example: you say "Coffee 85", take a photo of a receipt, import your bank statement or ask the AI, and your expenses are recorded.',
             label: 'EXAMPLE',
             said: 'Coffee 85',
             // [name, category id from utils/category, amount]
             voice: ['Coffee', 'food', '$85.00'],
             photo: ['Pharmacy', 'health', '$236.50'],
             ticket: { store: 'PHARMACY', total: 'TOTAL' },
+            statement: {
+                tag: 'PDF',
+                title: 'Bank statement',
+                rows: [
+                    ['Netflix', 'entertainment', '$219.00'],
+                    ['Gas', 'transport', '$650.00'],
+                    ['Groceries', 'groceries', '$1,284.30'],
+                ],
+            },
+            // The answer reads "<amount><answer>"
+            chat: { question: 'How much on food?', amount: '$2,340', answer: ' this month, 12% less than last month.' },
             rows: [
                 ['Groceries', 'groceries', '$420.00'],
                 ['Gas', 'transport', '$650.00'],

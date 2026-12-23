@@ -5,7 +5,7 @@ import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withDelay
 import { router, useIsFocused } from 'expo-router'
 import Text from '@components/Text'
 import Aurora from '@components/paywall/Aurora'
-import ProDemo, { FULL_MIN, HERO_MAX, HERO_MIN } from '@components/paywall/ProDemo'
+import ProDemo, { FULL_MIN, HERO_MAX, HERO_MIN, sceneLight, scenesOf, useDemoClock } from '@components/paywall/ProDemo'
 import Sheen from '@components/paywall/Sheen'
 import WordsHeading from '@components/paywall/WordsHeading'
 import { EASE_OUT, ENTRANCE, pop, rise } from '@components/paywall/motion'
@@ -34,6 +34,33 @@ const LEADS = { voice: ['voice', 'credits'], photo: ['voice', 'credits'], pdf: [
 // Below this height (iPhone SE, 667 pt) the spacing tightens so the trial timeline shows whole
 // above the button without scrolling; taller iPhones keep the regular spacing
 const COMPACT_HEIGHT = 700
+
+// A benefit's icon, lit while the demo plays the scene that shows it: a ring and a small lift
+function BenefitMark({ clock, scenes, lighting, round, children }) {
+  const colors = useColors()
+  const lift = useAnimatedStyle(() => ({ transform: [{ scale: 1 + 0.08 * (lighting ? sceneLight(clock.get(), scenes) : 0) }] }), [lighting])
+  const ring = useAnimatedStyle(() => ({ opacity: lighting ? sceneLight(clock.get(), scenes) : 0 }), [lighting])
+  return (
+    <Animated.View style={lift}>
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          {
+            position: 'absolute',
+            inset: -3,
+            borderRadius: round ? 999 : 11,
+            borderCurve: 'continuous',
+            borderWidth: 1.5,
+            borderColor: colors.tint,
+            boxShadow: `0 0 10px ${colors.tintWash}`,
+          },
+          ring,
+        ]}
+      />
+      {children}
+    </Animated.View>
+  )
+}
 
 // Choosing a plan: the card springs back from a small press, its border flashes a glow and its
 // price rolls in, with a light tap. With Reduce Motion only the glow (a fade) stays.
@@ -211,19 +238,26 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
   const trialDays = trialDaysOf(selected)
   const saving = yearlySaving(monthly, annual)
   const [footerHeight, setFooterHeight] = useState(0)
-  // The hero takes the room the rest leaves above the button: measured, never a fixed height
+  // The demo takes the room left between the benefits and the plans: measured, never a fixed
+  // height. It depends only on what's around it, so it keeps its size while its scenes change and
+  // the plans and the button never move.
   const [viewportHeight, setViewportHeight] = useState(0)
-  const [restHeight, setRestHeight] = useState(0)
+  const [topHeight, setTopHeight] = useState(0)
+  const [plansHeight, setPlansHeight] = useState(0)
   // With the trial's timeline a tall screen is a bit fuller: slightly tighter spacing leaves room
-  // for the hero's one-row form
+  // for the demo's one-row form
   const dense = !compact && !!(trialDays && selected)
   const gap = tight ? space.s : compact ? space.m : dense ? space.l : space.xl
-  const room = viewportHeight - (footerHeight + space.l) - restHeight - gap
-  // The full hero (with its list) when it fits, else its one row at its own height
-  const measured = !compact && viewportHeight > 0 && restHeight > 0
+  const room = viewportHeight - (footerHeight + space.l) - topHeight - plansHeight - 2 * gap
+  // The full demo (with its list) when it fits, else its one row at its own height; none on
+  // small screens
+  const measured = !compact && viewportHeight > 0 && topHeight > 0 && plansHeight > 0
   const heroHeight = !measured ? 0 : room >= FULL_MIN ? Math.min(room, HERO_MAX) : room >= HERO_MIN ? HERO_MIN : 0
-  // Loops (hero, aurora, sheen) only while the paywall is on screen, and never with Reduce Motion
+  // Loops (demo, aurora, sheen) only while the paywall is on screen, and never with Reduce Motion
   const running = focused && !reduceMotion
+  const demoClock = useDemoClock(running)
+  // The benefit the demo's scene shows lights up, right above it
+  const lighting = running && heroHeight > 0
 
   const state = planState(subscription)
   // A payment Apple keeps retrying (billing_retry) has no Pro, but the subscription is still
@@ -380,11 +414,10 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
         onLayout={(e) => setViewportHeight(e.nativeEvent.layout.height)}
         contentContainerStyle={{ flexGrow: 1, paddingHorizontal: gutter, gap, paddingBottom: footerHeight + space.l }}
       >
-        {/* Tall screens: Pro at work, in the room the rest leaves above the title. When that room is
-            too small for it, it stays empty and pushes the rest down to the button. */}
-        <View style={{ flexGrow: 1, justifyContent: 'center' }}>{heroHeight ? <ProDemo height={heroHeight} running={running} /> : null}</View>
+        {/* Without the demo, the room left goes above the title, so the plans sit right over the button */}
+        {heroHeight ? null : <View style={{ flexGrow: 1 }} />}
 
-        <View style={{ gap }} onLayout={(e) => setRestHeight(e.nativeEvent.layout.height)}>
+        <View style={{ gap }} onLayout={(e) => setTopHeight(e.nativeEvent.layout.height)}>
           <WordsHeading source={source} size={tight ? 28 : compact ? 30 : 34} reduce={reduceMotion} />
 
           {/* One line each, the source's own benefit first */}
@@ -396,14 +429,16 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
                 style={{ flexDirection: 'row', alignItems: 'center', gap: space.m }}
               >
                 <Animated.View entering={pop(reduceMotion, ENTRANCE.benefits + i * ENTRANCE.benefitStep + 60)}>
-                  {key === 'credits' ? (
-                    // The AI's own face, as in the chat; still with Reduce Motion or off screen
-                    <LiquidOrb size={28} glow={false} still={!running} />
-                  ) : (
-                    <ColorTile color={colors.tintFill} size={28}>
-                      <Icon name={BENEFIT_ICONS[key].name} md={BENEFIT_ICONS[key].md} size={14} color={inkOn(colors.tintFill)} />
-                    </ColorTile>
-                  )}
+                  <BenefitMark clock={demoClock} scenes={scenesOf(key)} lighting={lighting} round={key === 'credits'}>
+                    {key === 'credits' ? (
+                      // The AI's own face, as in the chat; still with Reduce Motion or off screen
+                      <LiquidOrb size={28} glow={false} still={!running} />
+                    ) : (
+                      <ColorTile color={colors.tintFill} size={28}>
+                        <Icon name={BENEFIT_ICONS[key].name} md={BENEFIT_ICONS[key].md} size={14} color={inkOn(colors.tintFill)} />
+                      </ColorTile>
+                    )}
+                  </BenefitMark>
                 </Animated.View>
                 <Text variant="headline" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={{ flex: 1 }}>
                   {key === 'credits' ? t.benefits.credits(planCredits.pro) : t.benefits[key]}
@@ -411,66 +446,79 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
               </Animated.View>
             ))}
           </View>
-
-          <Animated.View entering={rise(reduceMotion, ENTRANCE.plans, 18, 420)} style={{ gap: compact ? space.s : dense ? space.m : space.l }}>
-            {active ? (
-              <Card style={{ gap: space.xs }}>
-                <Text variant="headline">{billing ? t.billingTitle : t.activeTitle}</Text>
-                <Text variant="subhead" color="secondaryLabel" style={state.kind === 'problem' ? { color: colors.warning } : null}>
-                  {planLabel(subscription, lang)}
-                </Text>
-                {state.kind === 'problem' ? (
-                  <Text variant="footnote" color="secondaryLabel">
-                    {t.problemHint}
-                  </Text>
-                ) : null}
-                {showCredits(subscription) ? (
-                  <Text variant="footnote" color="secondaryLabel">
-                    {t.creditsLeft(subscription.credits.remaining, formatPlanDate(subscription.credits.resetsAt, lang))}
-                  </Text>
-                ) : null}
-              </Card>
-            ) : !canBuy && canManage && offerState === 'loading' ? (
-              <ActivityIndicator color={colors.secondaryLabel} style={{ paddingVertical: space.xxl }} />
-            ) : !canBuy && canManage && offerState === 'unknown' ? (
-              // The server didn't answer whether it sells Pro: not "only on iPhone", just try again
-              <View style={{ gap: space.s, alignItems: 'flex-start' }}>
-                <Text variant="callout" color="secondaryLabel">
-                  {t.plansError}
-                </Text>
-                <Button title={t.retry} variant="glass" size="s" fullWidth={false} onPress={retryOffer} />
-              </View>
-            ) : !canBuy ? (
-              <Text variant="callout" color="secondaryLabel">
-                {t.unavailable}
-              </Text>
-            ) : taken && verified ? (
-              <Card style={{ gap: space.xs }}>
-                <Text variant="headline">{t.otherAccountTitle}</Text>
-                <Text variant="subhead" color="secondaryLabel">
-                  {t.otherAccountBody}
-                </Text>
-              </Card>
-            ) : products.isLoading ? (
-              <ActivityIndicator color={colors.secondaryLabel} style={{ paddingVertical: space.xxl }} />
-            ) : !annual && !monthly ? (
-              <View style={{ gap: space.s, alignItems: 'flex-start' }}>
-                <Text variant="callout" color="secondaryLabel">
-                  {t.plansError}
-                </Text>
-                <Button title={t.retry} variant="glass" size="s" fullWidth={false} onPress={() => products.refetch()} />
-              </View>
-            ) : (
-              <>
-                <View style={{ gap: tight ? space.xs : space.s }} accessibilityRole="radiogroup">
-                  {annual ? planCard(annual, t.annual) : null}
-                  {monthly ? planCard(monthly, t.monthly) : null}
-                </View>
-                {trialDays && selected ? <TrialTimeline days={trialDays} price={shortPrice(selected)} credits={planCredits.trial} t={t} reduce={reduceMotion} /> : null}
-              </>
-            )}
-          </Animated.View>
         </View>
+
+        {/* Tall screens: Pro at work, between what it offers and what it costs */}
+        {heroHeight ? (
+          <View style={{ flexGrow: 1, justifyContent: 'center' }}>
+            <Animated.View entering={rise(reduceMotion, ENTRANCE.demo, 14, 420)}>
+              <ProDemo height={heroHeight} clock={demoClock} running={running} />
+            </Animated.View>
+          </View>
+        ) : null}
+
+        <Animated.View
+          entering={rise(reduceMotion, ENTRANCE.plans, 18, 420)}
+          onLayout={(e) => setPlansHeight(e.nativeEvent.layout.height)}
+          style={{ gap: compact ? space.s : dense ? space.m : space.l }}
+        >
+          {active ? (
+            <Card style={{ gap: space.xs }}>
+              <Text variant="headline">{billing ? t.billingTitle : t.activeTitle}</Text>
+              <Text variant="subhead" color="secondaryLabel" style={state.kind === 'problem' ? { color: colors.warning } : null}>
+                {planLabel(subscription, lang)}
+              </Text>
+              {state.kind === 'problem' ? (
+                <Text variant="footnote" color="secondaryLabel">
+                  {t.problemHint}
+                </Text>
+              ) : null}
+              {showCredits(subscription) ? (
+                <Text variant="footnote" color="secondaryLabel">
+                  {t.creditsLeft(subscription.credits.remaining, formatPlanDate(subscription.credits.resetsAt, lang))}
+                </Text>
+              ) : null}
+            </Card>
+          ) : !canBuy && canManage && offerState === 'loading' ? (
+            <ActivityIndicator color={colors.secondaryLabel} style={{ paddingVertical: space.xxl }} />
+          ) : !canBuy && canManage && offerState === 'unknown' ? (
+            // The server didn't answer whether it sells Pro: not "only on iPhone", just try again
+            <View style={{ gap: space.s, alignItems: 'flex-start' }}>
+              <Text variant="callout" color="secondaryLabel">
+                {t.plansError}
+              </Text>
+              <Button title={t.retry} variant="glass" size="s" fullWidth={false} onPress={retryOffer} />
+            </View>
+          ) : !canBuy ? (
+            <Text variant="callout" color="secondaryLabel">
+              {t.unavailable}
+            </Text>
+          ) : taken && verified ? (
+            <Card style={{ gap: space.xs }}>
+              <Text variant="headline">{t.otherAccountTitle}</Text>
+              <Text variant="subhead" color="secondaryLabel">
+                {t.otherAccountBody}
+              </Text>
+            </Card>
+          ) : products.isLoading ? (
+            <ActivityIndicator color={colors.secondaryLabel} style={{ paddingVertical: space.xxl }} />
+          ) : !annual && !monthly ? (
+            <View style={{ gap: space.s, alignItems: 'flex-start' }}>
+              <Text variant="callout" color="secondaryLabel">
+                {t.plansError}
+              </Text>
+              <Button title={t.retry} variant="glass" size="s" fullWidth={false} onPress={() => products.refetch()} />
+            </View>
+          ) : (
+            <>
+              <View style={{ gap: tight ? space.xs : space.s }} accessibilityRole="radiogroup">
+                {annual ? planCard(annual, t.annual) : null}
+                {monthly ? planCard(monthly, t.monthly) : null}
+              </View>
+              {trialDays && selected ? <TrialTimeline days={trialDays} price={shortPrice(selected)} credits={planCredits.trial} t={t} reduce={reduceMotion} /> : null}
+            </>
+          )}
+        </Animated.View>
       </ScrollView>
 
       <Animated.View
