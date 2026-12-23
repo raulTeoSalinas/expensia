@@ -796,15 +796,16 @@ export const es = {
         timelineCharge: (price) => `Se cobra ${price}`,
         // The paywall's hero: an expense dictated and recorded, in a loop
         demo: {
-            a11y: 'Ejemplo: dices «Café 85» y el gasto queda registrado.',
+            a11y: 'Ejemplo: dices «Café 85» o le tomas foto a un ticket, y el gasto queda registrado.',
             label: 'EJEMPLO',
             said: 'Café 85',
-            name: 'Café',
-            category: 'Comida',
-            amount: '$85.00',
+            // [name, category id from utils/category, amount]
+            voice: ['Café', 'food', '$85.00'],
+            photo: ['Farmacia', 'health', '$236.50'],
+            ticket: { store: 'FARMACIA', total: 'TOTAL' },
             rows: [
-                ['Súper', 'Despensa', '$420.00'],
-                ['Gasolina', 'Transporte', '$650.00'],
+                ['Súper', 'groceries', '$420.00'],
+                ['Gasolina', 'transport', '$650.00'],
             ],
         },
         ctaTrial: (days) => `Empezar mis ${days} días gratis`,
@@ -1741,15 +1742,16 @@ export const en = {
         timelineRemind: 'We remind you',
         timelineCharge: (price) => `${price} is charged`,
         demo: {
-            a11y: 'Example: you say "Coffee 85" and the expense is recorded.',
+            a11y: 'Example: you say "Coffee 85" or take a photo of a receipt, and the expense is recorded.',
             label: 'EXAMPLE',
             said: 'Coffee 85',
-            name: 'Coffee',
-            category: 'Food',
-            amount: '$85.00',
+            // [name, category id from utils/category, amount]
+            voice: ['Coffee', 'food', '$85.00'],
+            photo: ['Pharmacy', 'health', '$236.50'],
+            ticket: { store: 'PHARMACY', total: 'TOTAL' },
             rows: [
-                ['Groceries', 'Food', '$420.00'],
-                ['Gas', 'Transport', '$650.00'],
+                ['Groceries', 'groceries', '$420.00'],
+                ['Gas', 'transport', '$650.00'],
             ],
         },
         ctaTrial: (days) => `Start my ${days} free days`,

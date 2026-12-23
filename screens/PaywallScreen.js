@@ -9,7 +9,7 @@ import ProDemo, { FULL_MIN, HERO_MAX, HERO_MIN } from '@components/paywall/ProDe
 import Sheen from '@components/paywall/Sheen'
 import WordsHeading from '@components/paywall/WordsHeading'
 import { EASE_OUT, ENTRANCE, pop, rise } from '@components/paywall/motion'
-import { Button, Card, ColorTile, GlassIconButton, HapticPressable, Icon, screenBackground } from '@components/ui'
+import { Button, Card, ColorTile, GlassIconButton, HapticPressable, Icon, LiquidOrb, screenBackground } from '@components/ui'
 import { useAuth } from '@context/authContext'
 import { useSubscription } from '@context/subscriptionContext'
 import { useColors } from '@context/themeContext'
@@ -27,7 +27,6 @@ const BENEFIT_ICONS = {
   voice: { name: 'mic.fill', md: 'mic' },
   pdf: { name: 'doc.text.fill', md: 'description' },
   sync: { name: 'icloud.fill', md: 'cloud' },
-  credits: { name: 'sparkles', md: 'auto_awesome' },
 }
 const BENEFITS = ['voice', 'pdf', 'sync', 'credits']
 // The benefits each entry leads with: its own, and for the AI features the credits right after
@@ -397,9 +396,14 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
                 style={{ flexDirection: 'row', alignItems: 'center', gap: space.m }}
               >
                 <Animated.View entering={pop(reduceMotion, ENTRANCE.benefits + i * ENTRANCE.benefitStep + 60)}>
-                  <ColorTile color={colors.tintFill} size={28}>
-                    <Icon name={BENEFIT_ICONS[key].name} md={BENEFIT_ICONS[key].md} size={14} color={inkOn(colors.tintFill)} />
-                  </ColorTile>
+                  {key === 'credits' ? (
+                    // The AI's own face, as in the chat; still with Reduce Motion or off screen
+                    <LiquidOrb size={28} glow={false} still={!running} />
+                  ) : (
+                    <ColorTile color={colors.tintFill} size={28}>
+                      <Icon name={BENEFIT_ICONS[key].name} md={BENEFIT_ICONS[key].md} size={14} color={inkOn(colors.tintFill)} />
+                    </ColorTile>
+                  )}
                 </Animated.View>
                 <Text variant="headline" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={{ flex: 1 }}>
                   {key === 'credits' ? t.benefits.credits(planCredits.pro) : t.benefits[key]}
