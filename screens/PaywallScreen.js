@@ -9,7 +9,7 @@ import { useAuth } from '@context/authContext'
 import { useSubscription } from '@context/subscriptionContext'
 import { useColors } from '@context/themeContext'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
-import { hasPro, planState, PRODUCTS } from '../services/subscriptionService'
+import { hasPro, planState, PRODUCTS, showCredits } from '../services/subscriptionService'
 import { introOfferEligible, loadProducts } from '../services/store'
 import { formatPlanDate, legalUrl, planLabel, showStoreOutcome } from '@utils/plan'
 import haptics from '@utils/haptics'
@@ -219,7 +219,7 @@ export default function PaywallScreen() {
               {t.problemHint}
             </Text>
           ) : null}
-          {subscription?.credits?.limit ? (
+          {showCredits(subscription) ? (
             <Text variant="footnote" color="secondaryLabel">
               {t.creditsLeft(subscription.credits.remaining, formatPlanDate(subscription.credits.resetsAt, lang))}
             </Text>

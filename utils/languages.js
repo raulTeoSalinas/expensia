@@ -748,7 +748,8 @@ export const es = {
     },
     subscription: {
         name: 'Expensia Pro',
-        section: 'Suscripción',
+        section: 'Expensia Pro',
+        planRow: 'Tu plan',
         titlePrefix: 'Tus finanzas, ',
         titleAccent: 'en todas partes',
         titleAfter: '.',
@@ -770,7 +771,7 @@ export const es = {
         disclosureTrial: (days, priceLine) => `Los primeros ${days} días son gratis; después, ${priceLine}.`,
         disclosurePrice: (priceLine) => `${priceLine[0].toUpperCase()}${priceLine.slice(1)}.`,
         disclosure:
-            'Se cobra a tu Apple ID y se renueva sola al mismo precio hasta que la canceles. Cancela al menos 24 horas antes de que termine el periodo en Ajustes > tu nombre > Suscripciones, o desde Gestionar suscripción en Expensia.',
+            'Se cobra a tu Apple ID y se renueva sola al mismo precio hasta que la canceles. Cancela al menos 24 horas antes de que termine el periodo en Ajustes > tu nombre > Suscripciones del iPhone, o en Expensia: Ajustes > Expensia Pro > Gestionar suscripción.',
         restore: 'Restaurar compras',
         terms: 'Términos',
         privacy: 'Privacidad',
@@ -1558,7 +1559,8 @@ export const en = {
     },
     subscription: {
         name: 'Expensia Pro',
-        section: 'Subscription',
+        section: 'Expensia Pro',
+        planRow: 'Your plan',
         titlePrefix: 'Your finances, ',
         titleAccent: 'everywhere',
         titleAfter: '.',
@@ -1580,7 +1582,7 @@ export const en = {
         disclosureTrial: (days, priceLine) => `The first ${days} days are free; then ${priceLine}.`,
         disclosurePrice: (priceLine) => `${priceLine[0].toUpperCase()}${priceLine.slice(1)}.`,
         disclosure:
-            'Charged to your Apple ID and renews automatically at the same price until you cancel. Cancel at least 24 hours before the period ends in Settings > your name > Subscriptions, or from Manage subscription in Expensia.',
+            "Charged to your Apple ID and renews automatically at the same price until you cancel. Cancel at least 24 hours before the period ends in the iPhone's Settings > your name > Subscriptions, or in Expensia: Settings > Expensia Pro > Manage subscription.",
         restore: 'Restore purchases',
         terms: 'Terms',
         privacy: 'Privacy',

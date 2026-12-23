@@ -9,14 +9,22 @@ import { setDevInterceptor } from './apiService'
 //   - the App Store: two products, purchases, Ask to Buy, restore, unfinished transactions that
 //     come back on the next launch until they are finished (as StoreKit does).
 // Turned on with EXPO_PUBLIC_SUBSCRIPTIONS_MOCK=1 in a development build; release builds never
-// use it (__DEV__ is false there). Optional, to try what the server will do once it enforces:
+// use it (__DEV__ is false there). EXPO_PUBLIC_SUBSCRIPTIONS_MOCK=store plays only the App Store
+// and leaves the API to the real server (one started with a verifier that accepts these fake
+// transactions, see docs/subscriptions.md). Optional with =1, to try what the server will do once
+// it enforces:
 //   EXPO_PUBLIC_SUBSCRIPTIONS_MOCK_ENFORCE=required  → AI and data routes answer 402 SUBSCRIPTION_REQUIRED without Pro
 //   EXPO_PUBLIC_SUBSCRIPTIONS_MOCK_ENFORCE=credits   → AI routes answer 402 CREDITS_EXHAUSTED
 //   EXPO_PUBLIC_SUBSCRIPTIONS_MOCK_ASK_TO_BUY=1      → a purchase waits for approval (pending) for a few seconds
-// The signed transactions are fake ("mock." + JSON): the real API refuses them.
+// The signed transactions are fake ("mock." + base64 of the transaction's JSON, the fields named
+// as in Apple's JWSTransactionDecodedPayload): a server checking Apple's signature refuses them.
 
-export const MOCK_SUBSCRIPTIONS = __DEV__ && process.env.EXPO_PUBLIC_SUBSCRIPTIONS_MOCK === '1'
-const ENFORCE = MOCK_SUBSCRIPTIONS ? process.env.EXPO_PUBLIC_SUBSCRIPTIONS_MOCK_ENFORCE ?? '' : ''
+const MODE = __DEV__ ? process.env.EXPO_PUBLIC_SUBSCRIPTIONS_MOCK ?? '' : ''
+/** The App Store is played here */
+export const MOCK_SUBSCRIPTIONS = MODE === '1' || MODE === 'store'
+/** /api/subscriptions and the 402s are played here too */
+const MOCK_API = MODE === '1'
+const ENFORCE = MOCK_API ? process.env.EXPO_PUBLIC_SUBSCRIPTIONS_MOCK_ENFORCE ?? '' : ''
 const ASK_TO_BUY = MOCK_SUBSCRIPTIONS && process.env.EXPO_PUBLIC_SUBSCRIPTIONS_MOCK_ASK_TO_BUY === '1'
 
 const KEY = 'subscriptionMock.v1'
@@ -24,7 +32,8 @@ const DAY = 24 * 60 * 60 * 1000
 const TRIAL_DAYS = 7
 const LIMITS = { trial: 100, pro: 300 }
 
-// { apple: { productId, originalTransactionId, expiresAt, trial } | null  (this Apple ID's subscription)
+// { apple: { productId, originalTransactionId, transactionId, purchasedAt, expiresAt, trial, appAccountToken } | null
+//   (this Apple ID's subscription)
 //   introUsed, unfinished: [purchase], owners: { originalTransactionId: userId } }
 async function load() {
   const raw = await AsyncStorage.getItem(KEY).catch(() => null)
@@ -33,7 +42,21 @@ async function load() {
 }
 const save = (state) => AsyncStorage.setItem(KEY, JSON.stringify(state))
 
-const encode = (claims) => `mock.${btoa(JSON.stringify(claims))}`
+// The transaction as Apple signs it (only the fields the server reads)
+const encode = (apple, appAccountToken) =>
+  `mock.${btoa(
+    JSON.stringify({
+      productId: apple.productId,
+      originalTransactionId: apple.originalTransactionId,
+      transactionId: apple.transactionId,
+      purchaseDate: apple.purchasedAt,
+      expiresDate: apple.expiresAt,
+      signedDate: Date.now(),
+      offerDiscountType: apple.trial ? 'FREE_TRIAL' : undefined,
+      appAccountToken,
+      environment: 'Sandbox',
+    })
+  )}`
 function decode(jws) {
   if (typeof jws !== 'string' || !jws.startsWith('mock.')) return null
   try {
@@ -91,6 +114,9 @@ async function verify(body) {
   const state = await load()
   const owner = state.owners[claims.originalTransactionId]
   if (owner && owner !== String(user?.id)) return refuse(409, 'TRANSACTION_OTHER_ACCOUNT')
+  if (String(claims.appAccountToken ?? '').toLowerCase() !== String(user?.id ?? '').toLowerCase()) {
+    return refuse(403, 'APP_ACCOUNT_TOKEN_MISMATCH')
+  }
   state.owners[claims.originalTransactionId] = String(user?.id)
   await save(state)
   return ok(await me())
@@ -135,7 +161,7 @@ function purchaseOf(apple, appAccountToken, state = 'purchased') {
     originalTransactionIdentifierIOS: apple.originalTransactionId,
     productId: apple.productId,
     purchaseState: state,
-    purchaseToken: state === 'purchased' ? encode({ ...apple, appAccountToken }) : null,
+    purchaseToken: state === 'purchased' ? encode(apple, appAccountToken) : null,
     appAccountToken,
     transactionDate: apple.purchasedAt,
     platform: 'ios',
@@ -178,6 +204,7 @@ export const mockStore = {
       purchasedAt: now,
       trial,
       expiresAt: now + (trial ? TRIAL_DAYS * DAY : sku.endsWith('annual') ? 365 * DAY : 30 * DAY),
+      appAccountToken,
     }
     if (ASK_TO_BUY) setTimeout(() => emit(purchaseOf(apple, appAccountToken, 'pending')), 500)
     setTimeout(async () => {
@@ -209,8 +236,8 @@ export const mockStore = {
   async getAvailablePurchases() {
     const { apple } = await load()
     if (!apple || apple.expiresAt < Date.now()) return []
-    const user = await authService.getBackendUser().catch(() => null)
-    return [purchaseOf(apple, String(user?.id ?? ''))]
+    // StoreKit gives the token the purchase was made with, whoever is signed in now
+    return [purchaseOf(apple, apple.appAccountToken)]
   },
   async showManageSubscriptionsIOS() {
     Alert.alert('App Store (mock)', 'Apple shows its subscription sheet here on a device.')
@@ -218,4 +245,4 @@ export const mockStore = {
   },
 }
 
-if (MOCK_SUBSCRIPTIONS) setDevInterceptor(mockInterceptor)
+if (MOCK_API) setDevInterceptor(mockInterceptor)

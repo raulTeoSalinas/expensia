@@ -27,7 +27,7 @@ import { brandGradient, inkOn } from '@theme/colors'
 import { space } from '@theme/tokens'
 import { showAlert } from '@utils/keyboard'
 import { captureSupported } from '../services/applePayCapture'
-import { planState } from '../services/subscriptionService'
+import { planState, showCredits } from '../services/subscriptionService'
 import { planLabel, showStoreOutcome } from '@utils/plan'
 
 function Badge({ icon, md, color }) {
@@ -304,11 +304,11 @@ const SettingsScreen = () => {
         <Group title={tPro.section}>
           <ListRow
             leading={<Badge icon="sparkles" md="auto_awesome" color={plan.kind === 'problem' ? colors.warning : colors.tintFill} />}
-            title={tPro.name}
+            title={tPro.planRow}
             subtitle={
               verified && planLoading
                 ? '…'
-                : [planLabel(verified ? subscription : null, lang), verified && subscription?.credits?.limit ? tPro.credits(subscription.credits.remaining) : null]
+                : [planLabel(verified ? subscription : null, lang), verified && showCredits(subscription) ? tPro.credits(subscription.credits.remaining) : null]
                     .filter(Boolean)
                     .join(' · ')
             }

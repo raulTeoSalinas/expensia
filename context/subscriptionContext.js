@@ -7,6 +7,7 @@ import { ExpensiaContext } from './expensiaContext'
 import { onCreditsRemaining } from '../services/apiService'
 import { isSyncPaused, onSyncPausedChange, syncAll } from '../services/syncService'
 import {
+  APP_ACCOUNT_TOKEN_MISMATCH,
   fetchSubscription,
   hasPro,
   isTransientError,
@@ -114,6 +115,9 @@ export function SubscriptionProvider({ children }) {
           await store.finish(purchase).catch(() => {})
           return { otherAccount: true }
         }
+        // Bought for another Expensia account (or with no account at all): not finished, so it
+        // reaches that account when it signs in on this iPhone
+        if (e?.code === APP_ACCOUNT_TOKEN_MISMATCH) return { otherAccount: true }
         // No network, a 5xx, a session being renewed: left unfinished, tried again next launch
         if (isTransientError(e)) return { later: true }
         console.log('Verifying the transaction failed:', e?.status, e?.code)
@@ -161,14 +165,15 @@ export function SubscriptionProvider({ children }) {
    * { otherAccount } | { later } | { error }.
    */
   const purchase = useCallback(async (sku) => {
-    if (!userIdRef.current) return { error: true }
+    // The server refuses a purchase without appAccountToken = the account's id: never charge one
+    const token = UUID.test(String(userIdRef.current ?? '')) ? String(userIdRef.current) : null
+    if (!token) return { error: true }
     setPhase('purchasing')
     try {
       const outcome = new Promise((resolve) => {
         settle(null, { cancelled: true }) // a purchase left waiting is over
         waiter.current = { sku, resolve }
       })
-      const token = UUID.test(String(userIdRef.current)) ? String(userIdRef.current) : undefined
       await store.buy(sku, token).catch((e) => {
         settle(sku, store.isUserCancelled(e) ? { cancelled: true } : { error: true })
       })

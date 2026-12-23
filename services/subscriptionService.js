@@ -10,6 +10,12 @@ export const PRODUCT_IDS = [PRODUCTS.monthly, PRODUCTS.annual]
 export const SUBSCRIPTION_REQUIRED = 'SUBSCRIPTION_REQUIRED'
 export const CREDITS_EXHAUSTED = 'CREDITS_EXHAUSTED'
 export const TRANSACTION_OTHER_ACCOUNT = 'TRANSACTION_OTHER_ACCOUNT'
+// verify: the purchase carries another account's appAccountToken, or none (an offer code
+// redeemed in the App Store). It may belong to an account that signs in later: kept unfinished.
+export const APP_ACCOUNT_TOKEN_MISMATCH = 'APP_ACCOUNT_TOKEN_MISMATCH'
+// Other verify codes: 400 INVALID_TRANSACTION and UNKNOWN_PRODUCT (not Apple's, or not ours:
+// an error, left unfinished in case the server was wrong), 503 SUBSCRIPTIONS_NOT_CONFIGURED and
+// VERIFICATION_UNAVAILABLE (try again later, see isTransientError).
 
 /**
  * A request the server refused for the plan: no subscription, or no credits left until
@@ -59,8 +65,8 @@ export async function fetchSubscription() {
 
 /**
  * Hands a StoreKit transaction (its JWS) to the server, which checks Apple's signature and ties
- * the subscription to this account. Resolves the plan as /me gives it. Throws an Error whose
- * `code` is TRANSACTION_OTHER_ACCOUNT when the Apple subscription belongs to another account.
+ * the subscription to this account. Resolves the plan as /me gives it. Throws an Error with the
+ * server's `status` and `code` (see the codes above).
  */
 export async function verifyAppleTransaction(signedTransaction) {
   const res = await callAPI('/api/subscriptions/apple/verify', {
@@ -71,7 +77,7 @@ export async function verifyAppleTransaction(signedTransaction) {
   return res.data
 }
 
-/** Whether a failed verify is worth trying again later (no network, a 5xx, a session to renew) */
+/** Whether a failed verify is worth trying again later (no network, a 5xx such as the 503s, a session to renew) */
 export function isTransientError(error) {
   return error?.errorType === ErrorType.NETWORK || error?.errorType === ErrorType.SERVER || error?.errorType === ErrorType.SESSION_EXPIRED
 }
@@ -104,3 +110,9 @@ export const hasPro = (subscription) => {
   const { kind } = planState(subscription)
   return kind === 'trial' || kind === 'pro' || (kind === 'problem' && subscription?.status === 'grace')
 }
+
+/**
+ * Whether to show the AI credits left. Without a plan the limit is 0, and while the server does
+ * not enforce plans (`enforced: false`) the credits limit nothing, so neither is worth showing.
+ */
+export const showCredits = (subscription) => !!subscription?.enforced && (subscription?.credits?.limit ?? 0) > 0
