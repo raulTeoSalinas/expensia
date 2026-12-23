@@ -5,12 +5,14 @@ Lo que se bloquea lo decide siempre el servidor; la app solo muestra el plan y l
 
 ## Productos
 
-| Producto | Precio | Periodo | Prueba |
-|---|---|---|---|
-| `expensia_pro_monthly` | $69 MXN | 1 mes | 14 días gratis (oferta de introducción) |
-| `expensia_pro_annual` | $549 MXN | 1 año | 14 días gratis (oferta de introducción) |
+| Producto | Nombre (es-MX / en-US) | Precio | Periodo | Nivel | Prueba |
+|---|---|---|---|---|---|
+| `expensia_pro_annual` | Expensia Pro anual / Expensia Pro Annual | $549 MXN | 1 año | 1 | 2 semanas gratis (oferta de introducción) |
+| `expensia_pro_monthly` | Expensia Pro mensual / Expensia Pro Monthly | $69 MXN | 1 mes | 2 | 2 semanas gratis (oferta de introducción) |
 
-Los dos van en el mismo grupo de suscripción, así la prueba se usa una sola vez por Apple ID.
+Los dos van en el grupo "Expensia Pro" (id 22744708) de App Store Connect, así la prueba se usa
+una sola vez por Apple ID. El Apple ID de la app es 6763951338. `storekit/Expensia.storekit`
+copia estos datos para probar en Xcode; si cambian en App Store Connect, hay que cambiarlo igual.
 La app muestra los precios que da StoreKit (`displayPrice`), nunca escritos a mano, y el ahorro
 del plan anual se calcula con esos precios.
 

@@ -18,7 +18,7 @@
   },
   "subscriptionGroups" : [
     {
-      "id" : "21640001",
+      "id" : "22744708",
       "localizations" : [
         {
           "description" : "Sincronización, ExpensAI y MCP",
@@ -52,14 +52,14 @@
             },
             {
               "description" : "Expensia Pro, billed yearly",
-              "displayName" : "Expensia Pro yearly",
+              "displayName" : "Expensia Pro Annual",
               "locale" : "en_US"
             }
           ],
           "productID" : "expensia_pro_annual",
           "recurringSubscriptionPeriod" : "P1Y",
           "referenceName" : "Expensia Pro anual",
-          "subscriptionGroupID" : "21640001",
+          "subscriptionGroupID" : "22744708",
           "type" : "RecurringSubscription",
           "winbackOffers" : [
 
@@ -74,7 +74,7 @@
           ],
           "displayPrice" : "69",
           "familyShareable" : false,
-          "groupNumber" : 1,
+          "groupNumber" : 2,
           "internalID" : "6740000001",
           "introductoryOffer" : {
             "internalID" : "6740000011",
@@ -89,14 +89,14 @@
             },
             {
               "description" : "Expensia Pro, billed monthly",
-              "displayName" : "Expensia Pro monthly",
+              "displayName" : "Expensia Pro Monthly",
               "locale" : "en_US"
             }
           ],
           "productID" : "expensia_pro_monthly",
           "recurringSubscriptionPeriod" : "P1M",
           "referenceName" : "Expensia Pro mensual",
-          "subscriptionGroupID" : "21640001",
+          "subscriptionGroupID" : "22744708",
           "type" : "RecurringSubscription",
           "winbackOffers" : [
 
