@@ -358,7 +358,9 @@ function guarded(task) {
   })
 }
 
-// Whether a full sync is running, for the "Syncing…" indicator
+// Whether a full sync is running, for the "Syncing…" indicator. Not while sync is paused for the
+// plan: such a run only finds out it can't sync, nothing is syncing.
+let running = false
 let syncing = false
 const syncingListeners = new Set()
 
@@ -369,10 +371,16 @@ export function onSyncingChange(listener) {
   return () => syncingListeners.delete(listener)
 }
 
-function setSyncing(value) {
+function showSyncing() {
+  const value = running && !paused
   if (syncing === value) return
   syncing = value
   syncingListeners.forEach(listener => listener(value))
+}
+
+function setSyncing(value) {
+  running = value
+  showSyncing()
 }
 
 // ─── Paused: the plan doesn't include sync ────────────────────────────────────
@@ -394,6 +402,7 @@ function setPaused(value) {
   if (paused === value) return
   paused = value
   pausedListeners.forEach(listener => listener(value))
+  showSyncing()
 }
 
 // The account's plan (/me) says there is no sync before any request does. A request that goes

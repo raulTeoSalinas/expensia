@@ -13,6 +13,7 @@ import {
   fetchSubscription,
   fetchSubscriptionConfig,
   SUBSCRIPTION_CONFIG_KEY,
+  subscriptionKey,
   PLAN_CREDITS,
   PRODUCT_IDS,
   hasPro,
@@ -38,7 +39,7 @@ import { syncTrialReminder } from '@utils/trialReminder'
 
 const SubscriptionContext = createContext(null)
 
-export const subscriptionKey = (userId) => ['subscription', userId ?? null]
+export { subscriptionKey }
 
 // Both products are one App Store subscription group: a transaction of either is the plan's
 const inGroup = (sku) => PRODUCT_IDS.includes(sku)

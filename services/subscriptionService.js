@@ -114,6 +114,9 @@ export async function fetchSubscriptionConfig() {
   }
 }
 
+/** React Query's key for an account's plan (/me) */
+export const subscriptionKey = (userId) => ['subscription', userId ?? null]
+
 /**
  * The signed-in account's plan:
  * { plan: 'free'|'pro', status: 'none'|'trial'|'active'|'grace'|'billing_retry'|'expired'|'revoked',

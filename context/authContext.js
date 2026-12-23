@@ -3,9 +3,13 @@ import { AppState } from 'react-native'
 import { useQueryClient } from '@tanstack/react-query'
 import * as authService from '../services/authService'
 import { fetchUser, refreshTokens } from '../services/apiService'
-import { dropOtherAccountData, initialSync, isSyncPaused, syncAll, wipeLocalData } from '../services/syncService'
+import { dropOtherAccountData, initialSync, isSyncPaused, pauseSync, syncAll, wipeLocalData } from '../services/syncService'
+import { fetchSubscription, hasPro, subscriptionKey } from '../services/subscriptionService'
 import Toast from 'react-native-toast-message'
 import { es, en } from '../utils/languages'
+
+// How long signing in waits for the plan before syncing anyway (a slow /me must not hold the sync)
+const PLAN_WAIT_MS = 4000
 
 const AuthContext = createContext(null)
 
@@ -171,13 +175,23 @@ export function AuthContextProvider({ children }) {
     // The sign-in screen closes now: with thousands of rows the sync takes a while, so it runs
     // in the background behind a "Syncing…" indicator (useSyncing) and the app stays usable.
     const t = (language === 'en' ? en : es).toast
-    Toast.show({ type: 'success', text1: t.loginSuccessTitle, text2: t.loginSyncingSub })
     void syncAfterSignIn(user.id, t)
   }
 
   // Upload what this device made without a session, then pull the account. What could not go
-  // up stays marked and is tried again on the next foreground, as with any sync.
+  // up stays marked and is tried again on the next foreground, as with any sync. The plan comes
+  // first: an account without Pro (plans enforced) has no sync, so nothing says "syncing" and
+  // nothing is tried (the home screen's banner says where the data is).
   async function syncAfterSignIn(userId, t) {
+    const plan = await Promise.race([fetchSubscription().catch(() => null), new Promise((r) => setTimeout(() => r(null), PLAN_WAIT_MS))])
+    if (userRef.current?.id !== userId) return
+    if (plan) qc.setQueryData(subscriptionKey(userId), plan)
+    if (plan?.enforced && !hasPro(plan)) {
+      pauseSync()
+      Toast.show({ type: 'success', text1: t.loginSuccessTitle })
+      return
+    }
+    Toast.show({ type: 'success', text1: t.loginSuccessTitle, text2: t.loginSyncingSub })
     const synced = await initialSync().catch(() => false)
     // Refetch from SQLite so the UI shows the pulled data
     qc.invalidateQueries()

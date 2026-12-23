@@ -70,9 +70,10 @@ const SettingsScreen = () => {
   const verified = isLoggedIn && !needsVerification
   const syncPaused = verified && syncPausedNow && !syncing
   const plan = planState(verified ? subscription : null)
-  // No backup for now: the plan (/me) has no sync, or a request already said so. Logging out
-  // then can't count on the cloud to bring anything back.
-  const backupPaused = verified && (syncPausedNow || (!!subscription?.enforced && !hasPro(subscription)))
+  // No backup for now: the plan (/me) has no sync. Logging out then can't count on the cloud to
+  // bring anything back. Once /me has answered it decides (a purchase just now ends the pause
+  // before any sync does); until then, what the last request said.
+  const backupPaused = verified && (subscription ? !!subscription.enforced && !hasPro(subscription) : syncPausedNow)
   const [logoutPaused, setLogoutPaused] = useState(false)
 
   // How the account signs in. An Apple "Hide My Email" address means nothing to its owner, so
