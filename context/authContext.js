@@ -1,5 +1,4 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react'
-import { AppState } from 'react-native'
 import { useQueryClient } from '@tanstack/react-query'
 import * as authService from '../services/authService'
 import { fetchUser, refreshTokens } from '../services/apiService'
@@ -7,6 +6,7 @@ import { dropOtherAccountData, initialSync, isSyncPaused, pauseSync, syncAll, wi
 import { fetchSubscription, hasPro, subscriptionKey } from '../services/subscriptionService'
 import Toast from 'react-native-toast-message'
 import { es, en } from '../utils/languages'
+import { onForeground } from '../utils/foreground'
 
 // How long signing in waits for the plan before syncing anyway (a slow /me must not hold the sync)
 const PLAN_WAIT_MS = 4000
@@ -135,17 +135,15 @@ export function AuthContextProvider({ children }) {
   // A renewed token may come after the email was confirmed: re-read the account
   useEffect(() => authService.onSessionRefreshed(() => void refreshUser()), [])
 
-  // Full sync whenever the app comes back to the foreground (logged-in only)
+  // Full sync whenever the app comes back from the background (logged-in only). Not when it was
+  // only inactive: Control Center, Face ID or a system sheet bring it straight back.
   useEffect(() => {
     if (!isLoggedIn) return
-    const sub = AppState.addEventListener('change', async (nextState) => {
-      if (nextState === 'active') {
-        await refreshUser()
-        await syncAll().catch(() => false)
-        qc.invalidateQueries()
-      }
+    return onForeground(async () => {
+      await refreshUser()
+      await syncAll().catch(() => false)
+      qc.invalidateQueries()
     })
-    return () => sub.remove()
   }, [isLoggedIn])
 
   // Every way in (password, Apple, sign-up, a verified email, a password reset) ends here

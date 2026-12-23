@@ -66,7 +66,7 @@ const SettingsScreen = () => {
   const t = strings.settingsScreen
   const tPro = strings.subscription
   const lang = user?.language === 'en' ? 'en' : 'es'
-  const { subscription, loading: planLoading, canBuy, canManage, phase, restore, manage, syncPaused: syncPausedNow } = useSubscription()
+  const { subscription, loading: planLoading, canBuy, canManage, phase, restore, manage, syncPaused: syncPausedNow, hasCloudData } = useSubscription()
   const verified = isLoggedIn && !needsVerification
   const syncPaused = verified && syncPausedNow && !syncing
   const plan = planState(verified ? subscription : null)
@@ -198,7 +198,8 @@ const SettingsScreen = () => {
     if (needsVerification) return `${lead} ${t.wipeUnverified}`
     // Backup paused: what is in the cloud stays there but only Pro brings it back, and what was
     // saved here meanwhile goes with the device's copy
-    if (logoutPaused) return [lead, t.wipePaused, unsyncedCount > 0 ? t.wipePausedUnsynced(unsyncedCount) : null].filter(Boolean).join(' ')
+    // ("what's in the cloud stays there" only when there is something there)
+    if (logoutPaused) return [lead, hasCloudData ? t.wipePaused : t.wipePausedLocal, unsyncedCount > 0 ? t.wipePausedUnsynced(unsyncedCount) : null].filter(Boolean).join(' ')
     if (unsyncedCount > 0) return `${lead} ${t.wipeUnsynced(unsyncedCount)}`
     return `${lead} ${t.logoutModalCloudKept}`
   }

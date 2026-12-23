@@ -48,6 +48,10 @@ const PURCHASE_TIMEOUT_MS = 60_000
 // The statuses of an account that had Pro and no longer has it
 const LAPSED = ['expired', 'revoked', 'billing_retry']
 
+// How long a {later} answer stands for a second delivery of the same transaction (the launch
+// replay and the sign-in retry come within moments; a return from the background asks again)
+const LATER_SHARED_MS = 15_000
+
 // A transaction's id, as deliveries and holds know it
 const txId = (purchase) => String(purchase.transactionId ?? purchase.id)
 
@@ -246,7 +250,10 @@ export function SubscriptionProvider({ children }) {
         }
         // No network, a 5xx, a 404 from a server being deployed, a 429, a session being renewed:
         // left unfinished, tried again on the next launch, foreground or reconnection
-        if (isTransientError(e)) return { later: true }
+        if (isTransientError(e)) {
+          remember(id, account, { later: true })
+          return { later: true }
+        }
         // Anything else (a 400, a product the server doesn't sell) would be refused again: left
         // unfinished in case the server was wrong, but not sent again by itself for a day
         console.log('Verifying the transaction failed:', e?.status, e?.code)
@@ -260,8 +267,12 @@ export function SubscriptionProvider({ children }) {
   const deliver = useCallback(
     (purchase, { explicit = false } = {}) => {
       const id = txId(purchase)
+      // Answered moments ago for this account: StoreKit's launch replay and the retry when the
+      // account is known bring it twice. A {later} is only shared for a few seconds, and never
+      // with a purchase or a Restore, which ask again.
       const done = finished.current.get(id)
-      if (done && done.account === userIdRef.current && Date.now() - done.at < 60_000) {
+      const fresh = done && done.account === userIdRef.current && Date.now() - done.at < (done.outcome.later ? LATER_SHARED_MS : 60_000)
+      if (fresh && !(done.outcome.later && explicit)) {
         return Promise.resolve({ ...done.outcome, repeat: true })
       }
       const running = inFlight.current.get(id)
@@ -520,6 +531,8 @@ export function SubscriptionProvider({ children }) {
         retryOffer,
         backup,
         backupDeleteAt,
+        // Whether the account's cloud has data (meaningful without Pro): for the sign-out alert
+        hasCloudData,
         // Whether the account had Pro and lost it (what the Pro reminder waits for)
         lapsed: noBackup && LAPSED.includes(subscription.status),
         phase,
