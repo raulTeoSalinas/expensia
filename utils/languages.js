@@ -388,6 +388,13 @@ export const es = {
     },
     transactionScreen: {
         iaBannerLabel: "Obtenido de IA",
+        // The row into ExpensIA at the end of a new form: lead + "ExpensIA" + end
+        aiNudge: {
+            lead: '¿Flojera de teclear? Díctalo o tómale foto al ticket con ',
+            end: '.',
+            hintAi: 'Abre ExpensIA',
+            hintPro: 'Muestra Expensia Pro',
+        },
         iaBannerTranscript: "Lo que dijiste:",
         headerRegister: "Registra un ",
         headerEdit: "Edita un ",
@@ -1324,6 +1331,12 @@ export const en = {
     },
     transactionScreen: {
         iaBannerLabel: "AI-generated",
+        aiNudge: {
+            lead: 'Tired of typing? Say it or snap the receipt with ',
+            end: '.',
+            hintAi: 'Opens ExpensAI',
+            hintPro: 'Shows Expensia Pro',
+        },
         iaBannerTranscript: "You said:",
         headerRegister: "Register ",
         headerEdit: "Edit ",

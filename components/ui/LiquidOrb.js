@@ -50,10 +50,11 @@ function Blob({ clock, level, energy, size, blob, color }) {
 /**
  * Liquid orb, the face of ExpensAI: brand-colored blobs swirling inside a glassy sphere that wobbles.
  * `active` speeds the swirl up and warms it (listening); `level` (a shared value, 0..1) makes it swell
- * and churn with the voice. Children are drawn centered on top (e.g. the mic icon).
- * @param {{ size?: number, glow?: boolean, active?: boolean, level?: import('react-native-reanimated').SharedValue<number>, style?: any, children?: any }} props
+ * and churn with the voice. Children are drawn centered on top (e.g. the mic icon). `still` holds it
+ * where it is: for a small orb that shouldn't move (Reduce Motion, a screen that's not in front).
+ * @param {{ size?: number, glow?: boolean, active?: boolean, still?: boolean, level?: import('react-native-reanimated').SharedValue<number>, style?: any, children?: any }} props
  */
-export default function LiquidOrb({ size = 132, glow = true, active = false, level: levelProp, style, children }) {
+export default function LiquidOrb({ size = 132, glow = true, active = false, still = false, level: levelProp, style, children }) {
   const colors = useColors()
   const reduceMotion = useReducedMotion()
   const clock = useSharedValue(0)
@@ -67,11 +68,14 @@ export default function LiquidOrb({ size = 132, glow = true, active = false, lev
 
   // Reduce Motion keeps the orb alive but slow
   const base = reduceMotion ? 0.3 : 1
-  useFrameCallback((frame) => {
+  const ticking = useFrameCallback((frame) => {
     const dt = Math.min(frame.timeSincePreviousFrame ?? 16, 64)
     const speed = base * (1 + energy.value * 1.6)
     clock.value = (clock.value + (dt / LOOP_MS) * speed) % 1
-  })
+  }, !still)
+  useEffect(() => {
+    ticking.setActive(!still)
+  }, [still])
 
   // A gentle squash and stretch, so the sphere feels like it's made of liquid rather than glass
   const wobble = useAnimatedStyle(() => {

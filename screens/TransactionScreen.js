@@ -1,6 +1,7 @@
 import { use, useEffect, useMemo, useRef, useState } from 'react'
 import { StyleSheet, TextInput, View } from 'react-native'
-import { router, Stack, useLocalSearchParams } from 'expo-router'
+import { router, Stack, useIsFocused, useLocalSearchParams } from 'expo-router'
+import Animated, { FadeIn, FadeOut, useReducedMotion } from 'react-native-reanimated'
 import * as SecureStore from 'expo-secure-store'
 import { useQueryClient } from '@tanstack/react-query'
 import Text from '@components/Text'
@@ -14,6 +15,7 @@ import {
     AmountInput,
     HapticPressable,
     Icon,
+    LiquidOrb,
     MappedIcon,
     Screen,
     formatAmountInput,
@@ -35,6 +37,8 @@ import AccountTile from '@components/AccountTile'
 import TransferDetail from '@components/TransferDetail'
 import { cardPaymentHint, isTransferCategory } from '@utils/transfers'
 import { useColors } from '@context/themeContext'
+import { useAuth } from '@context/authContext'
+import { useSubscription } from '@context/subscriptionContext'
 import { font, space } from '@theme/tokens'
 
 // Editorial spec sheet: each field is a numbered small-caps label over a large value, set
@@ -80,6 +84,39 @@ function Field({ index, label, value, icon, iconColor, iconInk, onPress }) {
     )
 }
 
+/**
+ * A quiet way into ExpensIA at the end of a new transaction's form: the orb, one line, a chevron.
+ * `pro`: the account can use the AI (to ExpensIA); otherwise it leads to the paywall.
+ */
+function AiNudge({ copy, lang, pro, onPress }) {
+    const colors = useColors()
+    const reduceMotion = useReducedMotion()
+    const focused = useIsFocused()
+    const tag = lang === 'en' ? 'AI' : 'IA'
+    return (
+        <Animated.View entering={FadeIn.duration(200)} exiting={FadeOut.duration(150)}>
+            <HapticPressable
+                haptic="light"
+                pressScale={0.98}
+                onPress={onPress}
+                accessibilityRole="button"
+                accessibilityLabel={`${copy.lead}Expens${tag}${copy.end}`}
+                accessibilityHint={pro ? copy.hintAi : copy.hintPro}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, paddingVertical: space.s }}
+            >
+                <LiquidOrb size={24} glow={false} still={reduceMotion || !focused} />
+                <Text variant="subhead" color="secondaryLabel" style={{ flex: 1 }}>
+                    {copy.lead}
+                    <Text variant="subhead" weight="bold">Expens</Text>
+                    <Text variant="subhead" weight="bold" color="tint">{tag}</Text>
+                    {copy.end}
+                </Text>
+                <Icon name="chevron.right" md="chevron_right" size={13} color={colors.tertiaryLabel} weight="semibold" />
+            </HapticPressable>
+        </Animated.View>
+    )
+}
+
 // Shrinks the hero amount as digits are added so it never wraps on a phone.
 const amountSize = (v) => {
     const n = String(v ?? '').length
@@ -108,6 +145,8 @@ const TransactionScreen = () => {
     const idTransactionClicked = route.params?.id ?? null
     const { data: existingTx } = useTransaction(idTransactionClicked)
     const strings = user?.language === 'en' ? en : es
+    const { isLoggedIn } = useAuth()
+    const { needsPro, proOffered, planReady } = useSubscription()
 
     // Route params for AI prefill
     const prefillAmount          = route.params?.prefillAmount          ?? null
@@ -162,6 +201,8 @@ const TransactionScreen = () => {
     const [isSaving, setIsSaving] = useState(false)
     const [txtEmpyLoad, setTxtEmptyLoad] = useState(true)
     const [prefilled, setPrefilled] = useState(false)
+    // Whether the account, category or date was picked by hand (the ExpensIA row hides then)
+    const [picked, setPicked] = useState(false)
 
     // Resolved last-used account object for the current type (null if deleted or not set)
     const lastUsedAccount = useMemo(() => {
@@ -425,6 +466,17 @@ const TransactionScreen = () => {
         })
     }
 
+    // ExpensIA from the form: only for a new transaction typed by hand, while nothing has been
+    // written or picked yet (leaving loses nothing), and for an account that can use the AI or
+    // buy Pro. Without an account the AI isn't there at all (as in TypeTransactionScreen).
+    const aiPro = !needsPro
+    const showAiNudge = !idTransactionClicked && !hasAIPrefill && !pendingId && isLoggedIn && planReady
+        && (aiPro || proOffered) && !text && !txtDescription.trim() && !picked
+    const openAi = () => {
+        if (aiPro) router.replace('/ai-transactions')
+        else router.push({ pathname: '/paywall', params: { source: 'form' } })
+    }
+
     return (
         <Screen contentStyle={{ gap: space.xxl, paddingTop: space.l }}>
             <Stack.Screen options={{ title: '' }} />
@@ -551,6 +603,8 @@ const TransactionScreen = () => {
                 </View>
             ) : null}
 
+            {showAiNudge ? <AiNudge copy={t.aiNudge} lang={lang} pro={aiPro} onPress={openAi} /> : null}
+
             {idTransactionClicked && existingTx ? (
                 <SyncStatusRow entity="transaction" localId={existingTx.id} syncStatus={existingTx.syncStatus} />
             ) : null}
@@ -572,7 +626,7 @@ const TransactionScreen = () => {
                 modalVisible={modalSelectCategoryVisible}
                 setModalVisible={setModalSelectCategoryVisible}
                 selectedValue={selectedCategory}
-                handleSelectedModal={setSelectedCategory}
+                handleSelectedModal={(c) => { setPicked(true); setSelectedCategory(c) }}
                 type={typeTrans}
             />
             <ModalSelect
@@ -580,14 +634,14 @@ const TransactionScreen = () => {
                 setModalVisible={setModalSelectVisible}
                 data={accounts}
                 selectedValue={selectedValue ?? {}}
-                handleSelectedModal={setSelectedValue}
+                handleSelectedModal={(a) => { setPicked(true); setSelectedValue(a) }}
                 lastUsedAccount={lastUsedAccount}
             />
             <ModalDate
                 modalVisible={modalDateVisible}
                 setModalVisible={setModalDateVisible}
                 selectedDate={selectedDate}
-                setSelectedDate={setSelectedDate}
+                setSelectedDate={(d) => { setPicked(true); setSelectedDate(d) }}
                 title={t.dateLabel}
             />
             <ModalDelete
