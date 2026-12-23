@@ -55,6 +55,7 @@ export async function loadProducts() {
   const store = impl()
   if (!store || !(await connectStore())) return []
   const products = (await store.fetchProducts({ skus: PRODUCT_IDS, type: 'subs' })) ?? []
+  if (__DEV__) logIntroOffers(products)
   return products
     .filter((p) => PRODUCT_IDS.includes(p.id))
     .map((p) => {
@@ -73,13 +74,34 @@ export async function loadProducts() {
     })
 }
 
+// Development only: what StoreKit says of each plan's free trial, to tell in Metro why the paywall
+// shows "Subscribe" instead of the trial (no intro offer for this storefront vs. not eligible)
+function logIntroOffers(products) {
+  for (const p of products) {
+    console.log('[store] intro offer', p.id, {
+      mode: p.introductoryPricePaymentModeIOS,
+      price: p.introductoryPriceIOS,
+      unit: p.introductoryPriceSubscriptionPeriodIOS,
+      periods: p.introductoryPriceNumberOfPeriodsIOS,
+      group: p.subscriptionGroupIdIOS,
+      offers: (p.subscriptionOffers ?? []).map((o) => ({ id: o.id, type: o.type, paymentMode: o.paymentMode, period: o.period })),
+    })
+  }
+}
+
 /** Whether this Apple ID can still take the free trial of the group (once per group) */
 export async function introOfferEligible(groupId) {
   const store = impl()
-  if (!store || !groupId) return false
+  if (!store || !groupId) {
+    if (__DEV__) console.log('[store] intro eligibility: not asked', { store: !!store, groupId })
+    return false
+  }
   try {
-    return !!(await store.isEligibleForIntroOfferIOS(groupId))
-  } catch {
+    const eligible = !!(await store.isEligibleForIntroOfferIOS(groupId))
+    if (__DEV__) console.log('[store] intro eligibility', groupId, eligible)
+    return eligible
+  } catch (e) {
+    if (__DEV__) console.log('[store] intro eligibility failed', groupId, e?.code, e?.message)
     return false
   }
 }
