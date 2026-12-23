@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Linking, ScrollView, useWindowDimensions, View } from 'react-native'
+import { ActivityIndicator, Linking, Platform, ScrollView, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withSequence, withSpring, withTiming } from 'react-native-reanimated'
 import { router, useIsFocused, useNavigation, useRoute } from 'expo-router'
@@ -535,8 +535,9 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
               <Button title={t.retry} variant="glass" size="s" fullWidth={false} onPress={retryOffer} />
             </View>
           ) : !canBuy ? (
+            // On an iPhone whose build has no store, "only on iPhone" would be wrong
             <Text variant="callout" color="secondaryLabel">
-              {t.unavailable}
+              {Platform.OS === 'ios' && !canManage ? t.storeUnavailable : t.unavailable}
             </Text>
           ) : taken && verified ? (
             <Card style={{ gap: space.xs }}>
