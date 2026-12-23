@@ -794,6 +794,19 @@ export const es = {
         timelineDay: (n) => `Día ${n}`,
         timelineRemind: 'Te avisamos',
         timelineCharge: (price) => `Se cobra ${price}`,
+        // The paywall's hero: an expense dictated and recorded, in a loop
+        demo: {
+            a11y: 'Ejemplo: dices «Café 85» y el gasto queda registrado.',
+            label: 'EJEMPLO',
+            said: 'Café 85',
+            name: 'Café',
+            category: 'Comida',
+            amount: '$85.00',
+            rows: [
+                ['Súper', 'Despensa', '$420.00'],
+                ['Gasolina', 'Transporte', '$650.00'],
+            ],
+        },
         ctaTrial: (days) => `Empezar mis ${days} días gratis`,
         ctaSubscribe: 'Suscribirme',
         // The fine print under the button. `price` with its currency: "$549 MXN"
@@ -1727,6 +1740,18 @@ export const en = {
         timelineDay: (n) => `Day ${n}`,
         timelineRemind: 'We remind you',
         timelineCharge: (price) => `${price} is charged`,
+        demo: {
+            a11y: 'Example: you say "Coffee 85" and the expense is recorded.',
+            label: 'EXAMPLE',
+            said: 'Coffee 85',
+            name: 'Coffee',
+            category: 'Food',
+            amount: '$85.00',
+            rows: [
+                ['Groceries', 'Food', '$420.00'],
+                ['Gas', 'Transport', '$650.00'],
+            ],
+        },
         ctaTrial: (days) => `Start my ${days} free days`,
         ctaSubscribe: 'Subscribe',
         // Non-breaking spaces (\u00A0) keep "14 days", "$549 MXN" and "24 h" on one line
