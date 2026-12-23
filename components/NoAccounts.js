@@ -13,8 +13,9 @@ import { space } from '@theme/tokens'
  * (the cloud is locked, so nothing comes down) or a fresh start. Everything still works on the
  * device, so it says so and lets the first account be added.
  *   - `onCreate`: a "Create account" button (the picker has no add rows of its own).
- *   - With the backup paused, one quiet line says the cloud's accounts come back with Pro, so
- *     the person knows they were not lost (and why the ones made here are new ones).
+ *   - With the backup paused, a quiet note says the cloud's accounts come back with Pro, so the
+ *     person knows they were not lost, and that one made here stays apart from them (sync does
+ *     not merge accounts by name: a new "Banco" would sit next to the cloud's "Banco").
  */
 export default function NoAccounts({ onCreate }) {
   const colors = useColors()
@@ -33,9 +34,10 @@ export default function NoAccounts({ onCreate }) {
       </View>
       {onCreate ? <Button title={t.emptyAccountsCreate} icon="plus" iconMd="add" size="m" fullWidth={false} style={{ alignSelf: 'center' }} onPress={onCreate} /> : null}
       {cloudLocked ? (
-        <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center', gap: space.xs }}>
-          <Icon name="icloud" md="cloud" size={14} color={colors.secondaryLabel} />
-          <Text variant="footnote" color="secondaryLabel">{t.emptyAccountsCloud}</Text>
+        <View style={{ alignItems: 'center', gap: space.xs, paddingHorizontal: space.m }}>
+          <Text variant="footnote" color="secondaryLabel" style={{ textAlign: 'center' }}>
+            {t.emptyAccountsCloud} {t.emptyAccountsSeparate}
+          </Text>
           <HapticPressable haptic="light" hitSlop={10} onPress={openPro} accessibilityRole="button" accessibilityLabel={`${t.emptyAccountsPro}. ${t.emptyAccountsCloud}`}>
             <Text variant="footnote" weight="bold" style={{ color: colors.tint }}>{t.emptyAccountsPro}</Text>
           </HapticPressable>

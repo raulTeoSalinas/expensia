@@ -261,6 +261,7 @@ export const es = {
         emptyAccountsHint: "Agrega una para empezar a registrar tus gastos.",
         emptyAccountsCreate: "Crear cuenta",
         emptyAccountsCloud: "Tus cuentas en la nube vuelven con Pro.",
+        emptyAccountsSeparate: "Las que agregues aquí quedarán aparte.",
         emptyAccountsPro: "Ver Pro",
     },
     typeTransactionScreen: {
@@ -1192,6 +1193,7 @@ export const en = {
         emptyAccountsHint: "Add one to start tracking your expenses.",
         emptyAccountsCreate: "Create account",
         emptyAccountsCloud: "Your cloud accounts come back with Pro.",
+        emptyAccountsSeparate: "Ones you add here stay separate.",
         emptyAccountsPro: "See Pro",
     },
     typeTransactionScreen: {
