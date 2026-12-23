@@ -1293,6 +1293,17 @@ export async function retryItem(entity, localId) {
 // ─── Before logging out ───────────────────────────────────────────────────────
 
 // How many records have a change the server does not have yet: rows not synced, plus synced
+// Whether this device has rows that reached the cloud once (they have a backendId): the account's
+// backup has data even if the plan never had Pro (accounts from before plans were charged).
+export async function hasCloudCopies() {
+  const row = await queryOneSQL(
+    `SELECT EXISTS(SELECT 1 FROM accounts WHERE backendId IS NOT NULL)
+         OR EXISTS(SELECT 1 FROM transactions WHERE backendId IS NOT NULL)
+         OR EXISTS(SELECT 1 FROM custom_categories WHERE backendId IS NOT NULL) AS found`
+  )
+  return !!row?.found
+}
+
 // (or deleted) rows with something queued, plus rows deleted before their create was answered
 // (a tombstone: the server may still have them). A record counts once, however many of its
 // changes wait: a pending row with a queued edit is one change for the user, not two.

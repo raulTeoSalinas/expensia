@@ -4,7 +4,7 @@ import Toast from 'react-native-toast-message'
 import { useAuth } from './authContext'
 import { ExpensiaContext } from './expensiaContext'
 import { onCreditsRemaining } from '../services/apiService'
-import { isSyncPaused, onSyncPausedChange, pauseSync, syncAll } from '../services/syncService'
+import { hasCloudCopies, isSyncPaused, onSyncPausedChange, pauseSync, syncAll } from '../services/syncService'
 import { useNetworkStatus } from '../hooks/useNetworkStatus'
 import { onForeground } from '@utils/foreground'
 import {
@@ -470,17 +470,35 @@ export function SubscriptionProvider({ children }) {
     else if (backupAllowed === 'yes' && isSyncPaused()) void syncAll().catch(() => false).then(() => qc.invalidateQueries())
   }, [backupAllowed])
 
-  // How the home screen speaks of the backup: 'paused' for an account that had Pro and lost it
-  // (expired, revoked, a payment Apple keeps retrying), 'billing' for that last one, 'local' for
-  // one that never had it. null with Pro, without an account, or while plans aren't enforced.
-  const backup =
-    owner && subscription?.enforced && !hasPro(subscription)
-      ? subscription.status === 'billing_retry'
-        ? 'billing'
-        : LAPSED.includes(subscription.status)
-          ? 'paused'
-          : 'local'
-      : null
+  // How the home screen speaks of the backup: 'paused' for an account whose data is in the cloud
+  // without Pro to sync it (it had Pro and lost it, or it synced before plans were charged),
+  // 'billing' for a payment Apple keeps retrying, 'local' for one with nothing in the cloud.
+  // null with Pro, without an account, or while plans aren't enforced.
+  // Whether the cloud has data: /me's backup.hasCloudData when the server says it; otherwise rows
+  // on this iPhone that reached the cloud once (a new iPhone has none: only the server can tell).
+  const noBackup = !!owner && !!subscription?.enforced && !hasPro(subscription)
+  const [cloudCopies, setCloudCopies] = useState(false)
+  useEffect(() => {
+    if (!noBackup) return
+    let live = true
+    void hasCloudCopies()
+      .then((found) => live && setCloudCopies(found))
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [noBackup, owner])
+  const cloudFlag = subscription?.backup?.hasCloudData
+  const hasCloudData = typeof cloudFlag === 'boolean' ? cloudFlag : cloudCopies
+  const backup = noBackup
+    ? subscription.status === 'billing_retry'
+      ? 'billing'
+      : LAPSED.includes(subscription.status) || hasCloudData
+        ? 'paused'
+        : 'local'
+    : null
+  // When the server deletes the paused backup, if it says (/me's backup.deleteAt)
+  const backupDeleteAt = backup === 'paused' || backup === 'billing' ? subscription?.backup?.deleteAt ?? null : null
 
   return (
     <SubscriptionContext
@@ -501,6 +519,9 @@ export function SubscriptionProvider({ children }) {
         offerState,
         retryOffer,
         backup,
+        backupDeleteAt,
+        // Whether the account had Pro and lost it (what the Pro reminder waits for)
+        lapsed: noBackup && LAPSED.includes(subscription.status),
         phase,
         purchase,
         restore,

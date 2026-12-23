@@ -19,9 +19,11 @@ let armed = true
  * Never for an account that never had Pro, and never over another screen.
  */
 export default function useProReminder() {
-  const { backup, canBuy, canManage, planReady } = useSubscription()
+  const { backup, lapsed, canBuy, canManage, planReady } = useSubscription()
   const focused = useIsFocused()
-  const due = (backup === 'paused' && canBuy) || (backup === 'billing' && canManage)
+  // 'paused' also covers an account that synced before plans were charged and never had Pro:
+  // its banner says so, but the paywall doesn't come up by itself for it
+  const due = (backup === 'paused' && lapsed && canBuy) || (backup === 'billing' && canManage)
   const state = useRef({})
   state.current = { focused, due, planReady }
 

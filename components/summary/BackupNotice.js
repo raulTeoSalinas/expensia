@@ -5,25 +5,30 @@ import Text from '@components/Text'
 import { HapticPressable, IconBadge, Panel } from '@components/ui'
 import { useSubscription } from '@context/subscriptionContext'
 import { useColors } from '@context/themeContext'
-import { useTranslation } from '@hooks/useTranslation'
-import { openProSheet } from '@utils/plan'
+import { useLanguage, useTranslation } from '@hooks/useTranslation'
+import { formatPlanDate, openProSheet } from '@utils/plan'
 import { inkOn } from '@theme/colors'
 import { space } from '@theme/tokens'
 
 /**
  * Home's note while the account has no backup (signed in, plans enforced, no Pro). Fixed and
  * quiet: it says where the data is and leads to Pro, nothing more.
- *   - 'paused': had Pro and lost it. "Your backup is paused", to Pro's backup sheet.
+ *   - 'paused': its data is in the cloud with no Pro to sync it (had Pro and lost it, or synced
+ *     before plans were charged). "Your backup is paused", to Pro's backup sheet. With the date
+ *     the server deletes it, when the server says one.
  *   - 'billing': Apple keeps retrying the payment. To the paywall, which shows the plan with
  *     "Manage subscription" instead of selling it again.
- *   - 'local': never had Pro. No "paused": its data has only ever been on this iPhone.
+ *   - 'local': nothing in the cloud. No "paused": its data has only ever been on this iPhone.
  */
 export default function BackupNotice() {
   const colors = useColors()
   const t = useTranslation().subscription.backup
-  const { backup } = useSubscription()
+  const lang = useLanguage()
+  const { backup, backupDeleteAt } = useSubscription()
   if (!backup) return null
   const copy = t[backup]
+  const keptUntil = backupDeleteAt ? formatPlanDate(backupDeleteAt, lang) : ''
+  const body = keptUntil ? `${copy.body} ${t.keptUntil(keptUntil)}` : copy.body
   const open = () => (backup === 'billing' ? router.push({ pathname: '/paywall', params: { source: 'sync' } }) : openProSheet('sync'))
   return (
     <Animated.View entering={FadeIn} exiting={FadeOut}>
@@ -40,7 +45,7 @@ export default function BackupNotice() {
               {copy.title}
             </Text>
             <Text variant="footnote" color="secondaryLabel">
-              {copy.body}
+              {body}
             </Text>
           </View>
           <HapticPressable
