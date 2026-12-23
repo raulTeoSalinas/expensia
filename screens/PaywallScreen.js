@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Linking, ScrollView, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withSequence, withSpring, withTiming } from 'react-native-reanimated'
-import { router, useIsFocused } from 'expo-router'
+import { router, useIsFocused, useNavigation, useRoute } from 'expo-router'
 import Text from '@components/Text'
 import Aurora from '@components/paywall/Aurora'
 import ProDemo, { FULL_MIN, HERO_MAX, HERO_MIN, sceneLight, scenesOf, useDemoClock } from '@components/paywall/ProDemo'
@@ -25,12 +25,13 @@ import { gutter, radius, space } from '@theme/tokens'
 
 const BENEFIT_ICONS = {
   voice: { name: 'mic.fill', md: 'mic' },
+  photo: { name: 'camera.fill', md: 'photo_camera' },
   pdf: { name: 'doc.text.fill', md: 'description' },
   sync: { name: 'icloud.fill', md: 'cloud' },
 }
-const BENEFITS = ['voice', 'pdf', 'sync', 'credits']
+const BENEFITS = ['voice', 'photo', 'pdf', 'sync', 'credits']
 // The benefits each entry leads with: its own, and for the AI features the credits right after
-const LEADS = { voice: ['voice', 'credits'], photo: ['voice', 'credits'], pdf: ['pdf', 'credits'], chat: ['credits'], sync: ['sync'] }
+const LEADS = { voice: ['voice', 'credits'], photo: ['photo', 'credits'], pdf: ['pdf', 'credits'], chat: ['credits'], sync: ['sync'] }
 // Below this height (iPhone SE, 667 pt) the spacing tightens so the trial timeline shows whole
 // above the button without scrolling; taller iPhones keep the regular spacing
 const COMPACT_HEIGHT = 700
@@ -117,11 +118,21 @@ function PlanCard({ product, selected, onSelect, name, perShort, equivalent, bad
         <Animated.View
           pointerEvents="none"
           style={[
-            { position: 'absolute', inset: -2, borderRadius: radius.xl, borderCurve: 'continuous', borderWidth: 2, borderColor: colors.tint, boxShadow: `0 0 18px ${colors.tint}` },
+            {
+              position: 'absolute',
+              inset: -2,
+              borderRadius: radius.xl,
+              borderCurve: 'continuous',
+              borderWidth: 2,
+              borderColor: colors.tint,
+              boxShadow: `0 0 18px ${colors.tint}`,
+            },
             glowStyle,
           ]}
         />
-        <View style={{ width: 20, height: 20, borderRadius: 10, borderWidth: selected ? 6 : 1.5, borderColor: selected ? colors.tint : colors.tertiaryLabel }} />
+        <View
+          style={{ width: 20, height: 20, borderRadius: 10, borderWidth: selected ? 6 : 1.5, borderColor: selected ? colors.tint : colors.tertiaryLabel }}
+        />
         <View style={{ flex: 1, gap: 2 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s, flexWrap: 'wrap' }}>
             <Text variant="headline">{name}</Text>
@@ -167,7 +178,18 @@ function TimelineDot({ color, at, reduce }) {
   }, [])
   const style = useAnimatedStyle(() => ({ opacity: Math.min(1, fill.get() * 1.5), transform: [{ scale: 0.3 + 0.7 * fill.get() }] }))
   return (
-    <View style={{ width: 16, height: 16, borderRadius: 8, borderWidth: 3, borderColor: color, backgroundColor: colors.background, alignItems: 'center', justifyContent: 'center' }}>
+    <View
+      style={{
+        width: 16,
+        height: 16,
+        borderRadius: 8,
+        borderWidth: 3,
+        borderColor: color,
+        backgroundColor: colors.background,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
       <Animated.View style={[{ width: 6, height: 6, borderRadius: 3, backgroundColor: color }, style]} />
     </View>
   )
@@ -190,7 +212,10 @@ function TrialTimeline({ days, price, credits, t, reduce }) {
   return (
     <View accessible accessibilityLabel={`${t.timelineLabel}: ${steps.map((s) => `${s.label}, ${s.body}`).join('; ')}`}>
       <Animated.View
-        style={[{ position: 'absolute', left: '16%', right: '16%', top: 7, height: 2, borderRadius: 1, backgroundColor: colors.separator, transformOrigin: 'left' }, lineStyle]}
+        style={[
+          { position: 'absolute', left: '16%', right: '16%', top: 7, height: 2, borderRadius: 1, backgroundColor: colors.separator, transformOrigin: 'left' },
+          lineStyle,
+        ]}
       />
       <View style={{ flexDirection: 'row' }}>
         {steps.map((step, i) => (
@@ -222,8 +247,11 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
   const colors = useColors()
   const insets = useSafeAreaInsets()
   // A link that opens the app on the paywall leaves nothing behind it: then it's the stack's first
-  // screen, a full page rather than a sheet, and it has to keep clear of the status bar itself
-  const [sheet] = useState(() => asSheet && router.canGoBack())
+  // screen, a full page rather than a sheet, and it has to keep clear of the status bar itself.
+  // (canGoBack() can't tell: on a sheet's first render the stack doesn't list it yet.)
+  const navigation = useNavigation()
+  const route = useRoute()
+  const [sheet] = useState(() => asSheet && navigation.getState()?.routes?.[0]?.key !== route.key)
   const compact = useWindowDimensions().height < COMPACT_HEIGHT
   // As a page sheet it starts lower still, so it tightens one step more
   const tight = compact && sheet
@@ -247,11 +275,15 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
   const [viewportHeight, setViewportHeight] = useState(0)
   const [topHeight, setTopHeight] = useState(0)
   const [plansHeight, setPlansHeight] = useState(0)
-  // With the trial's timeline a tall screen is a bit fuller: slightly tighter spacing leaves room
-  // for the demo's one-row form
+  // Five benefits leave the demo little room, so on tall screens the spacing stays snug, and with
+  // the trial's timeline a step snugger (and the title a size smaller) so its one-row form fits
   const dense = !compact && !!(trialDays && selected)
-  const gap = tight ? space.s : compact ? space.m : dense ? space.l : space.xl
-  const room = viewportHeight - (footerHeight + space.l) - topHeight - plansHeight - 2 * gap
+  const gap = compact || dense ? space.s : space.l
+  // Room kept above the button's own fade
+  const tail = compact ? space.l : space.s
+  // Benefit icons: a size smaller on small screens, where five rows have to fit with the plans
+  const mark = compact ? 24 : 28
+  const room = viewportHeight - (footerHeight + tail) - topHeight - plansHeight - 2 * gap
   // The full demo (with its list) when it fits, else its one row at its own height; none on
   // small screens
   const measured = !compact && viewportHeight > 0 && topHeight > 0 && plansHeight > 0
@@ -408,7 +440,15 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
     <View style={[{ flex: 1 }, screenBackground()]}>
       <Aurora running={running} />
       {/* The X is there from the first frame, in a row of its own: it never covers the text */}
-      <View style={{ flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: gutter, paddingTop: sheet ? (tight ? space.s : space.l) : insets.top + space.s, paddingBottom: space.xs }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          justifyContent: 'flex-end',
+          paddingHorizontal: gutter,
+          paddingTop: sheet ? (tight ? space.s : space.l) : insets.top + space.s,
+          paddingBottom: space.xs,
+        }}
+      >
         <GlassIconButton icon="xmark" md="close" size={40} color={colors.label} accessibilityLabel={t.close} onPress={close} />
       </View>
 
@@ -416,16 +456,16 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
         style={{ flex: 1 }}
         showsVerticalScrollIndicator={false}
         onLayout={(e) => setViewportHeight(e.nativeEvent.layout.height)}
-        contentContainerStyle={{ flexGrow: 1, paddingHorizontal: gutter, gap, paddingBottom: footerHeight + space.l }}
+        contentContainerStyle={{ flexGrow: 1, paddingHorizontal: gutter, gap, paddingBottom: footerHeight + tail }}
       >
         {/* Without the demo, the room left goes above the title, so the plans sit right over the button */}
         {heroHeight ? null : <View style={{ flexGrow: 1 }} />}
 
         <View style={{ gap }} onLayout={(e) => setTopHeight(e.nativeEvent.layout.height)}>
-          <WordsHeading source={source} size={tight ? 28 : compact ? 30 : 34} reduce={reduceMotion} />
+          <WordsHeading source={source} size={compact ? 28 : dense ? 30 : 34} reduce={reduceMotion} />
 
           {/* One line each, the source's own benefit first */}
-          <View style={{ gap: compact || dense ? space.xs : space.s }}>
+          <View style={{ gap: space.xs }}>
             {benefitOrder.map((key, i) => (
               <Animated.View
                 key={key}
@@ -436,10 +476,10 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
                   <BenefitMark clock={demoClock} scenes={scenesOf(key)} lighting={lighting} round={key === 'credits'}>
                     {key === 'credits' ? (
                       // The AI's own face, as in the chat; still with Reduce Motion or off screen
-                      <LiquidOrb size={28} glow={false} still={!running} />
+                      <LiquidOrb size={mark} glow={false} still={!running} />
                     ) : (
-                      <ColorTile color={colors.tintFill} size={28}>
-                        <Icon name={BENEFIT_ICONS[key].name} md={BENEFIT_ICONS[key].md} size={14} color={inkOn(colors.tintFill)} />
+                      <ColorTile color={colors.tintFill} size={mark}>
+                        <Icon name={BENEFIT_ICONS[key].name} md={BENEFIT_ICONS[key].md} size={mark / 2} color={inkOn(colors.tintFill)} />
                       </ColorTile>
                     )}
                   </BenefitMark>
@@ -464,7 +504,7 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
         <Animated.View
           entering={rise(reduceMotion, ENTRANCE.plans, 18, 420)}
           onLayout={(e) => setPlansHeight(e.nativeEvent.layout.height)}
-          style={{ gap: compact ? space.s : dense ? space.m : space.l }}
+          style={{ gap: compact || dense ? space.s : space.l }}
         >
           {active ? (
             <Card style={{ gap: space.xs }}>
@@ -519,7 +559,9 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
                 {annual ? planCard(annual, t.annual) : null}
                 {monthly ? planCard(monthly, t.monthly) : null}
               </View>
-              {trialDays && selected ? <TrialTimeline days={trialDays} price={shortPrice(selected)} credits={planCredits.trial} t={t} reduce={reduceMotion} /> : null}
+              {trialDays && selected ? (
+                <TrialTimeline days={trialDays} price={shortPrice(selected)} credits={planCredits.trial} t={t} reduce={reduceMotion} />
+              ) : null}
             </>
           )}
         </Animated.View>

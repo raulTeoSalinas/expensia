@@ -15,11 +15,11 @@ export const easeInOutFn = Easing.bezierFn(0.77, 0, 0.175, 1)
 export const ENTRANCE = {
   word: 55,
   benefits: 260,
-  benefitStep: 70,
-  demo: 520,
-  plans: 640,
-  cta: 800,
-  timeline: 860,
+  benefitStep: 60,
+  demo: 580,
+  plans: 700,
+  cta: 860,
+  timeline: 920,
 }
 
 /** Fades in while rising a few points */

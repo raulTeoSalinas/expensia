@@ -775,6 +775,7 @@ export const es = {
         },
         benefits: {
             voice: 'Dicta tus gastos',
+            photo: 'Tómale foto a tu ticket',
             pdf: 'Importa tu estado de cuenta',
             sync: 'Respaldo en todos tus dispositivos',
             credits: (n) => `${n} créditos de IA al mes`,
@@ -1734,6 +1735,7 @@ export const en = {
         },
         benefits: {
             voice: 'Dictate your expenses',
+            photo: 'Snap your receipt',
             pdf: 'Import your bank statement',
             sync: 'Backed up on all your devices',
             credits: (n) => `${n} AI credits a month`,

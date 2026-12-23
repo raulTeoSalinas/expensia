@@ -28,7 +28,10 @@ const PHOTO = 1
 const STATEMENT = 2
 const CHAT = 3
 // With Reduce Motion, or before the loop starts: the end of the voice scene, its card in the list
-const STILL = 0.935 / SCENES
+const STILL = 0.9 / SCENES
+// Clock time two scenes overlap: the next one comes in while the last one leaves, so the box is
+// never empty
+const FADE = 0.02
 export const HERO_MIN = 72
 // The list needs its first row whole: input row, gap, one row and a little margin
 export const FULL_MIN = 116
@@ -56,15 +59,20 @@ const seg = (t, a, b) => {
   'worklet'
   return Math.min(1, Math.max(0, (t - a) / (b - a)))
 }
-// A scene's own time, 0 → 1 over its quarter of the loop: 0 before it, 1 after it
+// A scene's own time, 0 → 1 over its quarter of the loop: 0 before it, 1 after it. The first
+// scene is already at its start while it fades in at the end of the loop.
 const local = (t, scene) => {
   'worklet'
+  if (scene === 0 && t > 1 - FADE) return 0
   return seg(t, scene / SCENES, (scene + 1) / SCENES)
 }
-// A scene fades in at its start and out at its end, so it's hidden during the others
-const shown = (s) => {
+// How much of a scene shows: it fades in during the last moment of the scene before it, and out
+// during its own last moment while the next one comes in
+const visible = (t, scene) => {
   'worklet'
-  return seg(s, 0, 0.04) * (1 - seg(s, 0.94, 1))
+  const end = (scene + 1) / SCENES
+  if (scene === 0 && t > 1 - FADE) return seg(t, 1 - FADE, 1)
+  return seg(t, scene / SCENES - FADE, scene / SCENES) * (1 - seg(t, end - FADE, end))
 }
 // How far the list has moved down by scene time s, in slots: one per expense landed
 const landed = (s, lands) => {
@@ -91,7 +99,7 @@ export function useDemoClock(running) {
 }
 
 // The benefit each scene shows: the paywall lights it while its scene plays
-const SCENES_OF = { voice: [VOICE], pdf: [STATEMENT], credits: [PHOTO, CHAT] }
+const SCENES_OF = { voice: [VOICE], photo: [PHOTO], pdf: [STATEMENT], credits: [CHAT] }
 export const scenesOf = (benefit) => SCENES_OF[benefit] ?? []
 /** 0..1: how much one of `scenes` is playing at clock time t */
 export const sceneLight = (t, scenes) => {
@@ -194,17 +202,16 @@ function Row({ entry: [name, categoryId, amount], colors, lang }) {
   )
 }
 
-// The round button a scene starts from (microphone, camera, document). It makes way for the
-// expenses at `out`, and in the full demo comes back at `back`, once they've landed.
-function Lead({ clock, scene, full, out, back, icon, md, colors, children }) {
+// The round button a scene starts from (microphone, camera, document). It stays: the expenses
+// are opaque and pass over it, and the row is never left empty between them.
+function Lead({ clock, scene, icon, md, colors, children }) {
   const style = useAnimatedStyle(() => {
     const s = local(clock.get(), scene)
-    const away = seg(s, out, out + 0.04) - (full ? seg(s, back, back + 0.06) : 0)
     // The voice pulses while listening; the camera gives a press when the picture is taken
     let pulse = 0
     if (scene === VOICE) pulse = 0.06 * seg(s, 0.04, 0.08) * (1 - seg(s, 0.36, 0.4)) * Math.sin((s * SCENE_MS) / 140)
     if (scene === PHOTO) pulse = -0.12 * Math.sin(seg(s, 0.3, 0.36) * Math.PI)
-    return { opacity: 1 - away, transform: [{ scale: 1 + pulse }] }
+    return { transform: [{ scale: 1 + pulse }] }
   })
   return (
     <View style={{ width: INPUT_H, height: INPUT_H, alignItems: 'center', justifyContent: 'center' }}>
@@ -238,23 +245,20 @@ function List({ clock, scene, entries, colors, lang }) {
 // One expense a scene ends with: appears where the input was, drops into the list's first slot
 // at `land` and moves down as the `later` ones land. Opaque, and drawn over the list. With
 // `glow` its border lights once it's there.
-function Drop({ clock, scene, land, later, top, dropBy, tilt, glow, entry, colors, lang }) {
+function Drop({ clock, scene, land, later, follows, top, dropBy, glow, entry, colors, lang }) {
   const card = useAnimatedStyle(() => {
     const s = local(clock.get(), scene)
-    const appear = seg(s, land - 0.06, land - 0.01)
+    // In one row a card that `follows` another waits until that one has slid out of the row
+    const appear = follows && !dropBy ? seg(s, land + 0.02, land + 0.06) : seg(s, land - 0.06, land - 0.01)
     const drop = easeOutFn(seg(s, land, land + 0.12))
     return {
       opacity: appear,
-      transform: [
-        { translateY: drop * dropBy + landed(s, later) * SLOT },
-        { scale: 0.96 + 0.04 * appear },
-        { rotate: `${Math.sin(drop * Math.PI) * tilt}deg` },
-      ],
+      transform: [{ translateY: drop * dropBy + landed(s, later) * SLOT }, { scale: 0.96 + 0.04 * appear }],
     }
   })
   const ring = useAnimatedStyle(() => {
     const s = local(clock.get(), scene)
-    return { opacity: glow ? seg(s, land + 0.1, land + 0.14) * (1 - seg(s, land + 0.16, land + 0.25)) : 0 }
+    return { opacity: glow ? seg(s, land + 0.08, land + 0.12) * (1 - seg(s, land + 0.14, land + 0.2)) : 0 }
   })
   return (
     <Animated.View
@@ -421,27 +425,23 @@ function Dot({ clock, i, color }) {
 function Chat({ clock, full, inputY, running, colors, t }) {
   const askTop = inputY + (INPUT_H - 36) / 2
   const answerTop = full ? LIST_Y : inputY
+  // The field is there from the start, empty. In one row the answer takes its place; in the full
+  // demo the exchange clears just before the next scene comes in, so nothing lands on its list.
   const question = useAnimatedStyle(() => {
     const s = local(clock.get(), CHAT)
-    const on = seg(s, 0.04, 0.08)
-    // In one row the answer takes the question's place
-    const off = full ? 0 : seg(s, 0.36, 0.4)
-    return { opacity: on * (1 - off), transform: [{ scale: 0.94 + 0.06 * on }] }
+    return { opacity: 1 - (full ? seg(s, 0.86, 0.92) : seg(s, 0.32, 0.36)) }
   })
   // Typed in a field, then sent: the field turns into the person's bubble
-  const sent = useAnimatedStyle(() => ({ opacity: seg(local(clock.get(), CHAT), 0.34, 0.38) }))
-  const typing = useAnimatedStyle(() => ({ opacity: 1 - seg(local(clock.get(), CHAT), 0.34, 0.38) }))
-  const orb = useAnimatedStyle(() => {
-    const on = easeOutFn(seg(local(clock.get(), CHAT), 0.38, 0.44))
-    return { opacity: on, transform: [{ scale: 0.8 + 0.2 * on }] }
-  })
+  const sent = useAnimatedStyle(() => ({ opacity: seg(local(clock.get(), CHAT), 0.28, 0.32) }))
+  const typing = useAnimatedStyle(() => ({ opacity: 1 - seg(local(clock.get(), CHAT), 0.28, 0.32) }))
   const thinking = useAnimatedStyle(() => {
     const s = local(clock.get(), CHAT)
-    return { opacity: seg(s, 0.42, 0.45) * (1 - seg(s, 0.6, 0.63)) }
+    return { opacity: seg(s, 0.36, 0.39) * (1 - seg(s, 0.6, 0.63)) }
   })
   const answer = useAnimatedStyle(() => {
-    const on = easeOutFn(seg(local(clock.get(), CHAT), 0.62, 0.69))
-    return { opacity: on, transform: [{ translateY: (1 - on) * 6 }] }
+    const s = local(clock.get(), CHAT)
+    const on = easeOutFn(seg(s, 0.62, 0.69))
+    return { opacity: on * (1 - (full ? seg(s, 0.86, 0.92) : 0)), transform: [{ translateY: (1 - on) * 6 }] }
   })
   const bubble = { borderRadius: 16, borderCurve: 'continuous', paddingHorizontal: space.m }
   return (
@@ -451,7 +451,7 @@ function Chat({ clock, full, inputY, running, colors, t }) {
           {
             position: 'absolute',
             top: askTop,
-            right: PAD + (full ? BADGE_ROOM : 0),
+            right: PAD + BADGE_ROOM,
             height: 36,
             justifyContent: 'center',
             backgroundColor: colors.tintWash,
@@ -474,9 +474,9 @@ function Chat({ clock, full, inputY, running, colors, t }) {
             clock={clock}
             scene={CHAT}
             text={t.question}
-            from={0.08}
-            to={0.3}
-            end={0.34}
+            from={0.02}
+            to={0.24}
+            end={0.28}
             style={{ ...font('600'), fontSize: 15, color: colors.label }}
             cursorColor={colors.tint}
           />
@@ -495,9 +495,7 @@ function Chat({ clock, full, inputY, running, colors, t }) {
         </Animated.View>
       </Animated.View>
       <View style={{ position: 'absolute', top: answerTop, left: PAD, right: PAD, height: ROW_H, flexDirection: 'row', alignItems: 'center', gap: space.s }}>
-        <Animated.View style={orb}>
-          <LiquidOrb size={28} glow={false} still={!running} />
-        </Animated.View>
+        <LiquidOrb size={28} glow={false} still={!running} />
         <View style={{ flex: 1, justifyContent: 'center' }}>
           <Animated.View
             style={[{ flexDirection: 'row', alignSelf: 'flex-start', gap: 4, paddingVertical: 10, backgroundColor: colors.surface }, bubble, thinking]}
@@ -539,22 +537,25 @@ export default function ProDemo({ height, clock, running }) {
   const full = height >= FULL_MIN
   const inputY = full ? PAD : (height - INPUT_H) / 2
   const dropBy = full ? LIST_Y - inputY : 0
-  const tilt = full ? 2 : 0
   const textStyle = { ...font('600'), fontSize: 17, color: colors.label }
 
-  const voiceScene = useAnimatedStyle(() => ({ opacity: shown(local(clock.get(), VOICE)) }))
-  const photoScene = useAnimatedStyle(() => ({ opacity: shown(local(clock.get(), PHOTO)) }))
-  const statementScene = useAnimatedStyle(() => ({ opacity: shown(local(clock.get(), STATEMENT)) }))
-  const chatScene = useAnimatedStyle(() => ({ opacity: shown(local(clock.get(), CHAT)) }))
+  const voiceScene = useAnimatedStyle(() => ({ opacity: visible(clock.get(), VOICE) }))
+  const photoScene = useAnimatedStyle(() => ({ opacity: visible(clock.get(), PHOTO) }))
+  const statementScene = useAnimatedStyle(() => ({ opacity: visible(clock.get(), STATEMENT) }))
+  const chatScene = useAnimatedStyle(() => ({ opacity: visible(clock.get(), CHAT) }))
   const wave = useAnimatedStyle(() => {
     const s = local(clock.get(), VOICE)
     return { opacity: seg(s, 0.08, 0.12) * (1 - seg(s, 0.38, 0.42)) }
   })
-  // The "example" badge steps aside while a card sits in the top row, under it
+  // The "example" badge stays up, and steps aside only while a card or the answer sits over it:
+  // in the full demo while the cards are in the top row, in one row until the scene ends
   const badge = useAnimatedStyle(() => {
     const t = clock.get()
     const under = (s, a, b) => seg(s, a, a + 0.04) * (1 - seg(s, b, b + 0.06))
-    return { opacity: 1 - Math.max(under(local(t, VOICE), 0.58, 0.74), under(local(t, PHOTO), 0.58, 0.74), under(local(t, STATEMENT), 0.4, 0.8)) }
+    const cards = full
+      ? Math.max(under(local(t, VOICE), 0.6, 0.72), under(local(t, PHOTO), 0.6, 0.72), under(local(t, STATEMENT), 0.42, 0.72))
+      : Math.max(under(local(t, VOICE), 0.6, 0.92), under(local(t, PHOTO), 0.6, 0.92), under(local(t, STATEMENT), 0.42, 0.92), under(local(t, CHAT), 0.6, 0.92))
+    return { opacity: 1 - cards }
   })
   const bubble = useAnimatedStyle(() => {
     const s = local(clock.get(), VOICE)
@@ -564,7 +565,7 @@ export default function ProDemo({ height, clock, running }) {
 
   const row = { position: 'absolute', left: PAD, right: PAD, top: inputY, height: INPUT_H, flexDirection: 'row', alignItems: 'center', gap: space.m }
   const layer = { position: 'absolute', inset: 0 }
-  const drop = { clock, top: inputY, dropBy, tilt, colors, lang }
+  const drop = { clock, top: inputY, dropBy, colors, lang }
   const lands = LANDS[STATEMENT]
 
   return (
@@ -582,19 +583,18 @@ export default function ProDemo({ height, clock, running }) {
         borderColor: colors.separator,
       }}
     >
-      {full ? (
-        <Animated.View style={[{ position: 'absolute', right: PAD + 2, top: PAD - 2 }, badge]}>
-          <Text variant="caption" weight="bold" color="tertiaryLabel" style={{ letterSpacing: 1 }}>
-            {d.label}
-          </Text>
-        </Animated.View>
-      ) : null}
+      {/* In the top right corner, or in one row at its right end, clear of what plays */}
+      <Animated.View style={[{ position: 'absolute', right: PAD + 2 }, full ? { top: PAD - 2 } : { top: 0, bottom: 0, justifyContent: 'center' }, badge]}>
+        <Text variant="caption" weight="bold" color="tertiaryLabel" style={{ letterSpacing: 1 }}>
+          {d.label}
+        </Text>
+      </Animated.View>
 
       {/* Said: listening, then typing */}
       <Animated.View style={[layer, voiceScene]}>
         {full ? <List clock={clock} scene={VOICE} entries={d.rows} colors={colors} lang={lang} /> : null}
         <View style={row}>
-          <Lead clock={clock} scene={VOICE} full={full} out={0.57} back={0.8} icon="mic.fill" md="mic" colors={colors}>
+          <Lead clock={clock} scene={VOICE} icon="mic.fill" md="mic" colors={colors}>
             <Ring clock={clock} delay={0} color={colors.tintFill} />
             <Ring clock={clock} delay={450} color={colors.tintFill} />
           </Lead>
@@ -632,7 +632,7 @@ export default function ProDemo({ height, clock, running }) {
       <Animated.View style={[layer, photoScene]}>
         {full ? <List clock={clock} scene={PHOTO} entries={[d.voice, d.rows[0]]} colors={colors} lang={lang} /> : null}
         <View style={row}>
-          <Lead clock={clock} scene={PHOTO} full={full} out={0.57} back={0.8} icon="camera.fill" md="photo_camera" colors={colors} />
+          <Lead clock={clock} scene={PHOTO} icon="camera.fill" md="photo_camera" colors={colors} />
           <Ticket clock={clock} colors={colors} t={d.ticket} amount={d.photo[2]} />
         </View>
         <Drop {...drop} scene={PHOTO} land={0.68} later={[]} glow entry={d.photo} />
@@ -642,11 +642,11 @@ export default function ProDemo({ height, clock, running }) {
       <Animated.View style={[layer, statementScene]}>
         {full ? <List clock={clock} scene={STATEMENT} entries={[d.photo, d.voice]} colors={colors} lang={lang} /> : null}
         <View style={row}>
-          <Lead clock={clock} scene={STATEMENT} full={full} out={0.38} back={0.82} icon="doc.text.fill" md="description" colors={colors} />
+          <Lead clock={clock} scene={STATEMENT} icon="doc.text.fill" md="description" colors={colors} />
           <Statement clock={clock} colors={colors} t={d.statement} />
         </View>
         {d.statement.rows.map((entry, i) => (
-          <Drop key={entry[0]} {...drop} scene={STATEMENT} land={lands[i]} later={lands.slice(i + 1)} entry={entry} />
+          <Drop key={entry[0]} {...drop} scene={STATEMENT} land={lands[i]} later={lands.slice(i + 1)} follows={i > 0} entry={entry} />
         ))}
       </Animated.View>
 
