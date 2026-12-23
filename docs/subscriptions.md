@@ -24,8 +24,10 @@ del plan anual se calcula con esos precios.
    se cobra es el grande y el equivalente mensual va abajo con "Ahorra N%". La línea de tiempo de
    la prueba (Hoy / Día N−5 / Día N) solo sale si StoreKit dice que la cuenta puede usarla, y el
    botón dice "Empezar mis 14 días gratis" o "Suscribirme". Entre los beneficios van los créditos
-   de IA al mes (segundo en voz, foto y PDF; primero en chat) y, solo con prueba, una línea bajo la
-   línea de tiempo con los de la prueba. Sin sesión, el botón abre primero el
+   de IA al mes (segundo en voz, foto y PDF; primero en chat), una línea cada uno y sin subtítulo.
+   Con prueba, "Hoy" en la línea de tiempo dice los créditos gratis de la prueba. Si no cabe (iPhone
+   SE, mini), el contenido se desplaza y el botón y la letra pequeña quedan fijos abajo. Sin
+   sesión, el botón abre primero el
    modal `app/auth` y la compra sigue al cerrarse. Al comprar abre "Ya eres Pro".
    - **Onboarding:** último paso, después del recordatorio y de Apple Pay (`app/pro-offer`). Solo
      si `GET /api/subscriptions/config` (público, sin sesión) dice `enforced: true`; la X lleva al
@@ -96,8 +98,8 @@ del plan anual se calcula con esos precios.
 ## Textos
 
 La sección de Ajustes se llama **Expensia Pro** (filas Tu plan, Gestionar suscripción y Restaurar
-compras), igual que la landing: "Ajustes > Expensia Pro > Gestionar suscripción". La letra
-pequeña del paywall usa esa misma ruta.
+compras), igual que la landing y los correos: "Ajustes > Expensia Pro > Gestionar suscripción".
+La letra pequeña del paywall es corta: "…cancela al menos 24 h antes desde Ajustes".
 
 ## Probar
 

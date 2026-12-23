@@ -90,11 +90,11 @@ function PlanCard({ product, selected, onSelect, name, perShort, equivalent, bad
 }
 
 // Today, the reminder, the charge: days from the product's free trial, the reminder 5 before its end
-function TrialTimeline({ days, price, t }) {
+function TrialTimeline({ days, price, credits, t }) {
   const colors = useColors()
   const remindDay = days - TRIAL_REMINDER_DAYS
   const steps = [
-    { label: t.timelineToday, body: t.timelineTodayBody, color: colors.tint },
+    { label: t.timelineToday, body: t.timelineTodayBody(credits), color: colors.tint },
     remindDay >= 1 ? { label: t.timelineDay(remindDay), body: t.timelineRemind, color: colors.positive } : null,
     { label: t.timelineDay(days), body: t.timelineCharge(price), color: colors.secondaryLabel },
   ].filter(Boolean)
@@ -249,12 +249,6 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
     </>
   ) : canBuy ? (
     <>
-      {/* Buying asks for an account first: say so before the button, not after it */}
-      {!verified && selected ? (
-        <Text variant="footnote" color="secondaryLabel" style={{ textAlign: 'center' }}>
-          {t.needsAccount}
-        </Text>
-      ) : null}
       <Button
         title={phase === 'verifying' ? t.verifying : trialDays ? t.ctaTrial(trialDays) : t.ctaSubscribe}
         loading={busy && phase !== 'verifying'}
@@ -282,30 +276,27 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
       <ScrollView
         style={{ flex: 1 }}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingHorizontal: gutter, gap: space.m, paddingBottom: footerHeight + space.l }}
+        contentContainerStyle={{ paddingHorizontal: gutter, gap: space.xl, paddingBottom: footerHeight + space.l }}
       >
-        <Animated.View entering={enter(reduceMotion, 0)} style={{ gap: space.s }}>
+        <Animated.View entering={enter(reduceMotion, 0)}>
           <ProHeading source={source} />
-          <Text variant="callout" color="secondaryLabel" style={{ lineHeight: 22 }}>
-            {t.subtitle}
-          </Text>
         </Animated.View>
 
-        {/* Two by two, read across: the source's own benefit first */}
-        <Animated.View entering={enter(reduceMotion, 1)} style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: space.s }}>
+        {/* One line each, the source's own benefit first */}
+        <Animated.View entering={enter(reduceMotion, 1)} style={{ gap: space.s }}>
           {benefitOrder.map((key) => (
-            <View key={key} style={{ width: '47%', flexDirection: 'row', alignItems: 'center', gap: space.s }}>
-              <ColorTile color={colors.tintFill} size={32}>
-                <Icon name={BENEFIT_ICONS[key].name} md={BENEFIT_ICONS[key].md} size={15} color={inkOn(colors.tintFill)} />
+            <View key={key} style={{ flexDirection: 'row', alignItems: 'center', gap: space.m }}>
+              <ColorTile color={colors.tintFill} size={28}>
+                <Icon name={BENEFIT_ICONS[key].name} md={BENEFIT_ICONS[key].md} size={14} color={inkOn(colors.tintFill)} />
               </ColorTile>
-              <Text variant="subhead" weight="medium" style={{ flex: 1 }}>
+              <Text variant="headline" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={{ flex: 1 }}>
                 {key === 'credits' ? t.benefits.credits(planCredits.pro) : t.benefits[key]}
               </Text>
             </View>
           ))}
         </Animated.View>
 
-        <Animated.View entering={enter(reduceMotion, 2)} style={{ gap: space.m }}>
+        <Animated.View entering={enter(reduceMotion, 2)} style={{ gap: space.l }}>
           {active ? (
             <Card style={{ gap: space.xs }}>
               <Text variant="headline">{t.activeTitle}</Text>
@@ -342,14 +333,7 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
                 {annual ? planCard(annual, t.annual) : null}
                 {monthly ? planCard(monthly, t.monthly) : null}
               </View>
-              {trialDays && selected ? (
-                <View style={{ gap: space.xs }}>
-                  <TrialTimeline days={trialDays} price={shortPrice(selected)} t={t} />
-                  <Text variant="caption" color="secondaryLabel" style={{ textAlign: 'center' }}>
-                    {t.trialCredits(planCredits.trial)}
-                  </Text>
-                </View>
-              ) : null}
+              {trialDays && selected ? <TrialTimeline days={trialDays} price={shortPrice(selected)} credits={planCredits.trial} t={t} /> : null}
             </>
           )}
         </Animated.View>

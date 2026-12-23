@@ -759,15 +759,12 @@ export const es = {
             chat: ['Pregúntale a ', 'tus finanzas', '.'],
             sync: ['Tus datos, ', 'respaldados', '.'],
         },
-        subtitle: 'Dicta un gasto, fotografía un ticket o sube tu estado de cuenta. Expensia lo registra por ti.',
         benefits: {
-            voice: 'Registra en 3 segundos',
-            pdf: 'Tu estado de cuenta, importado',
-            sync: 'Respaldado en todos tus dispositivos',
+            voice: 'Dicta tus gastos',
+            pdf: 'Importa tu estado de cuenta',
+            sync: 'Respaldo en todos tus dispositivos',
             credits: (n) => `${n} créditos de IA al mes`,
         },
-        // Under the trial timeline, only when the trial applies
-        trialCredits: (n) => `${n} créditos durante tu prueba`,
         monthly: 'Mensual',
         annual: 'Anual',
         perMonth: (price) => `${price} al mes`,
@@ -779,16 +776,15 @@ export const es = {
         planA11y: (name, amount, perShort, extra, selected) => [name, `${amount} ${perShort}`, extra, selected ? 'seleccionado' : null].filter(Boolean).join(', '),
         timelineLabel: 'Cómo funciona la prueba',
         timelineToday: 'Hoy',
-        timelineTodayBody: 'Todo Pro, gratis',
+        timelineTodayBody: (credits) => `${credits} créditos gratis`,
         timelineDay: (n) => `Día ${n}`,
         timelineRemind: 'Te avisamos',
         timelineCharge: (price) => `Se cobra ${price}`,
         ctaTrial: (days) => `Empezar mis ${days} días gratis`,
         ctaSubscribe: 'Suscribirme',
-        needsAccount: 'Antes te pedimos entrar o crear una cuenta.',
         // The fine print under the button. `price` with its currency: "$549 MXN"
         finePrint: (trialDays, price, period) =>
-            `${trialDays ? `${trialDays} días gratis, luego ${price}` : price[0].toUpperCase() + price.slice(1)} ${period === 'year' ? 'al año' : 'al mes'}. Se renueva sola; cancela al menos 24 h antes en Ajustes > Expensia Pro > Gestionar suscripción. Sin Pro, Expensia sigue gratis en tu iPhone.`,
+            `${trialDays ? `${trialDays} días gratis, luego ${price}` : price} ${period === 'year' ? 'al año' : 'al mes'}. Se renueva sola; cancela al menos 24 h antes desde Ajustes.`,
         // The contextual sheet that opens before a Pro feature
         sheet: {
             sample: 'Ejemplo',
@@ -1674,15 +1670,12 @@ export const en = {
             chat: ['Ask ', 'your finances', '.'],
             sync: ['Your data, ', 'backed up', '.'],
         },
-        subtitle: 'Say an expense, snap a receipt or upload your statement. Expensia logs it for you.',
         benefits: {
-            voice: 'Log in 3 seconds',
-            pdf: 'Your statement, imported',
+            voice: 'Dictate your expenses',
+            pdf: 'Import your bank statement',
             sync: 'Backed up on all your devices',
             credits: (n) => `${n} AI credits a month`,
         },
-        // Under the trial timeline, only when the trial applies
-        trialCredits: (n) => `${n} credits during your trial`,
         monthly: 'Monthly',
         annual: 'Yearly',
         perMonth: (price) => `${price} a month`,
@@ -1693,15 +1686,14 @@ export const en = {
         planA11y: (name, amount, perShort, extra, selected) => [name, `${amount} ${perShort}`, extra, selected ? 'selected' : null].filter(Boolean).join(', '),
         timelineLabel: 'How the trial works',
         timelineToday: 'Today',
-        timelineTodayBody: 'All of Pro, free',
+        timelineTodayBody: (credits) => `${credits} free credits`,
         timelineDay: (n) => `Day ${n}`,
         timelineRemind: 'We remind you',
         timelineCharge: (price) => `${price} is charged`,
         ctaTrial: (days) => `Start my ${days} free days`,
         ctaSubscribe: 'Subscribe',
-        needsAccount: "You'll sign in or create an account first.",
         finePrint: (trialDays, price, period) =>
-            `${trialDays ? `${trialDays} days free, then ${price}` : price} ${period === 'year' ? 'a year' : 'a month'}. Renews automatically; cancel at least 24 h before in Settings > Expensia Pro > Manage subscription. Without Pro, Expensia stays free on your iPhone.`,
+            `${trialDays ? `${trialDays} days free, then ${price}` : price} ${period === 'year' ? 'a year' : 'a month'}. Renews automatically; cancel at least 24 h before in Settings.`,
         sheet: {
             sample: 'Example',
             subtitles: {
