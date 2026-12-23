@@ -1,4 +1,5 @@
 import { Platform } from 'react-native'
+import { requireOptionalNativeModule } from 'expo'
 import { PRODUCT_IDS } from './subscriptionService'
 import { MOCK_SUBSCRIPTIONS, mockStore } from './subscriptionMock'
 
@@ -7,14 +8,22 @@ import { MOCK_SUBSCRIPTIONS, mockStore } from './subscriptionMock'
 // (EXPO_PUBLIC_SUBSCRIPTIONS_MOCK=1) stands in for it, since StoreKit only sells from a
 // signed build (sandbox) or from Xcode with a .storekit file.
 
-let iap = null
+// A build made before expo-iap was added (an older simulator or TestFlight build running newer
+// JS) has no ExpoIap native module. expo-iap's JS still loads there and only asks for the
+// module on its first call, which throws "Cannot find native module 'ExpoIap'" from the
+// provider at launch. So the module is looked up first: without it this build sells nothing,
+// sets no listeners, and the app goes on without Pro for sale.
+let iap
 function native() {
   if (Platform.OS !== 'ios') return null
-  if (!iap) {
-    try {
-      iap = require('expo-iap')
-    } catch {
-      return null
+  if (iap === undefined) {
+    iap = null
+    if (requireOptionalNativeModule('ExpoIap')) {
+      try {
+        iap = require('expo-iap')
+      } catch (e) {
+        console.log('Loading expo-iap failed:', e?.message)
+      }
     }
   }
   return iap
