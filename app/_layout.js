@@ -104,7 +104,7 @@ function ModalSheetHostOffset() {
 
 function RootStack() {
   const colors = useColors()
-  const { user } = use(ExpensiaContext)
+  const { user, applePayOffer } = use(ExpensiaContext)
   const { isLoggedIn } = useAuth()
   const ready = useAppReady()
 
@@ -131,7 +131,7 @@ function RootStack() {
 
   return (
     <Stack screenLayout={sheetHostLayout} screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }}>
-      <Stack.Protected guard={!!user}>
+      <Stack.Protected guard={!!user && !applePayOffer}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen
           name="new-transaction"
@@ -161,7 +161,14 @@ function RootStack() {
         <Stack.Screen name="ai-transactions" options={{ presentation: 'fullScreenModal', animation: 'fade' }} />
         <Stack.Screen name="batch-review" options={{ ...inlineHeaderOptions(), presentation: 'modal', gestureEnabled: false, title: '' }} />
       </Stack.Protected>
-      <Stack.Protected guard={!user}>
+      {/* Right after the onboarding creates the user, where Apple Pay can be captured, its optional
+          setup step (app/apple-pay-setup) replaces the onboarding in the same render, once. Closing it
+          turns applePayOffer off and Summary replaces it the same way. Nothing to swipe back to, and a
+          relaunch skips it (the offer is in memory only). */}
+      <Stack.Protected guard={!!user && applePayOffer} redirectTo={user ? '(tabs)' : undefined}>
+        <Stack.Screen name="apple-pay-setup" options={{ gestureEnabled: false }} />
+      </Stack.Protected>
+      <Stack.Protected guard={!user} redirectTo={applePayOffer ? 'apple-pay-setup' : undefined}>
         <Stack.Screen name="(onboarding)" />
       </Stack.Protected>
       {/* Sign in / sign up, opened from Settings and from the welcome screen */}

@@ -6,6 +6,8 @@ import Constants from 'expo-constants'
 import Text from '@components/Text'
 import Wordmark from '@components/Wordmark'
 import Flag from '@components/Flag'
+import { APPEARANCES, AppearanceBadge } from '@components/Appearance'
+import ChoiceSheet from '@components/ChoiceSheet'
 import ModalDelete from '@components/ModalDelete'
 import { Button, Card, ColorTile, HapticPressable, Icon, ListRow, Panel, Screen, Separator, Sheet, TextField, Toggle } from '@components/ui'
 import { ExpensiaContext } from '@context/expensiaContext'
@@ -40,34 +42,6 @@ const atTime = ({ hour, minute }) => {
   const d = new Date()
   d.setHours(hour, minute, 0, 0)
   return d
-}
-
-// A sheet of choices: tapping one applies it right away and closes, with a check on the current one
-function ChoiceSheet({ visible, onClose, title, options, value, onSelect }) {
-  const colors = useColors()
-  return (
-    <Sheet visible={visible} onClose={onClose} title={title} scrollable={false}>
-      <Card style={{ paddingHorizontal: space.l, paddingVertical: 0 }}>
-        {options.map((o, i) => (
-          <View key={o.value}>
-            {i > 0 ? <Separator inset={44} /> : null}
-            <ListRow
-              leading={o.leading}
-              title={o.label}
-              haptic="selection"
-              onPress={() => {
-                onSelect(o.value)
-                onClose()
-              }}
-              trailing={
-                o.value === value ? <Icon name="checkmark" md="check" size={16} color={colors.tint} weight="bold" /> : null
-              }
-            />
-          </View>
-        ))}
-      </Card>
-    </Sheet>
-  )
 }
 
 function Group({ title, children }) {
@@ -164,11 +138,7 @@ const SettingsScreen = () => {
   }
 
   const appearanceLabel = { system: t.appearanceSystem, light: t.appearanceLight, dark: t.appearanceDark }
-  const appearanceOptions = [
-    { value: 'system', label: t.appearanceSystem, leading: <Badge icon="circle.lefthalf.filled" md="contrast" color={colors.highlight} /> },
-    { value: 'light', label: t.appearanceLight, leading: <Badge icon="sun.max.fill" md="light_mode" color={colors.warning} /> },
-    { value: 'dark', label: t.appearanceDark, leading: <Badge icon="moon.fill" md="dark_mode" color={colors.accent} /> },
-  ]
+  const appearanceOptions = APPEARANCES.map((a) => ({ value: a.value, label: t[a.label], leading: <AppearanceBadge preference={a.value} /> }))
   const languageOptions = [
     { value: 'es', label: 'Español', leading: <Flag code="mx" /> },
     { value: 'en', label: 'English', leading: <Flag code="us" /> },

@@ -1,25 +1,20 @@
-import { use, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { View } from 'react-native'
 import { Image } from 'expo-image'
 import DateTimePicker from '@expo/ui/community/datetime-picker'
 import { useLocalSearchParams } from 'expo-router'
 import Text from '@components/Text'
 import { Button, Screen } from '@components/ui'
-import { ExpensiaContext } from '@context/expensiaContext'
 import { useColors } from '@context/themeContext'
-import { peek, release } from '@utils/routeHandoff'
+import { release } from '@utils/routeHandoff'
 import { DEFAULT_REMINDER, enableDailyReminder, todaysReminderText } from '@utils/reminders'
+import useFinishOnboarding from '@hooks/useFinishOnboarding'
 import { es, en } from '@utils/languages'
 import haptics from '@utils/haptics'
 import { radius, space } from '@theme/tokens'
 import { OnboardingHeading } from './CreateAccountsScreen'
 
 const appIcon = require('../assets/icon.png')
-
-const toAmount = (value) => {
-  const n = parseFloat(String(value ?? '').replace(/,/g, ''))
-  return Number.isFinite(n) ? n : 0
-}
 
 /** What the reminder will look like on the lock screen, at the time picked below. */
 function NotificationPreview({ title, body, time }) {
@@ -60,63 +55,41 @@ function NotificationPreview({ title, body, time }) {
 
 /**
  * Last onboarding step: pick the time of the daily logging reminder (9 PM by default), then create
- * the user with the accounts and cards from the previous steps.
+ * the user with the accounts and cards from the previous steps. Where Apple Pay payments can be
+ * captured, the app then opens on its optional setup step (app/apple-pay-setup).
  */
 const ReminderScreen = () => {
   const colors = useColors()
-  const { userName = '', language = 'en', accountsKey, cardsKey } = useLocalSearchParams()
-  // Read once into state, so re-renders and fast refresh keep them after the handoff is released
-  const [accounts] = useState(() => peek(accountsKey) ?? [])
-  const [cards] = useState(() => peek(cardsKey) ?? [])
+  const { language = 'en', cardsKey } = useLocalSearchParams()
   useEffect(() => () => release(cardsKey), [cardsKey])
   const strings = language === 'en' ? en : es
   const t = strings.reminderScreen
   const locale = language === 'en' ? 'en-US' : 'es-MX'
 
-  const { createUser, addAccount } = use(ExpensiaContext)
+  const { finish, saving } = useFinishOnboarding()
 
   const [time, setTime] = useState(() => {
     const d = new Date()
     d.setHours(DEFAULT_REMINDER.hour, DEFAULT_REMINDER.minute, 0, 0)
     return d
   })
-  const [saving, setSaving] = useState(null) // 'on' | 'skip' | null
 
   const timeLabel = time.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })
 
-  const finish = async (withReminder) => {
-    if (saving) return
-    setSaving(withReminder ? 'on' : 'skip')
-    try {
-      // Ask before the user exists: creating it swaps the onboarding stack for the app.
-      // Declining notifications still finishes onboarding.
-      if (withReminder) {
-        await enableDailyReminder({ hour: time.getHours(), minute: time.getMinutes() }, language).catch((e) =>
-          console.log('Error scheduling reminder:', e)
-        )
-      }
-      await createUser(userName, language)
-      for (const acc of accounts) {
-        await addAccount(acc.name, acc.icon, false, toAmount(acc.amount), acc.color ?? null)
-      }
-      for (const card of cards) {
-        await addAccount(card.name, card.icon, true, -toAmount(card.amount), card.color ?? null)
-      }
-      haptics.success()
-    } catch (e) {
-      haptics.error()
-      setSaving(null)
-      console.log('Error creating user:', e)
-    }
-  }
+  // Ask before the user exists: creating it swaps the onboarding stack for the app.
+  // Declining notifications still finishes onboarding.
+  const enableReminder = () =>
+    enableDailyReminder({ hour: time.getHours(), minute: time.getMinutes() }, language).catch((e) =>
+      console.log('Error scheduling reminder:', e)
+    )
 
   return (
     <Screen
       contentStyle={{ gap: space.xl }}
       footer={
         <>
-          <Button title={t.enableBtn} icon="bell" iconMd="notifications" haptic="medium" loading={saving === 'on'} disabled={!!saving} onPress={() => finish(true)} />
-          <Button title={t.skipBtn} variant="plain" haptic="light" loading={saving === 'skip'} disabled={!!saving} onPress={() => finish(false)} />
+          <Button title={t.enableBtn} icon="bell" iconMd="notifications" haptic="medium" loading={saving === 'on'} disabled={!!saving} onPress={() => finish('on', enableReminder)} />
+          <Button title={t.skipBtn} variant="plain" haptic="light" loading={saving === 'skip'} disabled={!!saving} onPress={() => finish('skip')} />
         </>
       }
     >

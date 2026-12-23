@@ -16,8 +16,6 @@ export default function OnboardingStack() {
         {/* Onboarding steps draw their own editorial heading, so the header only carries the back button */}
         <Stack.Screen name="accounts" options={{ headerLargeTitleEnabled: false }} />
         <Stack.Screen name="credit-cards" options={{ headerLargeTitleEnabled: false }} />
-        <Stack.Screen name="apple-pay" options={{ headerLargeTitleEnabled: false }} />
-        <Stack.Screen name="apple-pay-guide" options={{ headerLargeTitleEnabled: false }} />
         <Stack.Screen name="reminder" options={{ headerLargeTitleEnabled: false }} />
       </Stack>
     </KeyboardDoneLabel>

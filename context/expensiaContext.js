@@ -48,6 +48,9 @@ const ExpensiaContextProvider = ({ children }) => {
   const { isLoggedIn, backendUser, loading: authLoading, logout, needsOnboarding, finishOnboarding } = useAuth()
   const qc = useQueryClient()
   const [user, setUser] = useState(null)
+  // Set by createUser when the onboarding ends where Apple Pay can be captured: the app opens on its
+  // setup step (app/apple-pay-setup) instead of Summary, once. In memory only, so a relaunch skips it.
+  const [applePayOffer, setApplePayOffer] = useState(false)
   const [dbReady, setDbReady] = useState(false)
 
   // Toasts read the language when they show, not from the last render: the onboarding creates
@@ -146,7 +149,7 @@ const ExpensiaContextProvider = ({ children }) => {
 
   // ─── User ─────────────────────────────────────────────────────────────────
 
-  async function createUser(name, language) {
+  async function createUser(name, language, { offerApplePay = false } = {}) {
     const id = generateId()
     await runSQL(
       'INSERT INTO users (id, name, language, isPrivacyEnabled) VALUES (?, ?, ?, 0)',
@@ -155,6 +158,8 @@ const ExpensiaContextProvider = ({ children }) => {
     const newUser = { id, name, language, isPrivacyEnabled: 0 }
     await finishOnboarding()
     languageRef.current = language
+    // Same render as the user, so the stack swaps straight to the Apple Pay step
+    setApplePayOffer(offerApplePay)
     setUser(newUser)
     qc.setQueryData(QK.user, newUser)
     return newUser
@@ -194,6 +199,7 @@ const ExpensiaContextProvider = ({ children }) => {
     clearCapture()
     // Their payments are gone with the inbox: every activity still showing ends (older than 0 s)
     endActivities([], 0)
+    setApplePayOffer(false)
     setUser(null)
     qc.clear()
   }
@@ -637,6 +643,8 @@ const ExpensiaContextProvider = ({ children }) => {
     dbReady,
     // User
     createUser,
+    applePayOffer,
+    closeApplePayOffer: () => setApplePayOffer(false),
     deleteUser,
     updateUserName,
     editUserLanguage,

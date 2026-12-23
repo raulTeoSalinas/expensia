@@ -1,5 +1,7 @@
+import { use } from 'react'
 import { View } from 'react-native'
-import { router, useLocalSearchParams } from 'expo-router'
+import { router } from 'expo-router'
+import { ExpensiaContext } from '@context/expensiaContext'
 import Text from '@components/Text'
 import { Button, ColorTile, Icon, Screen } from '@components/ui'
 import { useColors } from '@context/themeContext'
@@ -17,21 +19,16 @@ const POINT_ICONS = [
   { name: 'lock.fill', md: 'lock' },
 ]
 
-// The steps hand the same params along: the user is created on the reminder step
-const toReminder = (params) => {
-  haptics.medium()
-  router.push({ pathname: '/reminder', params })
-}
-
 /**
- * Optional onboarding step, after the accounts and cards (the payments are matched to them by the
- * card's name): set up the Shortcuts automation now or later from Settings. Shown only where the
- * capture works (iOS, with the native module).
+ * Optional last onboarding step, after the reminder: set up the Shortcuts automation now or later
+ * from Settings. The user and their accounts and cards already exist (the payments are matched to
+ * them by the card's name), but the step looks like the onboarding. Closing it opens Summary.
+ * Shown only where the capture works (iOS, with the native module).
  */
 const ApplePaySetupScreen = () => {
   const colors = useColors()
-  const params = useLocalSearchParams()
-  const t = (params.language === 'en' ? en : es).applePay
+  const { user, closeApplePayOffer } = use(ExpensiaContext)
+  const t = (user?.language === 'en' ? en : es).applePay
 
   return (
     <Screen
@@ -44,10 +41,10 @@ const ApplePaySetupScreen = () => {
             iconMd="arrow_forward"
             onPress={() => {
               haptics.medium()
-              router.push({ pathname: '/apple-pay-guide', params })
+              router.push('/apple-pay-setup/guide')
             }}
           />
-          <Button title={t.setupSkip} variant="plain" haptic="light" onPress={() => toReminder(params)} />
+          <Button title={t.setupSkip} variant="plain" haptic="light" onPress={closeApplePayOffer} />
         </>
       }
     >
@@ -73,15 +70,15 @@ const ApplePaySetupScreen = () => {
   )
 }
 
-/** The same step-by-step guide as in Settings, inside the onboarding, then on to the reminder. */
+/** The same step-by-step guide as in Settings, inside the onboarding; continuing opens Summary. */
 export function ApplePayOnboardingGuide() {
-  const params = useLocalSearchParams()
-  const lang = params.language === 'en' ? 'en' : 'es'
+  const { user, closeApplePayOffer } = use(ExpensiaContext)
+  const lang = user?.language === 'en' ? 'en' : 'es'
   const t = (lang === 'en' ? en : es).applePay
   return (
     <Screen
       contentStyle={{ gap: space.l }}
-      footer={<Button title={t.setupContinue} icon="arrow.right" iconMd="arrow_forward" onPress={() => toReminder(params)} />}
+      footer={<Button title={t.setupContinue} icon="arrow.right" iconMd="arrow_forward" haptic="medium" onPress={closeApplePayOffer} />}
     >
       <OnboardingHeading step={t.setupStep} title={t.guideTitle} />
       <ApplePayGuide lang={lang} />
