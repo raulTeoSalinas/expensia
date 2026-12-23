@@ -1,0 +1,53 @@
+import { useEffect, useRef } from 'react'
+import { AppState } from 'react-native'
+import AsyncStorage from '@react-native-async-storage/async-storage'
+import { router, useIsFocused } from 'expo-router'
+import { useSubscription } from '@context/subscriptionContext'
+
+// When the paywall last came up by itself, on this device
+const KEY = 'proReminder.lastShownAt.v1'
+// At most once every this long: a reminder, not a wall (App Review 5.6 on manipulative prompts)
+const EVERY_MS = 3 * 24 * 60 * 60 * 1000
+
+// Set when the app opens (launch, back from the background) and spent the first moment the plan
+// is known: signing in, buying or anything else during a visit never brings the paywall up
+let armed = true
+
+/**
+ * For an account that had Pro and lost it (the backup is paused, or Apple keeps retrying the
+ * payment): the paywall, with its X, as the app opens on Summary, at most once every 3 days.
+ * Never for an account that never had Pro, and never over another screen.
+ */
+export default function useProReminder() {
+  const { backup, canBuy, canManage, planReady } = useSubscription()
+  const focused = useIsFocused()
+  const due = (backup === 'paused' && canBuy) || (backup === 'billing' && canManage)
+  const state = useRef({})
+  state.current = { focused, due, planReady }
+
+  const evaluate = async () => {
+    if (!armed || !state.current.planReady) return
+    armed = false
+    if (!state.current.focused || !state.current.due) return
+    const last = Number(await AsyncStorage.getItem(KEY).catch(() => null)) || 0
+    if (Date.now() - last < EVERY_MS) return
+    await AsyncStorage.setItem(KEY, String(Date.now())).catch(() => {})
+    router.push({ pathname: '/paywall', params: { source: 'sync' } })
+  }
+
+  // At launch: once /me and /config have answered
+  useEffect(() => {
+    void evaluate()
+  }, [planReady])
+
+  // Back from the background counts as opening the app. It goes by the plan as last read; /me is
+  // read again meanwhile (authContext), and a change shows on the next opening.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next !== 'active') return
+      armed = true
+      void evaluate()
+    })
+    return () => sub.remove()
+  }, [])
+}

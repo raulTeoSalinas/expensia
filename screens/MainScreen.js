@@ -13,10 +13,12 @@ import MonthCalendar from '@components/summary/MonthCalendar'
 import MonthPickerSheet from '@components/summary/MonthPickerSheet'
 import CategoryBreakdown from '@components/summary/CategoryBreakdown'
 import PendingPaymentsNotice from '@components/summary/PendingPaymentsNotice'
+import BackupNotice from '@components/summary/BackupNotice'
 import { ExpensiaContext } from '@context/expensiaContext'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import { useAccounts, useCalendarDots, useMonthCategoryBreakdown, useMonthSummary } from '@hooks/queries'
 import useSyncing from '@hooks/useSyncing'
+import useProReminder from '@hooks/useProReminder'
 import { calendarEN, calendarES } from '@utils/calendarSettings'
 import getCurrentDate from '@utils/getCurrentDay'
 import haptics from '@utils/haptics'
@@ -303,6 +305,8 @@ const MainScreen = () => {
   const firstName = (user?.name ?? '').split(' ')[0]
   const syncing = useSyncing()
   const colors = useColors()
+  // Had Pro and lost it: the paywall now and then as the app opens (every 3 days at most)
+  useProReminder()
 
   return (
     // The top of this screen sits at offset -headerHeight (iOS insets the content under the bar),
@@ -360,6 +364,9 @@ const MainScreen = () => {
           </Text>
         </Animated.View>
       ) : null}
+
+      {/* Signed in without Pro: where the data is, and the way back to the backup */}
+      <BackupNotice />
 
       {/* Apple Pay payments that came in without an account or a category */}
       <PendingPaymentsNotice />
