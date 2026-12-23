@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { initDB, runSQL, querySQL, queryOneSQL, inTransaction } from '../services/db'
-import { stageChange, pushChanges } from '../services/syncService'
+import { stageChange, pushChanges, SYNC_PAUSED } from '../services/syncService'
 import { ErrorType } from '../services/apiService'
 import { getIsOnline } from '../hooks/useNetworkStatus'
 import { useAuth } from './authContext'
@@ -32,6 +32,10 @@ function showToast(errorType, isLoggedIn, logoutFn, t) {
   }
   if (errorType === null) {
     Toast.show({ type: 'success', text1: t.savedSynced })
+  } else if (errorType === SYNC_PAUSED) {
+    // No plan with sync: saved on the device, as without an account. The home screen's banner
+    // says the backup is paused; a toast on every save would only nag.
+    Toast.show({ type: 'success', text1: t.savedDevice })
   } else if (errorType === ErrorType.NETWORK || errorType === ErrorType.SERVER) {
     console.log('error type', errorType)
     Toast.show({ type: 'info', text1: t.savedOfflineTitle, text2: t.savedOfflineSub })

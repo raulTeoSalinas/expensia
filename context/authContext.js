@@ -3,7 +3,7 @@ import { AppState } from 'react-native'
 import { useQueryClient } from '@tanstack/react-query'
 import * as authService from '../services/authService'
 import { fetchUser, refreshTokens } from '../services/apiService'
-import { dropOtherAccountData, initialSync, syncAll, wipeLocalData } from '../services/syncService'
+import { dropOtherAccountData, initialSync, isSyncPaused, syncAll, wipeLocalData } from '../services/syncService'
 import Toast from 'react-native-toast-message'
 import { es, en } from '../utils/languages'
 
@@ -181,8 +181,9 @@ export function AuthContextProvider({ children }) {
     const synced = await initialSync().catch(() => false)
     // Refetch from SQLite so the UI shows the pulled data
     qc.invalidateQueries()
-    // A logout meanwhile cancels the sync: nothing to report then
-    if (!synced && userRef.current?.id === userId) {
+    // A logout meanwhile cancels the sync: nothing to report then. Nor while the plan has no
+    // sync: the home screen's banner says so.
+    if (!synced && userRef.current?.id === userId && !isSyncPaused()) {
       Toast.show({ type: 'info', text1: t.loginSyncLaterTitle, text2: t.loginSyncLaterSub })
     }
   }
