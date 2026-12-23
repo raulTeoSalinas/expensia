@@ -15,6 +15,7 @@ import { queryClient } from '@utils/queryClient'
 import { AuthContextProvider, useAuth } from '@context/authContext'
 import { ThemeProvider as AppThemeProvider, useColors } from '@context/themeContext'
 import ExpensiaContextProvider, { ExpensiaContext } from '@context/expensiaContext'
+import { SubscriptionProvider } from '@context/subscriptionContext'
 import useApplePayCapture from '@hooks/useApplePayCapture'
 import { useNetworkStatus } from '@hooks/useNetworkStatus'
 import { syncAll } from '../services/syncService'
@@ -160,6 +161,8 @@ function RootStack() {
         <Stack.Screen name="settings" options={{ presentation: 'modal' }} />
         <Stack.Screen name="ai-transactions" options={{ presentation: 'fullScreenModal', animation: 'fade' }} />
         <Stack.Screen name="batch-review" options={{ ...inlineHeaderOptions(), presentation: 'modal', gestureEnabled: false, title: '' }} />
+        {/* Expensia Pro: from Settings, and when the server refuses something for the plan (402) */}
+        <Stack.Screen name="paywall" options={{ ...inlineHeaderOptions(), presentation: 'modal', title: '' }} />
       </Stack.Protected>
       {/* Right after the onboarding creates the user, where Apple Pay can be captured, its optional
           setup step (app/apple-pay-setup) replaces the onboarding in the same render, once. Closing it
@@ -210,9 +213,11 @@ export default function RootLayout() {
     <QueryClientProvider client={queryClient}>
       <AuthContextProvider>
         <ExpensiaContextProvider>
-          <SafeAreaProvider>
-            <Shell />
-          </SafeAreaProvider>
+          <SubscriptionProvider>
+            <SafeAreaProvider>
+              <Shell />
+            </SafeAreaProvider>
+          </SubscriptionProvider>
         </ExpensiaContextProvider>
       </AuthContextProvider>
     </QueryClientProvider>

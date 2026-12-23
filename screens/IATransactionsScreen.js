@@ -24,6 +24,7 @@ import haptics from '@utils/haptics'
 import { useVoiceTransaction } from '@hooks/useVoiceTransaction'
 import { useImageTransaction } from '@hooks/useImageTransaction'
 import { useBankScreenshot } from '@hooks/useBankScreenshot'
+import { handlePlanError } from '@utils/plan'
 import { useAccounts } from '@hooks/queries'
 import { useColors } from '@context/themeContext'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
@@ -414,6 +415,7 @@ export default function IATransactionsScreen() {
   const colors = useColors()
   const insets = useSafeAreaInsets()
   const strings = useTranslation().iaTransactionsScreen
+  const lang = useLanguage()
   const { isRecording, isLoading: voiceIsLoading, meteringDb, startRecording, stopAndParse, cancelRecording } = useVoiceTransaction()
   const { isLoading: imageIsLoading, parseFromCamera, parseFromGallery, parseFromDocument } = useImageTransaction()
   const { isLoading: bankIsLoading, pickAndParse } = useBankScreenshot()
@@ -488,6 +490,7 @@ export default function IATransactionsScreen() {
       }
       navigateWithResult(result)
     } catch (e) {
+      if (handlePlanError(e, lang)) return
       fail(strings.errorProcessing, e.message ?? strings.errorGeneric)
     }
   }
@@ -507,6 +510,7 @@ export default function IATransactionsScreen() {
       const result = await parse()
       if (result) navigateWithResult(result)
     } catch (e) {
+      if (handlePlanError(e, lang)) return
       fail(strings.errorProcessing, mapError(e.message))
     }
   }
@@ -526,6 +530,7 @@ export default function IATransactionsScreen() {
         params: { transactionsKey: stash(result.transactions), accountId: String(bankAccount.id), accountName: bankAccount.name },
       })
     } catch (e) {
+      if (handlePlanError(e, lang)) return
       fail(strings.errorProcessing, mapPermissionError(e.message))
     }
   }

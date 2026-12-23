@@ -12,6 +12,7 @@ import ModalDelete from '@components/ModalDelete'
 import { Button, Card, ColorTile, HapticPressable, Icon, ListRow, Panel, Screen, Separator, Sheet, TextField, Toggle } from '@components/ui'
 import { ExpensiaContext } from '@context/expensiaContext'
 import { useAuth } from '@context/authContext'
+import { useSubscription } from '@context/subscriptionContext'
 import { useColors, useTheme } from '@context/themeContext'
 import { useTranslation } from '@hooks/useTranslation'
 import useSyncing from '@hooks/useSyncing'
@@ -26,6 +27,8 @@ import { brandGradient, inkOn } from '@theme/colors'
 import { space } from '@theme/tokens'
 import { showAlert } from '@utils/keyboard'
 import { captureSupported } from '../services/applePayCapture'
+import { planState } from '../services/subscriptionService'
+import { planLabel, showStoreOutcome } from '@utils/plan'
 
 function Badge({ icon, md, color }) {
   return (
@@ -61,6 +64,12 @@ const SettingsScreen = () => {
   const needsVerification = isLoggedIn && backendUser?.emailVerified === false
   const strings = useTranslation()
   const t = strings.settingsScreen
+  const tPro = strings.subscription
+  const lang = user?.language === 'en' ? 'en' : 'es'
+  const { subscription, loading: planLoading, canBuy, phase, restore, manage, syncPaused: syncPausedNow } = useSubscription()
+  const verified = isLoggedIn && !needsVerification
+  const syncPaused = verified && syncPausedNow && !syncing
+  const plan = planState(verified ? subscription : null)
 
   // How the account signs in. An Apple "Hide My Email" address means nothing to its owner, so
   // it is never shown: the card says it is Apple's private email, which Apple forwards.
@@ -240,6 +249,8 @@ const SettingsScreen = () => {
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
           {syncing ? (
             <ActivityIndicator size="small" color={colors.secondaryLabel} style={{ transform: [{ scale: 0.7 }] }} />
+          ) : syncPaused ? (
+            <Icon name="pause.circle.fill" md="pause_circle" size={13} color={colors.warning} />
           ) : viaProvider && !needsVerification ? (
             signIn === 'google' ? <GoogleG size={13} /> : <Icon name="apple.logo" md="account_circle" size={13} color={colors.label} />
           ) : (
@@ -251,7 +262,7 @@ const SettingsScreen = () => {
             />
           )}
           <Text variant="footnote" color="secondaryLabel" numberOfLines={1} style={{ flex: 1 }}>
-            {!isLoggedIn ? t.localOnly : syncing ? t.syncing : viaProvider ? t.connectedWith(PROVIDER_NAMES[signIn]) : shownEmail(backendUser?.email)}
+            {!isLoggedIn ? t.localOnly : syncing ? t.syncing : syncPaused ? tPro.syncPaused : viaProvider ? t.connectedWith(PROVIDER_NAMES[signIn]) : shownEmail(backendUser?.email)}
           </Text>
         </View>
         {/* Signed in with Apple or Google: the email under it, unless it is Apple's relay */}
@@ -286,6 +297,54 @@ const SettingsScreen = () => {
           {profileCard}
         </HapticPressable>
       )}
+
+      {/* Expensia Pro: the plan as the server has it, and the App Store's own controls. Buying
+          (and restoring) needs an account: the paywall asks for one first. */}
+      {canBuy || verified ? (
+        <Group title={tPro.section}>
+          <ListRow
+            leading={<Badge icon="sparkles" md="auto_awesome" color={plan.kind === 'problem' ? colors.warning : colors.tintFill} />}
+            title={tPro.name}
+            subtitle={
+              verified && planLoading
+                ? '…'
+                : [planLabel(verified ? subscription : null, lang), verified && subscription?.credits?.limit ? tPro.credits(subscription.credits.remaining) : null]
+                    .filter(Boolean)
+                    .join(' · ')
+            }
+            subtitleLines={2}
+            chevron
+            onPress={() => router.push('/paywall')}
+          />
+          {verified && canBuy && plan.kind !== 'free' && subscription?.source === 'app_store' ? (
+            <>
+              <Separator inset={44} />
+              <ListRow
+                leading={<Badge icon="creditcard.fill" md="credit_card" color={colors.highlight} />}
+                title={tPro.manage}
+                subtitle={plan.kind === 'problem' ? tPro.problemHint : undefined}
+                subtitleLines={2}
+                chevron
+                onPress={() => manage().catch(() => {})}
+              />
+            </>
+          ) : null}
+          {verified && canBuy ? (
+            <>
+              <Separator inset={44} />
+              <ListRow
+                leading={<Badge icon="arrow.clockwise" md="restore" color={colors.label} />}
+                title={tPro.restore}
+                trailing={phase === 'restoring' ? checkingSpinner : null}
+                onPress={async () => {
+                  if (phase) return
+                  showStoreOutcome(await restore(), lang)
+                }}
+              />
+            </>
+          ) : null}
+        </Group>
+      ) : null}
 
       <Group title={t.sectionGeneral}>
         <ListRow

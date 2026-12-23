@@ -3,6 +3,7 @@ import * as ImagePicker from 'expo-image-picker'
 import * as DocumentPicker from 'expo-document-picker'
 import * as FileSystem from 'expo-file-system/legacy'
 import { callAPI } from '../services/apiService'
+import { throwIfPlanError } from '../services/subscriptionService'
 
 function formatLocalDate(date) {
   const y = date.getFullYear()
@@ -33,7 +34,7 @@ export function useBankScreenshot() {
   const parse = async (base64, mimeType, negativeSign, filename) => {
     setIsLoading(true)
     try {
-      const { data, errorType, status, errorMessage } = await callAPI('/api/bank-parse', {
+      const res = await callAPI('/api/bank-parse', {
         method: 'POST',
         body: JSON.stringify({
           fileBase64: base64,
@@ -43,6 +44,9 @@ export function useBankScreenshot() {
           clientDate: formatLocalDate(new Date()),
         }),
       })
+      // No plan or no credits left: the screen opens the paywall or says when they renew
+      throwIfPlanError(res)
+      const { data, errorType, status, errorMessage } = res
       if (errorType === 'CLIENT' && mimeType === 'application/pdf') throw new Error(pdfError(status, errorMessage))
       if (errorType) throw new Error(errorType)
       // { transactions: [{ type, amount, date, description, globalCategoryId, customCategoryId }] }

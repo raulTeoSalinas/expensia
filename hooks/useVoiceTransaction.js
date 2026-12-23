@@ -8,6 +8,7 @@ import {
 } from 'expo-audio'
 import * as FileSystem from 'expo-file-system/legacy'
 import { callAPI } from '../services/apiService'
+import { throwIfPlanError } from '../services/subscriptionService'
 
 // Returns local date as YYYY-MM-DD using the device timezone
 function formatLocalDate(date) {
@@ -82,7 +83,7 @@ export function useVoiceTransaction() {
 
       if (!audioBase64) throw new Error('Could not read audio file')
 
-      const { data, errorType } = await callAPI('/api/voice-parse', {
+      const res = await callAPI('/api/voice-parse', {
         method: 'POST',
         body: JSON.stringify({
           audioBase64,
@@ -91,6 +92,9 @@ export function useVoiceTransaction() {
         }),
       })
 
+      // No plan or no credits left: the screen opens the paywall or says when they renew
+      throwIfPlanError(res)
+      const { data, errorType } = res
       if (errorType) throw new Error(errorType)
 
       // { type, amount, globalCategoryId, customCategoryId, date, description, transcript }

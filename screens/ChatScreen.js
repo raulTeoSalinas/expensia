@@ -13,6 +13,8 @@ import { ExpensiaContext } from '@context/expensiaContext'
 import { useColors } from '@context/themeContext'
 import { useTranslation } from '@hooks/useTranslation'
 import { callAPI } from '../services/apiService'
+import { planErrorOf } from '../services/subscriptionService'
+import { handlePlanError } from '@utils/plan'
 import haptics from '@utils/haptics'
 import { brandGradient, colors } from '@theme/colors'
 import { font, gutter, radius, space } from '@theme/tokens'
@@ -296,7 +298,7 @@ const ChatScreen = () => {
     setIsLoading(true)
     setError(null)
 
-    const { data, errorType } = await callAPI('/api/chat', {
+    const res = await callAPI('/api/chat', {
       method: 'POST',
       body: JSON.stringify({
         messages: nextMessages.slice(-30).map((m) => ({ role: m.role, content: m.content })),
@@ -308,6 +310,17 @@ const ChatScreen = () => {
 
     setIsLoading(false)
 
+    // No plan or no credits left: the message wasn't answered, so it goes back to the input to
+    // send again later, and the paywall opens or an alert says when the credits renew
+    const planError = planErrorOf(res)
+    if (planError) {
+      setMessages((prev) => prev.filter((m) => m.id !== userMsg.id))
+      setInputText((current) => current || content)
+      handlePlanError(planError, user?.language === 'en' ? 'en' : 'es')
+      return
+    }
+
+    const { data, errorType } = res
     if (errorType || !data?.reply) {
       haptics.error()
       setError(t.errorGeneric)

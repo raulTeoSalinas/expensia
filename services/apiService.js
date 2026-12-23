@@ -75,7 +75,36 @@ function refreshSessionOnce() {
 /** Renews the access token now (it carries whether the email is verified). Null on success. */
 export const refreshTokens = () => refreshSessionOnce()
 
+// ─── Credits ─────────────────────────────────────────────────────────────────
+// The AI routes answer with X-Credits-Remaining: the credits left this period after the call.
+// Listeners (useSubscription) keep the plan's numbers current without asking /me again.
+const creditListeners = new Set()
+
+export function onCreditsRemaining(listener) {
+  creditListeners.add(listener)
+  return () => creditListeners.delete(listener)
+}
+
+function reportCredits(res) {
+  const header = res.headers?.get?.('X-Credits-Remaining')
+  if (header == null || header === '') return
+  const remaining = Number(header)
+  if (Number.isFinite(remaining)) creditListeners.forEach((listener) => listener(remaining))
+}
+
+// Development only: a mock may answer some routes before they reach the network
+// (services/subscriptionMock, while the subscriptions API is not deployed).
+let devInterceptor = null
+
+export function setDevInterceptor(interceptor) {
+  if (__DEV__) devInterceptor = interceptor
+}
+
 export async function callAPI(endpoint, options = {}) {
+  if (__DEV__ && devInterceptor) {
+    const mocked = await devInterceptor(endpoint, options)
+    if (mocked) return mocked
+  }
   try {
     let res = await attemptFetch(endpoint, options)
 
@@ -92,11 +121,13 @@ export async function callAPI(endpoint, options = {}) {
       }
     }
 
+    reportCredits(res)
     if (res.status >= 500) return { data: null, errorType: ErrorType.SERVER }
     if (!res.ok) {
       // Keep the server's reason so a screen can tell apart 4xx causes it explains differently.
+      // `errorBody`: the rest of the answer (a 402 says when the credits renew, resetsAt).
       const body = await res.json().catch(() => null)
-      return { data: null, errorType: ErrorType.CLIENT, status: res.status, errorMessage: body?.error ?? null, errorCode: body?.code ?? null }
+      return { data: null, errorType: ErrorType.CLIENT, status: res.status, errorMessage: body?.error ?? null, errorCode: body?.code ?? null, errorBody: body }
     }
 
     const data = await res.json()

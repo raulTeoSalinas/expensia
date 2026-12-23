@@ -1,5 +1,5 @@
 import { runSQL, querySQL, queryOneSQL, inTransaction } from './db'
-import { callAPI, ErrorType } from './apiService'
+import { callAPI as requestAPI, ErrorType } from './apiService'
 import { clearCapture } from '../modules/expensia-capture'
 
 function generateId() {
@@ -225,7 +225,7 @@ function txDelta(tx) {
 
 const round2 = n => Math.round(n * 100) / 100
 
-// What to do after a failed request. A 401, a 429, an expired session or a 403 for an
+// What to do after a failed request. A 401, a 402, a 429, an expired session or a 403 for an
 // unverified email means every request will fail for now, so stop and try again on the
 // next sync instead of marking rows as failed. Any other 403 ('Forbidden': the row
 // belongs to someone else) is about that one row and must not hold up the rest.
@@ -234,6 +234,9 @@ function classify({ errorType, status, errorMessage }) {
   if (errorType === ErrorType.NETWORK || errorType === ErrorType.SESSION_EXPIRED) return 'stop'
   if (errorType === ErrorType.SERVER) return 'later'
   if (status === 401 || status === 429) return 'stop'
+  // No plan with sync (or the server is out of something for this account): nothing is wrong
+  // with the row, so keep it for the next sync
+  if (status === 402) return 'stop'
   if (status === 403 && errorMessage === 'Email not verified') return 'stop'
   return 'rejected'
 }
@@ -370,6 +373,35 @@ function setSyncing(value) {
   if (syncing === value) return
   syncing = value
   syncingListeners.forEach(listener => listener(value))
+}
+
+// ─── Paused: the plan doesn't include sync ────────────────────────────────────
+// Once the server enforces plans, an account without Expensia Pro gets 402 SUBSCRIPTION_REQUIRED
+// on the data routes. That is no failure of the rows: the run stops (classify) and everything
+// stays on the device, marked as waiting, until a sync goes through again (a subscription,
+// a restore). The UI shows a discreet notice meanwhile (useSyncPaused).
+let paused = false
+const pausedListeners = new Set()
+
+export const isSyncPaused = () => paused
+
+export function onSyncPausedChange(listener) {
+  pausedListeners.add(listener)
+  return () => pausedListeners.delete(listener)
+}
+
+function setPaused(value) {
+  if (paused === value) return
+  paused = value
+  pausedListeners.forEach(listener => listener(value))
+}
+
+// Every request of this file goes through here, so any of them can tell that sync is paused
+async function callAPI(endpoint, options) {
+  const res = await requestAPI(endpoint, options)
+  if (res.status === 402 && res.errorCode === 'SUBSCRIPTION_REQUIRED') setPaused(true)
+  else if (!res.errorType) setPaused(false)
+  return res
 }
 
 // ─── processQueue — uploads changes made with a session ───────────────────────
@@ -1268,6 +1300,7 @@ export async function countUnsynced() {
 // A sync still running stops first (at its next request), so no upload or page is cut in half.
 export async function wipeLocalData() {
   cancelSync()
+  setPaused(false)
   await exclusive(async () => {
     await runSQL('DELETE FROM sync_queue')
     await runSQL('DELETE FROM sync_tombstones')
