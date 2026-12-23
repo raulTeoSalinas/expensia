@@ -85,14 +85,15 @@ export async function introOfferEligible(groupId) {
 }
 
 /**
- * Starts a purchase. The result comes through onPurchase / onPurchaseError, not from here.
+ * Starts a purchase. The result comes through onPurchase / onPurchaseError; StoreKit's own answer
+ * (the purchase, a list of them, or nothing) is returned too, in case the listener never brings it.
  * `appAccountToken`: the account's id (a UUID), which Apple puts in the signed transaction
  * so the server can tell whose subscription it is.
  */
 export async function buy(sku, appAccountToken) {
   const store = impl()
   if (!store || !(await connectStore())) throw new Error('store_unavailable')
-  await store.requestPurchase({ request: { apple: { sku, appAccountToken } }, type: 'subs' })
+  return (await store.requestPurchase({ request: { apple: { sku, appAccountToken } }, type: 'subs' })) ?? null
 }
 
 /**

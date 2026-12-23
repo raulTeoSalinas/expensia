@@ -141,7 +141,7 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
   const t = useTranslation().subscription
   const focused = useIsFocused()
   const { isLoggedIn, backendUser } = useAuth()
-  const { subscription, planCredits, loading, canBuy, phase, purchase, restore, manage } = useSubscription()
+  const { subscription, planCredits, loading, canBuy, canManage, phase, purchase, restore, manage } = useSubscription()
   const { products, monthly, annual, trialDaysOf } = useProOffer()
   const verified = isLoggedIn && backendUser?.emailVerified !== false
 
@@ -151,8 +151,11 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
   const saving = yearlySaving(monthly, annual)
   const [footerHeight, setFooterHeight] = useState(0)
 
-  const active = verified && hasPro(subscription)
   const state = planState(subscription)
+  // A payment Apple keeps retrying (billing_retry) has no Pro, but the subscription is still
+  // there: the fix is in the App Store, so the plan shows with "Manage", never sold again
+  const billing = verified && subscription?.status === 'billing_retry'
+  const active = (verified && hasPro(subscription)) || billing
   const close = onClose ?? (() => router.back())
 
   const lead = LEADS[source] ?? []
@@ -250,7 +253,9 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
 
   const footer = active ? (
     <>
-      {subscription?.source === 'app_store' && canBuy ? <Button title={t.manage} variant="glass" onPress={() => manage().catch(() => {})} /> : null}
+      {subscription?.source === 'app_store' && canManage ? (
+        <Button title={t.manage} variant={billing ? 'primary' : 'glass'} onPress={() => manage().catch(() => {})} />
+      ) : null}
       <Button title={t.close} variant="plain" onPress={close} />
     </>
   ) : canBuy ? (
@@ -305,7 +310,7 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
         <Animated.View entering={enter(reduceMotion, 2)} style={{ gap: compact ? space.s : space.l }}>
           {active ? (
             <Card style={{ gap: space.xs }}>
-              <Text variant="headline">{t.activeTitle}</Text>
+              <Text variant="headline">{billing ? t.billingTitle : t.activeTitle}</Text>
               <Text variant="subhead" color="secondaryLabel" style={state.kind === 'problem' ? { color: colors.warning } : null}>
                 {planLabel(subscription, lang)}
               </Text>

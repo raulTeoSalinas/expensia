@@ -1,16 +1,19 @@
 import { createContext, use, useCallback, useEffect, useRef, useState } from 'react'
+import { AppState } from 'react-native'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import Toast from 'react-native-toast-message'
 import { useAuth } from './authContext'
 import { ExpensiaContext } from './expensiaContext'
 import { onCreditsRemaining } from '../services/apiService'
-import { isSyncPaused, onSyncPausedChange, syncAll } from '../services/syncService'
+import { isSyncPaused, onSyncPausedChange, pauseSync, syncAll } from '../services/syncService'
+import { useNetworkStatus } from '../hooks/useNetworkStatus'
 import {
   APP_ACCOUNT_TOKEN_MISMATCH,
   fetchSubscription,
   fetchSubscriptionConfig,
   SUBSCRIPTION_CONFIG_KEY,
   PLAN_CREDITS,
+  PRODUCT_IDS,
   hasPro,
   isTransientError,
   TRANSACTION_OTHER_ACCOUNT,
@@ -35,6 +38,13 @@ import { syncTrialReminder } from '@utils/trialReminder'
 const SubscriptionContext = createContext(null)
 
 export const subscriptionKey = (userId) => ['subscription', userId ?? null]
+
+// Both products are one App Store subscription group: a transaction of either is the plan's
+const inGroup = (sku) => PRODUCT_IDS.includes(sku)
+// How long the paywall waits for the server once StoreKit has answered
+const PURCHASE_TIMEOUT_MS = 60_000
+// The statuses of an account that had Pro and no longer has it
+const LAPSED = ['expired', 'revoked', 'billing_retry']
 
 // Apple takes appAccountToken only as a UUID (the API's ids are)
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -69,9 +79,22 @@ export function SubscriptionProvider({ children }) {
     retry: 1,
   })
 
-  // Whether plans are enforced, known without an account: the onboarding offers Pro only then
-  const config = useQuery({ queryKey: SUBSCRIPTION_CONFIG_KEY, queryFn: fetchSubscriptionConfig, staleTime: 10 * 60_000, retry: 0 })
-  const configEnforced = config.data?.enforced === true
+  // Whether this server sells Pro, known without an account. A failure is not kept as an answer:
+  // a 429 tries once more after its Retry-After, anything else on the next launch or foreground.
+  const config = useQuery({
+    queryKey: SUBSCRIPTION_CONFIG_KEY,
+    queryFn: fetchSubscriptionConfig,
+    staleTime: 10 * 60_000,
+    retry: (count, e) => count < 1 && e?.status === 429,
+    retryDelay: (_, e) => e?.retryAfterMs ?? 5000,
+  })
+  const configRef = useRef(config)
+  configRef.current = config
+  // Pro is offered (Settings' section, the onboarding, the paywall's button) only by a server that
+  // answered /config, sells it and enforces plans: never by an old server, a failing one, or one
+  // that lets everyone in anyway
+  const proOffered = config.data?.available === true && config.data?.enforced === true
+  const configEnforced = proOffered
   // What each plan brings and what each call costs, from /config or the fallback while it loads or fails
   const planCredits = config.data?.credits ?? PLAN_CREDITS
 
@@ -109,46 +132,47 @@ export function SubscriptionProvider({ children }) {
   )
 
   // ─── Transactions ──────────────────────────────────────────────────────────
-  // The purchase the paywall waits for: { sku, resolve }. Any other transaction is handled
-  // in the background and only announced with a toast.
+  // The purchase the paywall waits for: { resolve, timer }. Any transaction of the plan's
+  // subscription group settles it (both products are one group: an upgrade can come back as the
+  // other product). Any other transaction is handled in the background and only announced with
+  // a toast.
   const waiter = useRef(null)
-  const inFlight = useRef(new Set())
+  // Transactions on their way to the server, by id: a second delivery of the same one (the
+  // listener and buy()'s own answer, a retry) shares the run instead of starting another
+  const inFlight = useRef(new Map())
   const [phase, setPhase] = useState(null) // null | 'purchasing' | 'verifying' | 'restoring'
 
-  const settle = (sku, outcome) => {
+  const settle = (outcome) => {
     const w = waiter.current
-    if (w && (!sku || w.sku === sku)) {
-      waiter.current = null
-      w.resolve(outcome)
-      return true
-    }
-    return false
+    if (!w) return false
+    waiter.current = null
+    clearTimeout(w.timer)
+    w.resolve(outcome)
+    return true
   }
 
-  /**
-   * Sends one transaction to the server and finishes it once the server has it.
-   * Resolves { ok, data } | { otherAccount } | { later } | { error }.
-   */
-  const deliver = useCallback(
-    async (purchase) => {
-      const id = purchase.transactionId ?? purchase.id
-      if (inFlight.current.has(id)) return { later: true }
+  // Sends one transaction to the server and finishes it once the server has it.
+  // Resolves { ok, data } | { otherAccount } | { later } | { error }.
+  const deliverNow = useCallback(
+    async (purchase, id) => {
       // Without a session there is no account to give it to: StoreKit hands it over again
       // on the next launch, unfinished
       const account = userIdRef.current
       if (!account) return { later: true }
-      inFlight.current.add(id)
       try {
         // Already refused (403) for this same account: the answer would be the same
         if (await held.isHeldFor(id, account)) return { otherAccount: true }
         const jws = await store.signedTransactionOf(purchase)
         if (!jws) return { error: true }
         const data = await verifyAppleTransaction(jws, langRef.current)
-        qc.setQueryData(keyRef.current, data)
+        // The plan is this account's: written under its key, and only while it is still the one
+        // signed in (another account may have signed in while the server answered)
+        const current = userIdRef.current === account
+        if (current) qc.setQueryData(subscriptionKey(account), data)
         await store.finish(purchase).catch((e) => console.log('finishTransaction failed:', e?.message))
         void held.release(id)
         // Sync may have paused for lack of a plan: go on now
-        if (isSyncPaused()) void syncAll().catch(() => false).then(() => qc.invalidateQueries())
+        if (current && isSyncPaused()) void syncAll().catch(() => false).then(() => qc.invalidateQueries())
         return { ok: true, data }
       } catch (e) {
         if (e?.code === TRANSACTION_OTHER_ACCOUNT) {
@@ -165,40 +189,59 @@ export function SubscriptionProvider({ children }) {
           await held.hold(id, account)
           return { otherAccount: true }
         }
-        // No network, a 5xx, a session being renewed: left unfinished, tried again next launch
+        // No network, a 5xx, a 404 from a server being deployed, a session being renewed: left
+        // unfinished, tried again on the next launch, foreground or reconnection
         if (isTransientError(e)) return { later: true }
         console.log('Verifying the transaction failed:', e?.status, e?.code)
         return { error: true }
-      } finally {
-        inFlight.current.delete(id)
       }
     },
     [qc]
   )
 
+  const deliver = useCallback(
+    (purchase) => {
+      const id = String(purchase.transactionId ?? purchase.id)
+      const running = inFlight.current.get(id)
+      if (running) return running
+      const run = deliverNow(purchase, id).finally(() => inFlight.current.delete(id))
+      inFlight.current.set(id, run)
+      return run
+    },
+    [deliverNow]
+  )
+
+  // Said only when a transaction nobody waited for turned the plan on, not for a renewal.
+  // Unknown until /me answers (a transaction replayed at launch): then nothing.
+  const announce = (before, outcome) => {
+    if (outcome.ok && before && !hasPro(before) && hasPro(outcome.data)) {
+      Toast.show({ type: 'success', text1: tRef.current.successTitle, text2: tRef.current.successBody })
+    }
+  }
+
   useEffect(() => {
     if (!store.storeAvailable()) return
     const offPurchase = store.onPurchase(async (purchase) => {
+      if (!inGroup(purchase.productId)) return
       if (purchase.purchaseState === 'pending') {
         // Ask to Buy, or a payment still processing: nothing to deliver yet
-        settle(purchase.productId, { deferred: true })
+        settle({ deferred: true })
         return
       }
       if (purchase.purchaseState && purchase.purchaseState !== 'purchased') return
-      const waited = waiter.current?.sku === purchase.productId
-      if (waited) setPhase('verifying')
-      // Unknown until /me answers (a transaction replayed at launch): then say nothing
+      const w = waiter.current
+      if (w) setPhase('verifying')
       const before = qc.getQueryData(keyRef.current)
       const outcome = await deliver(purchase)
-      if (settle(purchase.productId, outcome)) return
-      // Not something the paywall is waiting for (an Ask to Buy approved later, one left
-      // unfinished): say so only when it turned the plan on, not for a renewal
-      if (outcome.ok && before && !hasPro(before) && hasPro(outcome.data)) {
-        Toast.show({ type: 'success', text1: tRef.current.successTitle, text2: tRef.current.successBody })
-      }
+      if (w && waiter.current === w && settle(outcome)) return
+      announce(before, outcome)
     })
+    // Only an error about this purchase ends it: a cancel, Ask to Buy, or one for the plan's
+    // products. Others (a background transaction of something else) leave it waiting.
     const offError = store.onPurchaseError((error) => {
-      settle(null, store.isUserCancelled(error) ? { cancelled: true } : store.isDeferred(error) ? { deferred: true } : { error: true })
+      if (store.isUserCancelled(error)) settle({ cancelled: true })
+      else if (store.isDeferred(error)) settle({ deferred: true })
+      else if (inGroup(error?.productId)) settle({ error: true })
     })
     void store.connectStore()
     return () => {
@@ -207,54 +250,90 @@ export function SubscriptionProvider({ children }) {
     }
   }, [deliver])
 
-  // StoreKit hands unfinished transactions over only at launch. When an account signs in
-  // afterwards (or the session was not ready when they came), they go to the server now: one
-  // bought for this account reaches it, and one the server refused for another account (403)
-  // gets another chance. deliver() skips those already refused for this same account.
-  useEffect(() => {
-    if (!owner || !store.storeAvailable()) return
-    let cancelled = false
-    void (async () => {
+  // StoreKit hands unfinished transactions over by itself only at launch. They go to the server
+  // again when an account signs in afterwards (one bought for it reaches it, one refused for
+  // another account gets another chance; deliver() skips those already refused for this one),
+  // when the app comes back to the foreground, and when the network comes back.
+  const retrying = useRef(false)
+  const retryPending = useCallback(async () => {
+    const account = userIdRef.current
+    if (!account || !store.storeAvailable() || retrying.current) return
+    retrying.current = true
+    try {
       const pending = await store.pendingTransactions().catch(() => [])
       for (const purchase of pending) {
-        if (cancelled || userIdRef.current !== owner) return
+        if (userIdRef.current !== account) return
         if (purchase.purchaseState && purchase.purchaseState !== 'purchased') continue
-        const before = qc.getQueryData(keyRef.current)
-        const outcome = await deliver(purchase)
-        if (outcome.ok && before && !hasPro(before) && hasPro(outcome.data)) {
-          Toast.show({ type: 'success', text1: tRef.current.successTitle, text2: tRef.current.successBody })
-        }
+        const before = qc.getQueryData(subscriptionKey(account))
+        announce(before, await deliver(purchase))
       }
-    })()
-    return () => {
-      cancelled = true
+    } finally {
+      retrying.current = false
     }
-  }, [owner, deliver, qc])
+  }, [deliver, qc])
+
+  useEffect(() => {
+    if (owner) void retryPending()
+  }, [owner, retryPending])
+
+  // Back in the foreground or back online: the transactions left unfinished go again, and a
+  // /config that failed is asked again (signed out nothing else refreshes it)
+  const onReturn = useCallback(() => {
+    void retryPending()
+    if (configRef.current.isError) void configRef.current.refetch()
+  }, [retryPending])
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') onReturn()
+    })
+    return () => sub.remove()
+  }, [onReturn])
+  useNetworkStatus(onReturn)
 
   /**
    * Buys a product for the signed-in account. Resolves { ok } | { cancelled } | { deferred } |
    * { otherAccount } | { later } | { error }.
    */
-  const purchase = useCallback(async (sku) => {
-    // The server refuses a purchase without appAccountToken = the account's id: never charge one
-    const token = UUID.test(String(userIdRef.current ?? '')) ? String(userIdRef.current) : null
-    if (!token) return { error: true }
-    setPhase('purchasing')
-    try {
-      const outcome = new Promise((resolve) => {
-        settle(null, { cancelled: true }) // a purchase left waiting is over
-        waiter.current = { sku, resolve }
-      })
-      await store.buy(sku, token).catch((e) => {
-        settle(sku, store.isUserCancelled(e) ? { cancelled: true } : { error: true })
-      })
-      return await outcome
-    } finally {
-      setPhase(null)
-    }
-  }, [])
+  const purchase = useCallback(
+    async (sku) => {
+      // The server refuses a purchase without appAccountToken = the account's id: never charge one
+      const token = UUID.test(String(userIdRef.current ?? '')) ? String(userIdRef.current) : null
+      if (!token) return { error: true }
+      setPhase('purchasing')
+      try {
+        settle({ cancelled: true }) // a purchase left waiting is over
+        const outcome = new Promise((resolve) => {
+          waiter.current = { resolve, timer: null }
+        })
+        const w = waiter.current
+        let bought = null
+        try {
+          bought = await store.buy(sku, token)
+        } catch (e) {
+          settle(store.isUserCancelled(e) ? { cancelled: true } : store.isDeferred(e) ? { deferred: true } : { error: true })
+        }
+        if (waiter.current === w) {
+          // StoreKit's own answer may carry the transaction: delivered from here too, in case the
+          // listener never brings it (deliver shares the run when it does)
+          const got = [bought].flat().find((p) => p && inGroup(p.productId))
+          if (got?.purchaseState === 'pending') settle({ deferred: true })
+          else if (got && (!got.purchaseState || got.purchaseState === 'purchased')) {
+            setPhase('verifying')
+            void deliver(got).then((o) => waiter.current === w && settle(o))
+          }
+        }
+        // However it goes, the button never spins forever: past this the purchase is said to be
+        // safe, and it reaches the account in the background (the toast says when)
+        if (waiter.current === w) w.timer = setTimeout(() => waiter.current === w && settle({ later: true }), PURCHASE_TIMEOUT_MS)
+        return await outcome
+      } finally {
+        setPhase(null)
+      }
+    },
+    [deliver]
+  )
 
-  /** "Restore purchases": resolves { ok } | { none } | { otherAccount } | { later } | { error } */
+  /** "Restore purchases": resolves { ok } | { none } | { otherAccount } | { later } | { error } | { cancelled } */
   const restore = useCallback(async () => {
     if (!userIdRef.current) return { error: true }
     setPhase('restoring')
@@ -266,6 +345,8 @@ export function SubscriptionProvider({ children }) {
       }
       return await deliver(transactions[0])
     } catch (e) {
+      // Closed Apple's sign-in prompt: nothing to say
+      if (store.isUserCancelled(e)) return { cancelled: true }
       console.log('Restore failed:', e?.message)
       return { error: true }
     } finally {
@@ -274,27 +355,28 @@ export function SubscriptionProvider({ children }) {
   }, [deliver, qc])
 
   // ─── Sync paused ───────────────────────────────────────────────────────────
-  // A discreet notice, once per launch; Settings keeps showing it
+  // Without Pro (once plans are enforced) the server refuses every backup route: the app goes on
+  // as on a device without an account, everything saved here, and sync waits in silence. /me says
+  // so before any request does, so saves don't even try; once it says Pro again, sync goes on.
   const [syncPaused, setSyncPaused] = useState(isSyncPaused())
-  const told = useRef(false)
-  useEffect(
-    () =>
-      onSyncPausedChange((value) => {
-        setSyncPaused(value)
-        if (!value || told.current) return
-        told.current = true
-        Toast.show({
-          type: 'info',
-          text1: tRef.current.syncPaused,
-          text2: tRef.current.syncPausedBody,
-          onPress: () => {
-            Toast.hide()
-            openProSheet('sync')
-          },
-        })
-      }),
-    []
-  )
+  useEffect(() => onSyncPausedChange(setSyncPaused), [])
+  const backupAllowed = owner && query.isSuccess ? (subscription?.enforced && !hasPro(subscription) ? 'no' : 'yes') : null
+  useEffect(() => {
+    if (backupAllowed === 'no') pauseSync()
+    else if (backupAllowed === 'yes' && isSyncPaused()) void syncAll().catch(() => false).then(() => qc.invalidateQueries())
+  }, [backupAllowed])
+
+  // How the home screen speaks of the backup: 'paused' for an account that had Pro and lost it
+  // (expired, revoked, a payment Apple keeps retrying), 'billing' for that last one, 'local' for
+  // one that never had it. null with Pro, without an account, or while plans aren't enforced.
+  const backup =
+    owner && subscription?.enforced && !hasPro(subscription)
+      ? subscription.status === 'billing_retry'
+        ? 'billing'
+        : LAPSED.includes(subscription.status)
+          ? 'paused'
+          : 'local'
+      : null
 
   return (
     <SubscriptionContext
@@ -305,8 +387,14 @@ export function SubscriptionProvider({ children }) {
         needsPro,
         gate,
         loading: query.isLoading,
+        // Whether the plan and the server's offer are known (or failed): what useProReminder waits for
+        planReady: (owner ? !query.isPending : true) && !config.isPending,
         refresh: () => qc.invalidateQueries({ queryKey: keyRef.current }),
-        canBuy: store.storeAvailable(),
+        // Selling needs a store and a server that sells; managing a plan only the store
+        canBuy: store.storeAvailable() && proOffered,
+        canManage: store.storeAvailable(),
+        proOffered,
+        backup,
         phase,
         purchase,
         restore,

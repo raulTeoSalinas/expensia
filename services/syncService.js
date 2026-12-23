@@ -396,6 +396,15 @@ function setPaused(value) {
   pausedListeners.forEach(listener => listener(value))
 }
 
+// The account's plan (/me) says there is no sync before any request does. A request that goes
+// through again (a sync after a purchase) ends the pause.
+export function pauseSync() {
+  setPaused(true)
+}
+
+// pushChanges' answer while sync is paused: saved on this device, and nothing went wrong
+export const SYNC_PAUSED = 'SYNC_PAUSED'
+
 // Every request of this file goes through here, so any of them can tell that sync is paused
 async function callAPI(endpoint, options) {
   const res = await requestAPI(endpoint, options)
@@ -1350,8 +1359,13 @@ export async function pushChanges(entity, localIds, isOnline) {
       `SELECT 1 AS n FROM ${entityTable(entity)} WHERE syncStatus = 'local' AND id IN (${placeholders(localIds)}) LIMIT 1`,
       localIds
     )
+    // While paused nothing reaches the cloud, whatever the change was (a delete of a row that
+    // never went up leaves nothing queued): never "synced"
+    if (paused) return SYNC_PAUSED
     return local ? ErrorType.NETWORK : null
   }
+  // Without a plan the server would refuse it: it waits on the device, as the rest does
+  if (paused) return SYNC_PAUSED
   if (!isOnline) return ErrorType.NETWORK
 
   // A full sync is running or about to: the change goes up right after it, so the server doesn't
@@ -1373,7 +1387,8 @@ export async function pushChanges(entity, localIds, isOnline) {
       const expired = (result ?? stopped)?.res?.errorType === ErrorType.SESSION_EXPIRED
       error = worse(error, expired ? ErrorType.SESSION_EXPIRED : ErrorType.NETWORK)
     }
-    return error
+    // Refused for the plan on the way (a 402 just paused sync): saved here, nothing to report
+    return paused && error === ErrorType.NETWORK ? SYNC_PAUSED : error
   })
 }
 

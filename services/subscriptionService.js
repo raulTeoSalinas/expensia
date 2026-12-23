@@ -78,18 +78,35 @@ function planCreditsOf(credits) {
   }
 }
 
+// /config's own failure: not cached as an answer, so the next read asks again. `retryAfterMs`:
+// what a 429 asks to wait (Retry-After), for the one retry React Query makes.
+export class ConfigUnavailable extends Error {
+  constructor(status, retryAfterMs = null) {
+    super('subscription_config_unavailable')
+    this.status = status ?? null
+    this.retryAfterMs = retryAfterMs
+  }
+}
+
 /**
- * Whether the server enforces plans, asked without an account (GET /api/subscriptions/config,
- * public): the onboarding offers Pro, and features ask for it before calling the server, only then.
- * Any failure, the route missing included, reads as not enforced: the app sells nothing by itself.
- * Also `credits`: { trial, pro, costs: { voice, photo, pdfPage, chat } }.
+ * Whether this server sells Expensia Pro, asked without an account (GET /api/subscriptions/config,
+ * public): { available, enforced, credits }. The app offers Pro (Settings' section, the onboarding,
+ * the paywall's button) only when it is available and enforced: a server from before plans (404)
+ * answers available: false, and a failure (no network, a 5xx, a 429) throws ConfigUnavailable,
+ * so nothing is sold until it answers and the failure is never kept as an answer.
+ * `credits`: { trial, pro, costs: { voice, photo, pdfPage, chat } }.
  */
 export async function fetchSubscriptionConfig() {
   const res = await callAPI('/api/subscriptions/config')
-  const data = res.errorType ? null : res.data
+  if (res.status === 404) return { available: false, enforced: false, credits: planCreditsOf(null) }
+  if (res.errorType) {
+    const seconds = Number(res.retryAfter)
+    throw new ConfigUnavailable(res.status, res.status === 429 && seconds > 0 ? Math.min(seconds, 60) * 1000 : null)
+  }
   return {
-    enforced: data?.enforced === true,
-    credits: planCreditsOf(data?.credits),
+    available: true,
+    enforced: res.data?.enforced === true,
+    credits: planCreditsOf(res.data?.credits),
   }
 }
 
@@ -119,8 +136,13 @@ export async function verifyAppleTransaction(signedTransaction, locale) {
   return res.data
 }
 
-/** Whether a failed verify is worth trying again later (no network, a 5xx such as the 503s, a session to renew) */
+/**
+ * Whether a failed verify is worth trying again later: no network, a 5xx such as the 503s, a
+ * session to renew, or a 404 (a server from before plans, or one being deployed). The
+ * transaction stays unfinished and goes again on the next launch or foreground.
+ */
 export function isTransientError(error) {
+  if (error?.status === 404 || error?.status === 503) return true
   return error?.errorType === ErrorType.NETWORK || error?.errorType === ErrorType.SERVER || error?.errorType === ErrorType.SESSION_EXPIRED
 }
 

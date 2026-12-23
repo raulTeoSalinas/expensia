@@ -127,7 +127,8 @@ export async function callAPI(endpoint, options = {}) {
       // Keep the server's reason so a screen can tell apart 4xx causes it explains differently.
       // `errorBody`: the rest of the answer (a 402 says when the credits renew, resetsAt).
       const body = await res.json().catch(() => null)
-      return { data: null, errorType: ErrorType.CLIENT, status: res.status, errorMessage: body?.error ?? null, errorCode: body?.code ?? null, errorBody: body }
+      // `retryAfter`: a 429's Retry-After, in seconds as the server sends it
+      return { data: null, errorType: ErrorType.CLIENT, status: res.status, errorMessage: body?.error ?? null, errorCode: body?.code ?? null, errorBody: body, retryAfter: res.headers?.get?.('Retry-After') ?? null }
     }
 
     const data = await res.json()
