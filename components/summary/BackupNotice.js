@@ -19,13 +19,16 @@ import { space } from '@theme/tokens'
  *   - 'billing': Apple keeps retrying the payment. To the paywall, which shows the plan with
  *     "Manage subscription" instead of selling it again.
  *   - 'local': nothing in the cloud. No "paused": its data has only ever been on this iPhone.
+ * The button shows only where it leads somewhere useful: "See Pro" when Pro can be bought here,
+ * "Review" when the store can manage the subscription. Otherwise the note stays, without it.
  */
 export default function BackupNotice() {
   const colors = useColors()
   const t = useTranslation().subscription.backup
   const lang = useLanguage()
-  const { backup, backupDeleteAt } = useSubscription()
+  const { backup, backupDeleteAt, canBuy, canManage } = useSubscription()
   if (!backup) return null
+  const actionable = backup === 'billing' ? canManage : canBuy
   const copy = t[backup]
   const keptUntil = backupDeleteAt ? formatPlanDate(backupDeleteAt, lang) : ''
   const body = keptUntil ? `${copy.body} ${t.keptUntil(keptUntil)}` : copy.body
@@ -48,19 +51,21 @@ export default function BackupNotice() {
               {body}
             </Text>
           </View>
-          <HapticPressable
-            haptic="light"
-            pressScale={0.95}
-            onPress={open}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel={`${copy.action}. ${copy.title}`}
-            style={{ paddingVertical: 7, paddingHorizontal: 14, borderRadius: 999, borderCurve: 'continuous', backgroundColor: colors.tintFill }}
-          >
-            <Text variant="footnote" weight="bold" style={{ color: inkOn(colors.tintFill) }}>
-              {copy.action}
-            </Text>
-          </HapticPressable>
+          {actionable ? (
+            <HapticPressable
+              haptic="light"
+              pressScale={0.95}
+              onPress={open}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={`${copy.action}. ${copy.title}`}
+              style={{ paddingVertical: 7, paddingHorizontal: 14, borderRadius: 999, borderCurve: 'continuous', backgroundColor: colors.tintFill }}
+            >
+              <Text variant="footnote" weight="bold" style={{ color: inkOn(colors.tintFill) }}>
+                {copy.action}
+              </Text>
+            </HapticPressable>
+          ) : null}
         </View>
       </Panel>
     </Animated.View>
