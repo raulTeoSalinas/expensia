@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Linking, ScrollView, useWindowDimensions, View } from 'react-native'
+import { ActivityIndicator, Linking, Platform, ScrollView, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import Animated, { Easing, FadeInDown, useReducedMotion } from 'react-native-reanimated'
-import { router, useIsFocused } from 'expo-router'
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withDelay, withSequence, withSpring, withTiming } from 'react-native-reanimated'
+import { router, useIsFocused, useNavigation, useRoute } from 'expo-router'
 import Text from '@components/Text'
-import ProHeading from '@components/ProHeading'
-import { Button, Card, ColorTile, GlassIconButton, HapticPressable, Icon, screenBackground } from '@components/ui'
+import Aurora from '@components/paywall/Aurora'
+import ProDemo, { FULL_MIN, HERO_MAX, HERO_MIN, sceneLight, scenesOf, useDemoClock } from '@components/paywall/ProDemo'
+import Sheen from '@components/paywall/Sheen'
+import WordsHeading from '@components/paywall/WordsHeading'
+import { EASE_OUT, ENTRANCE, pop, rise } from '@components/paywall/motion'
+import { Button, Card, ColorTile, GlassIconButton, HapticPressable, Icon, LiquidOrb, screenBackground } from '@components/ui'
 import { useAuth } from '@context/authContext'
 import { useSubscription } from '@context/subscriptionContext'
 import { useColors } from '@context/themeContext'
@@ -21,46 +25,114 @@ import { gutter, radius, space } from '@theme/tokens'
 
 const BENEFIT_ICONS = {
   voice: { name: 'mic.fill', md: 'mic' },
+  photo: { name: 'camera.fill', md: 'photo_camera' },
   pdf: { name: 'doc.text.fill', md: 'description' },
   sync: { name: 'icloud.fill', md: 'cloud' },
-  credits: { name: 'sparkles', md: 'auto_awesome' },
 }
-const BENEFITS = ['voice', 'pdf', 'sync', 'credits']
+const BENEFITS = ['voice', 'photo', 'pdf', 'sync', 'credits']
 // The benefits each entry leads with: its own, and for the AI features the credits right after
-const LEADS = { voice: ['voice', 'credits'], photo: ['voice', 'credits'], pdf: ['pdf', 'credits'], chat: ['credits'], sync: ['sync'] }
+const LEADS = { voice: ['voice', 'credits'], photo: ['photo', 'credits'], pdf: ['pdf', 'credits'], chat: ['credits'], sync: ['sync'] }
 // Below this height (iPhone SE, 667 pt) the spacing tightens so the trial timeline shows whole
 // above the button without scrolling; taller iPhones keep the regular spacing
 const COMPACT_HEIGHT = 700
 
-// Title, benefits and plans come in one after another, all within 400 ms
-const enter = (reduce, i) => (reduce ? undefined : FadeInDown.delay(i * 70).duration(220).easing(Easing.out(Easing.cubic)))
-
-function PlanCard({ product, selected, onSelect, name, perShort, equivalent, badge, a11y }) {
+// A benefit's icon, lit while the demo plays the scene that shows it: a ring and a small lift
+function BenefitMark({ clock, scenes, lighting, round, children }) {
   const colors = useColors()
+  const lift = useAnimatedStyle(() => ({ transform: [{ scale: 1 + 0.08 * (lighting ? sceneLight(clock.get(), scenes) : 0) }] }), [lighting])
+  const ring = useAnimatedStyle(() => ({ opacity: lighting ? sceneLight(clock.get(), scenes) : 0 }), [lighting])
+  return (
+    <Animated.View style={lift}>
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          {
+            position: 'absolute',
+            inset: -3,
+            borderRadius: round ? 999 : 11,
+            borderCurve: 'continuous',
+            borderWidth: 1.5,
+            borderColor: colors.tint,
+            boxShadow: `0 0 10px ${colors.tintWash}`,
+          },
+          ring,
+        ]}
+      />
+      {children}
+    </Animated.View>
+  )
+}
+
+// Choosing a plan: the card springs back from a small press, its border flashes a glow and its
+// price rolls in, with a light tap. With Reduce Motion only the glow (a fade) stays.
+function PlanCard({ product, selected, onSelect, name, perShort, equivalent, badge, a11y, reduce }) {
+  const colors = useColors()
+  const scale = useSharedValue(1)
+  const glow = useSharedValue(0)
+  const roll = useSharedValue(1)
+  const mounted = useRef(false)
+  useEffect(() => {
+    if (!mounted.current) {
+      mounted.current = true
+      return
+    }
+    if (!selected) return
+    glow.set(withSequence(withTiming(1, { duration: 140 }), withTiming(0, { duration: 900, easing: EASE_OUT })))
+    if (reduce) return
+    scale.set(withSequence(withTiming(0.97, { duration: 90 }), withSpring(1, { duration: 450, dampingRatio: 0.55 })))
+    roll.set(0)
+    roll.set(withDelay(60, withTiming(1, { duration: 320, easing: EASE_OUT })))
+  }, [selected])
+  const cardStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.get() }] }))
+  const glowStyle = useAnimatedStyle(() => ({ opacity: glow.get() }))
+  const priceStyle = useAnimatedStyle(() => ({ opacity: 0.2 + 0.8 * roll.get(), transform: [{ translateY: (1 - roll.get()) * 14 }] }))
   return (
     <HapticPressable
-      haptic="light"
+      haptic="none"
       pressScale={0.98}
-      onPress={onSelect}
+      onPress={() => {
+        if (!selected) haptics.light()
+        onSelect()
+      }}
       accessibilityRole="radio"
       accessibilityState={{ selected }}
       accessibilityLabel={a11y}
     >
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: space.m,
-          paddingVertical: space.m,
-          paddingHorizontal: space.l,
-          borderRadius: radius.xl,
-          borderCurve: 'continuous',
-          borderWidth: 2,
-          borderColor: selected ? colors.tint : colors.separator,
-          backgroundColor: selected ? colors.tintWash : colors.surface,
-        }}
+      <Animated.View
+        style={[
+          cardStyle,
+          {
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: space.m,
+            paddingVertical: space.m,
+            paddingHorizontal: space.l,
+            borderRadius: radius.xl,
+            borderCurve: 'continuous',
+            borderWidth: 2,
+            borderColor: selected ? colors.tint : colors.separator,
+            backgroundColor: selected ? colors.tintWash : colors.surface,
+          },
+        ]}
       >
-        <View style={{ width: 20, height: 20, borderRadius: 10, borderWidth: selected ? 6 : 1.5, borderColor: selected ? colors.tint : colors.tertiaryLabel }} />
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            {
+              position: 'absolute',
+              inset: -2,
+              borderRadius: radius.xl,
+              borderCurve: 'continuous',
+              borderWidth: 2,
+              borderColor: colors.tint,
+              boxShadow: `0 0 18px ${colors.tint}`,
+            },
+            glowStyle,
+          ]}
+        />
+        <View
+          style={{ width: 20, height: 20, borderRadius: 10, borderWidth: selected ? 6 : 1.5, borderColor: selected ? colors.tint : colors.tertiaryLabel }}
+        />
         <View style={{ flex: 1, gap: 2 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s, flexWrap: 'wrap' }}>
             <Text variant="headline">{name}</Text>
@@ -79,22 +151,58 @@ function PlanCard({ product, selected, onSelect, name, perShort, equivalent, bad
           ) : null}
         </View>
         {/* What is charged is the biggest price on the screen (App Review 3.1.2) */}
-        <View style={{ alignItems: 'flex-end' }}>
-          <Text variant="title2" style={{ fontVariant: ['tabular-nums'] }}>
-            {shortPrice(product)}
-          </Text>
+        <View style={{ alignItems: 'flex-end', overflow: 'hidden' }}>
+          <Animated.View style={priceStyle}>
+            <Text variant="title2" style={{ fontVariant: ['tabular-nums'] }}>
+              {shortPrice(product)}
+            </Text>
+          </Animated.View>
           <Text variant="caption" color="secondaryLabel">
             {perShort}
           </Text>
         </View>
-      </View>
+      </Animated.View>
     </HapticPressable>
   )
 }
 
-// Today, the reminder, the charge: days from the product's free trial, the reminder 5 before its end
-function TrialTimeline({ days, price, credits, t }) {
+// The timeline draws itself once the plans are in: the line grows left to right and each dot
+// fills as the line reaches it
+const LINE_MS = 700
+
+function TimelineDot({ color, at, reduce }) {
   const colors = useColors()
+  const fill = useSharedValue(reduce ? 1 : 0)
+  useEffect(() => {
+    if (!reduce) fill.set(withDelay(at, withSpring(1, { duration: 420, dampingRatio: 0.6 })))
+  }, [])
+  const style = useAnimatedStyle(() => ({ opacity: Math.min(1, fill.get() * 1.5), transform: [{ scale: 0.3 + 0.7 * fill.get() }] }))
+  return (
+    <View
+      style={{
+        width: 16,
+        height: 16,
+        borderRadius: 8,
+        borderWidth: 3,
+        borderColor: color,
+        backgroundColor: colors.background,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <Animated.View style={[{ width: 6, height: 6, borderRadius: 3, backgroundColor: color }, style]} />
+    </View>
+  )
+}
+
+// Today, the reminder, the charge: days from the product's free trial, the reminder 5 before its end
+function TrialTimeline({ days, price, credits, t, reduce }) {
+  const colors = useColors()
+  const line = useSharedValue(reduce ? 1 : 0)
+  useEffect(() => {
+    if (!reduce) line.set(withDelay(ENTRANCE.timeline, withTiming(1, { duration: LINE_MS, easing: EASE_OUT })))
+  }, [])
+  const lineStyle = useAnimatedStyle(() => ({ transform: [{ scaleX: line.get() }] }))
   const remindDay = days - TRIAL_REMINDER_DAYS
   const steps = [
     { label: t.timelineToday, body: t.timelineTodayBody(credits), color: colors.tint },
@@ -103,11 +211,16 @@ function TrialTimeline({ days, price, credits, t }) {
   ].filter(Boolean)
   return (
     <View accessible accessibilityLabel={`${t.timelineLabel}: ${steps.map((s) => `${s.label}, ${s.body}`).join('; ')}`}>
-      <View style={{ position: 'absolute', left: '16%', right: '16%', top: 7, height: 2, borderRadius: 1, backgroundColor: colors.separator }} />
+      <Animated.View
+        style={[
+          { position: 'absolute', left: '16%', right: '16%', top: 7, height: 2, borderRadius: 1, backgroundColor: colors.separator, transformOrigin: 'left' },
+          lineStyle,
+        ]}
+      />
       <View style={{ flexDirection: 'row' }}>
-        {steps.map((step) => (
+        {steps.map((step, i) => (
           <View key={step.label} style={{ flex: 1, alignItems: 'center', gap: 4 }}>
-            <View style={{ width: 16, height: 16, borderRadius: 8, borderWidth: 3, borderColor: step.color, backgroundColor: colors.background }} />
+            <TimelineDot color={step.color} reduce={reduce} at={ENTRANCE.timeline + (steps.length > 1 ? (i / (steps.length - 1)) * LINE_MS * 0.8 : 0)} />
             <Text variant="footnote" weight="bold">
               {step.label}
             </Text>
@@ -130,9 +243,15 @@ function TrialTimeline({ days, price, credits, t }) {
  * purchase opens "Ya eres Pro" (app/pro-welcome) in its place. `sheet`: shown as a page sheet,
  * which already starts below the status bar.
  */
-export default function PaywallScreen({ source = 'settings', onClose, onPurchased, sheet = false }) {
+export default function PaywallScreen({ source = 'settings', onClose, onPurchased, sheet: asSheet = false }) {
   const colors = useColors()
   const insets = useSafeAreaInsets()
+  // A link that opens the app on the paywall leaves nothing behind it: then it's the stack's first
+  // screen, a full page rather than a sheet, and it has to keep clear of the status bar itself.
+  // (canGoBack() can't tell: on a sheet's first render the stack doesn't list it yet.)
+  const navigation = useNavigation()
+  const route = useRoute()
+  const [sheet] = useState(() => asSheet && navigation.getState()?.routes?.[0]?.key !== route.key)
   const compact = useWindowDimensions().height < COMPACT_HEIGHT
   // As a page sheet it starts lower still, so it tightens one step more
   const tight = compact && sheet
@@ -150,13 +269,38 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
   const trialDays = trialDaysOf(selected)
   const saving = yearlySaving(monthly, annual)
   const [footerHeight, setFooterHeight] = useState(0)
+  // The demo takes the room left at the top, above the title: measured, never a fixed
+  // height. It depends only on what's around it, so it keeps its size while its scenes change and
+  // the plans and the button never move.
+  const [viewportHeight, setViewportHeight] = useState(0)
+  const [topHeight, setTopHeight] = useState(0)
+  const [plansHeight, setPlansHeight] = useState(0)
+  // Five benefits leave the demo little room, so on tall screens the spacing stays snug, and with
+  // the trial's timeline a step snugger (and the title a size smaller) so its one-row form fits
+  const dense = !compact && !!(trialDays && selected)
+  const gap = compact || dense ? space.s : space.l
+  // Room kept above the button's own fade
+  const tail = compact ? space.l : space.s
+  // Benefit icons: a size smaller on small screens, where five rows have to fit with the plans
+  const mark = compact ? 24 : 28
+  const room = viewportHeight - (footerHeight + tail) - topHeight - plansHeight - 2 * gap
+  // The full demo (with its list) when it fits, else its one row at its own height; none on
+  // small screens
+  const measured = !compact && viewportHeight > 0 && topHeight > 0 && plansHeight > 0
+  const heroHeight = !measured ? 0 : room >= FULL_MIN ? Math.min(room, HERO_MAX) : room >= HERO_MIN ? HERO_MIN : 0
+  // Loops (demo, aurora, sheen) only while the paywall is on screen, and never with Reduce Motion
+  const running = focused && !reduceMotion
+  const demoClock = useDemoClock(running)
+  // The benefit the demo's scene shows lights up, right below it
+  const lighting = running && heroHeight > 0
 
   const state = planState(subscription)
   // A payment Apple keeps retrying (billing_retry) has no Pro, but the subscription is still
   // there: the fix is in the App Store, so the plan shows with "Manage", never sold again
   const billing = verified && subscription?.status === 'billing_retry'
   const active = (verified && hasPro(subscription)) || billing
-  const close = onClose ?? (() => router.back())
+  // Opened by a link with nothing behind it (a cold start), closing goes to the home screen
+  const close = onClose ?? (() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/(summary)')))
 
   // This Apple ID already pays for Pro on another Expensia account: nothing to sell here (Apple
   // would charge it again and the plan would stay on the other account). Checked on StoreKit's
@@ -229,6 +373,7 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
         product={product}
         selected={isOn}
         onSelect={() => setSelectedId(product.id)}
+        reduce={reduceMotion}
         name={name}
         perShort={perShort(product)}
         equivalent={equivalent ? t.perMonth(equivalent) : null}
@@ -278,6 +423,7 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
         loading={busy && phase !== 'verifying'}
         disabled={!selected || busy}
         onPress={onSubscribe}
+        overlay={<Sheen running={running && !!selected && !busy} />}
       />
       {selected ? (
         <Text variant="caption" color="secondaryLabel" style={{ textAlign: 'center', lineHeight: 16 }}>
@@ -292,35 +438,75 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
 
   return (
     <View style={[{ flex: 1 }, screenBackground()]}>
+      <Aurora running={running} />
       {/* The X is there from the first frame, in a row of its own: it never covers the text */}
-      <View style={{ flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: gutter, paddingTop: sheet ? (tight ? space.s : space.l) : insets.top + space.s, paddingBottom: space.xs }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          justifyContent: 'flex-end',
+          paddingHorizontal: gutter,
+          paddingTop: sheet ? (tight ? space.s : space.l) : insets.top + space.s,
+          paddingBottom: space.xs,
+        }}
+      >
         <GlassIconButton icon="xmark" md="close" size={40} color={colors.label} accessibilityLabel={t.close} onPress={close} />
       </View>
 
       <ScrollView
         style={{ flex: 1 }}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingHorizontal: gutter, gap: tight ? space.s : compact ? space.m : space.xl, paddingBottom: footerHeight + space.l }}
+        onLayout={(e) => setViewportHeight(e.nativeEvent.layout.height)}
+        contentContainerStyle={{ flexGrow: 1, paddingHorizontal: gutter, gap, paddingBottom: footerHeight + tail }}
       >
-        <Animated.View entering={enter(reduceMotion, 0)}>
-          <ProHeading source={source} size={tight ? 28 : compact ? 30 : 34} />
-        </Animated.View>
+        {/* Tall screens: Pro at work, first thing on the screen */}
+        {heroHeight ? (
+          <Animated.View entering={rise(reduceMotion, ENTRANCE.demo, 14, 420)}>
+            <ProDemo height={heroHeight} clock={demoClock} running={running} />
+          </Animated.View>
+        ) : (
+          // Without the demo, the room left goes above the title, so the plans sit right over the button
+          <View style={{ flexGrow: 1 }} />
+        )}
 
-        {/* One line each, the source's own benefit first */}
-        <Animated.View entering={enter(reduceMotion, 1)} style={{ gap: compact ? space.xs : space.s }}>
-          {benefitOrder.map((key) => (
-            <View key={key} style={{ flexDirection: 'row', alignItems: 'center', gap: space.m }}>
-              <ColorTile color={colors.tintFill} size={28}>
-                <Icon name={BENEFIT_ICONS[key].name} md={BENEFIT_ICONS[key].md} size={14} color={inkOn(colors.tintFill)} />
-              </ColorTile>
-              <Text variant="headline" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={{ flex: 1 }}>
-                {key === 'credits' ? t.benefits.credits(planCredits.pro) : t.benefits[key]}
-              </Text>
-            </View>
-          ))}
-        </Animated.View>
+        <View style={{ gap }} onLayout={(e) => setTopHeight(e.nativeEvent.layout.height)}>
+          <WordsHeading source={source} size={compact ? 28 : dense ? 30 : 34} reduce={reduceMotion} />
 
-        <Animated.View entering={enter(reduceMotion, 2)} style={{ gap: compact ? space.s : space.l }}>
+          {/* One line each, the source's own benefit first */}
+          <View style={{ gap: space.xs }}>
+            {benefitOrder.map((key, i) => (
+              <Animated.View
+                key={key}
+                entering={rise(reduceMotion, ENTRANCE.benefits + i * ENTRANCE.benefitStep, 8, 320)}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: space.m }}
+              >
+                <Animated.View entering={pop(reduceMotion, ENTRANCE.benefits + i * ENTRANCE.benefitStep + 60)}>
+                  <BenefitMark clock={demoClock} scenes={scenesOf(key)} lighting={lighting} round={key === 'credits'}>
+                    {key === 'credits' ? (
+                      // The AI's own face, as in the chat; still with Reduce Motion or off screen
+                      <LiquidOrb size={mark} glow={false} still={!running} />
+                    ) : (
+                      <ColorTile color={colors.tintFill} size={mark}>
+                        <Icon name={BENEFIT_ICONS[key].name} md={BENEFIT_ICONS[key].md} size={mark / 2} color={inkOn(colors.tintFill)} />
+                      </ColorTile>
+                    )}
+                  </BenefitMark>
+                </Animated.View>
+                <Text variant="headline" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={{ flex: 1 }}>
+                  {key === 'credits' ? t.benefits.credits(planCredits.pro) : t.benefits[key]}
+                </Text>
+              </Animated.View>
+            ))}
+          </View>
+        </View>
+
+        {/* Room the demo doesn't use (past its largest size) goes here, so the plans sit over the button */}
+        {heroHeight ? <View style={{ flexGrow: 1, marginTop: -gap }} /> : null}
+
+        <Animated.View
+          entering={rise(reduceMotion, ENTRANCE.plans, 18, 420)}
+          onLayout={(e) => setPlansHeight(e.nativeEvent.layout.height)}
+          style={{ gap: compact || dense ? space.s : space.l }}
+        >
           {active ? (
             <Card style={{ gap: space.xs }}>
               <Text variant="headline">{billing ? t.billingTitle : t.activeTitle}</Text>
@@ -349,8 +535,9 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
               <Button title={t.retry} variant="glass" size="s" fullWidth={false} onPress={retryOffer} />
             </View>
           ) : !canBuy ? (
+            // On an iPhone whose build has no store, "only on iPhone" would be wrong
             <Text variant="callout" color="secondaryLabel">
-              {t.unavailable}
+              {Platform.OS === 'ios' && !canManage ? t.storeUnavailable : t.unavailable}
             </Text>
           ) : taken && verified ? (
             <Card style={{ gap: space.xs }}>
@@ -374,13 +561,16 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
                 {annual ? planCard(annual, t.annual) : null}
                 {monthly ? planCard(monthly, t.monthly) : null}
               </View>
-              {trialDays && selected ? <TrialTimeline days={trialDays} price={shortPrice(selected)} credits={planCredits.trial} t={t} /> : null}
+              {trialDays && selected ? (
+                <TrialTimeline days={trialDays} price={shortPrice(selected)} credits={planCredits.trial} t={t} reduce={reduceMotion} />
+              ) : null}
             </>
           )}
         </Animated.View>
       </ScrollView>
 
-      <View
+      <Animated.View
+        entering={rise(reduceMotion, ENTRANCE.cta, 12, 380)}
         onLayout={(e) => setFooterHeight(e.nativeEvent.layout.height)}
         style={{
           position: 'absolute',
@@ -395,7 +585,7 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
         }}
       >
         {footer}
-      </View>
+      </Animated.View>
     </View>
   )
 }
