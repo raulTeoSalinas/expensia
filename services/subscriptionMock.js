@@ -239,6 +239,9 @@ export const mockStore = {
     // StoreKit gives the token the purchase was made with, whoever is signed in now
     return [purchaseOf(apple, apple.appAccountToken)]
   },
+  async getPendingTransactionsIOS() {
+    return (await load()).unfinished
+  },
   async showManageSubscriptionsIOS() {
     Alert.alert('App Store (mock)', 'Apple shows its subscription sheet here on a device.')
     return []

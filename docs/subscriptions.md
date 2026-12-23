@@ -30,7 +30,12 @@ del plan anual se calcula con esos precios.
    - 403 `APP_ACCOUNT_TOKEN_MISMATCH`: se compró para otra cuenta de Expensia (u otra cuenta usa
      este iPhone), o sin token (un código de oferta canjeado en el App Store). No se termina, para
      que llegue a esa cuenta cuando entre en este iPhone. Desde el paywall o Restaurar se avisa
-     como el 409; desde el listener no se muestra nada.
+     como el 409; desde el listener no se muestra nada. Se guarda su id con la cuenta que tenía la
+     sesión (`services/heldTransactions`, en AsyncStorage) y no se vuelve a mandar mientras siga
+     esa misma cuenta.
+   - **Al iniciar sesión otra cuenta** (o si la sesión no estaba lista al abrir la app), las
+     transacciones sin terminar (`getPendingTransactionsIOS`) se mandan otra vez sin esperar a
+     reabrir la app: StoreKit solo las entrega solas al arrancar.
    - 503 `SUBSCRIPTIONS_NOT_CONFIGURED` y `VERIFICATION_UNAVAILABLE`: como cualquier 5xx, la compra
      queda sin terminar y se avisa "Tu compra está a salvo"; se reintenta al abrir la app.
    - 400 `INVALID_TRANSACTION` y `UNKNOWN_PRODUCT`: error ("No se pudo completar la compra"). La

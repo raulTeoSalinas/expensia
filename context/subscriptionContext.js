@@ -15,6 +15,7 @@ import {
   verifyAppleTransaction,
 } from '../services/subscriptionService'
 import * as store from '../services/store'
+import * as held from '../services/heldTransactions'
 import { es, en } from '@utils/languages'
 
 // Expensia Pro across the app:
@@ -48,8 +49,10 @@ export function SubscriptionProvider({ children }) {
   const key = subscriptionKey(userId)
   const keyRef = useRef(key)
   keyRef.current = key
-  const userIdRef = useRef(userId)
-  userIdRef.current = verified ? userId : null
+  // The account transactions go to: signed in, and verified
+  const owner = verified ? userId : null
+  const userIdRef = useRef(owner)
+  userIdRef.current = owner
 
   const query = useQuery({
     queryKey: key,
@@ -97,14 +100,18 @@ export function SubscriptionProvider({ children }) {
       if (inFlight.current.has(id)) return { later: true }
       // Without a session there is no account to give it to: StoreKit hands it over again
       // on the next launch, unfinished
-      if (!userIdRef.current) return { later: true }
+      const account = userIdRef.current
+      if (!account) return { later: true }
       inFlight.current.add(id)
       try {
+        // Already refused (403) for this same account: the answer would be the same
+        if (await held.isHeldFor(id, account)) return { otherAccount: true }
         const jws = await store.signedTransactionOf(purchase)
         if (!jws) return { error: true }
         const data = await verifyAppleTransaction(jws)
         qc.setQueryData(keyRef.current, data)
         await store.finish(purchase).catch((e) => console.log('finishTransaction failed:', e?.message))
+        void held.release(id)
         // Sync may have paused for lack of a plan: go on now
         if (isSyncPaused()) void syncAll().catch(() => false).then(() => qc.invalidateQueries())
         return { ok: true, data }
@@ -113,11 +120,16 @@ export function SubscriptionProvider({ children }) {
           // The server already gave this subscription to another account: delivered, so
           // StoreKit can let it go (it would come back on every launch otherwise)
           await store.finish(purchase).catch(() => {})
+          void held.release(id)
           return { otherAccount: true }
         }
         // Bought for another Expensia account (or with no account at all): not finished, so it
-        // reaches that account when it signs in on this iPhone
-        if (e?.code === APP_ACCOUNT_TOKEN_MISMATCH) return { otherAccount: true }
+        // reaches that account when it signs in on this iPhone. Not sent again while this
+        // account is the one signed in.
+        if (e?.code === APP_ACCOUNT_TOKEN_MISMATCH) {
+          await held.hold(id, account)
+          return { otherAccount: true }
+        }
         // No network, a 5xx, a session being renewed: left unfinished, tried again next launch
         if (isTransientError(e)) return { later: true }
         console.log('Verifying the transaction failed:', e?.status, e?.code)
@@ -159,6 +171,30 @@ export function SubscriptionProvider({ children }) {
       offError()
     }
   }, [deliver])
+
+  // StoreKit hands unfinished transactions over only at launch. When an account signs in
+  // afterwards (or the session was not ready when they came), they go to the server now: one
+  // bought for this account reaches it, and one the server refused for another account (403)
+  // gets another chance. deliver() skips those already refused for this same account.
+  useEffect(() => {
+    if (!owner || !store.storeAvailable()) return
+    let cancelled = false
+    void (async () => {
+      const pending = await store.pendingTransactions().catch(() => [])
+      for (const purchase of pending) {
+        if (cancelled || userIdRef.current !== owner) return
+        if (purchase.purchaseState && purchase.purchaseState !== 'purchased') continue
+        const before = qc.getQueryData(keyRef.current)
+        const outcome = await deliver(purchase)
+        if (outcome.ok && before && !hasPro(before) && hasPro(outcome.data)) {
+          Toast.show({ type: 'success', text1: tRef.current.successTitle, text2: tRef.current.successBody })
+        }
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [owner, deliver, qc])
 
   /**
    * Buys a product for the signed-in account. Resolves { ok } | { cancelled } | { deferred } |

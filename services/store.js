@@ -95,6 +95,17 @@ export async function buy(sku, appAccountToken) {
   await store.requestPurchase({ request: { apple: { sku, appAccountToken } }, type: 'subs' })
 }
 
+/**
+ * The plan's transactions not finished yet (StoreKit's Transaction.unfinished). StoreKit hands
+ * them over by itself only at launch; this is for when another account signs in meanwhile.
+ */
+export async function pendingTransactions() {
+  const store = impl()
+  if (!store?.getPendingTransactionsIOS || !(await connectStore())) return []
+  const pending = (await store.getPendingTransactionsIOS().catch(() => null)) ?? []
+  return pending.filter((p) => PRODUCT_IDS.includes(p.productId))
+}
+
 /** Every transaction StoreKit delivers: purchases, renewals, Ask to Buy approvals, restores */
 export function onPurchase(listener) {
   const store = impl()
