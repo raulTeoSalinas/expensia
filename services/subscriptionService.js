@@ -62,14 +62,26 @@ function requestError(res) {
 
 export const SUBSCRIPTION_CONFIG_KEY = ['subscriptionConfig']
 
+// The AI credits a plan brings, until /config says otherwise: a month of Pro, and the whole trial.
+// What an account has right now always comes from /me (credits.limit); these are for what the
+// plan will bring (the paywall, and "then 300 a month" during the trial).
+export const CREDIT_AMOUNTS = { pro: 300, trial: 100 }
+
+const positiveInt = (value, fallback) => (Number.isInteger(value) && value > 0 ? value : fallback)
+
 /**
  * Whether the server enforces plans, asked without an account (GET /api/subscriptions/config,
  * public): the onboarding offers Pro, and features ask for it before calling the server, only then.
  * Any failure, the route missing included, reads as not enforced: the app sells nothing by itself.
+ * Also the credits each plan brings (`proCredits`, `trialCredits`), when the server sends them.
  */
 export async function fetchSubscriptionConfig() {
   const res = await callAPI('/api/subscriptions/config')
-  return { enforced: !res.errorType && res.data?.enforced === true }
+  const data = res.errorType ? null : res.data
+  return {
+    enforced: data?.enforced === true,
+    credits: { pro: positiveInt(data?.proCredits, CREDIT_AMOUNTS.pro), trial: positiveInt(data?.trialCredits, CREDIT_AMOUNTS.trial) },
+  }
 }
 
 /**

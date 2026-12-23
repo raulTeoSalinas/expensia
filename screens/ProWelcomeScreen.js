@@ -33,14 +33,14 @@ export default function ProWelcomeScreen({ onDone, onGo, sheet = false }) {
   const reduce = useReducedMotion()
   const lang = useLanguage()
   const t = useTranslation().subscription.welcome
-  const { subscription } = useSubscription()
+  const { subscription, creditAmounts } = useSubscription()
 
   const credits = subscription?.credits
   const trial = subscription?.status === 'trial'
   const remindOn = trialReminderDay(subscription)
   // The days the trial lasts from today (to its end, not to when the credits renew)
   const trialDaysLeft = trial && subscription?.expiresAt ? Math.max(1, Math.round((new Date(subscription.expiresAt).getTime() - Date.now()) / DAY)) : null
-  const intro = !credits?.limit ? t.creditsNone : trial && trialDaysLeft ? t.creditsTrial(credits.limit, trialDaysLeft) : t.creditsPro(credits.limit)
+  const intro = !credits?.limit ? t.creditsNone : trial && trialDaysLeft ? t.creditsTrial(credits.limit, trialDaysLeft, creditAmounts.pro) : t.creditsPro(credits.limit)
 
   // undetermined → ask with the reason; granted → scheduled (the subscription context does it); denied → by email
   const [permission, setPermission] = useState(null)

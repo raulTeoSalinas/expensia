@@ -2,6 +2,7 @@ import { Alert } from 'react-native'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import * as authService from './authService'
 import { setDevInterceptor } from './apiService'
+import { CREDIT_AMOUNTS } from './subscriptionService'
 
 // DEVELOPMENT ONLY. Until expensia-api serves /api/subscriptions, and since StoreKit sells only
 // from a signed build (sandbox) or from Xcode with a .storekit file, this file plays both:
@@ -30,7 +31,7 @@ const ASK_TO_BUY = MOCK_SUBSCRIPTIONS && process.env.EXPO_PUBLIC_SUBSCRIPTIONS_M
 const KEY = 'subscriptionMock.v1'
 const DAY = 24 * 60 * 60 * 1000
 const TRIAL_DAYS = 14
-const LIMITS = { trial: 100, pro: 300 }
+const LIMITS = CREDIT_AMOUNTS
 
 // { apple: { productId, originalTransactionId, transactionId, purchasedAt, expiresAt, trial, appAccountToken } | null
 //   (this Apple ID's subscription)
@@ -125,7 +126,7 @@ async function verify(body) {
 
 /** Answers the subscription routes, and the 402s ENFORCE asks for; null lets a call through */
 export async function mockInterceptor(endpoint, options = {}) {
-  if (endpoint === '/api/subscriptions/config') return ok({ enforced: ENFORCE !== '' })
+  if (endpoint === '/api/subscriptions/config') return ok({ enforced: ENFORCE !== '', proCredits: LIMITS.pro, trialCredits: LIMITS.trial })
   if (endpoint === '/api/subscriptions/me') {
     await new Promise((r) => setTimeout(r, 300))
     return ok(await me())

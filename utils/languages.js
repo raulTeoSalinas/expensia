@@ -764,7 +764,10 @@ export const es = {
             voice: 'Registra en 3 segundos',
             pdf: 'Tu estado de cuenta, importado',
             sync: 'Respaldado en todos tus dispositivos',
+            credits: (n) => `${n} créditos de IA al mes`,
         },
+        // Under the trial timeline, only when the trial applies
+        trialCredits: (n) => `${n} créditos durante tu prueba`,
         monthly: 'Mensual',
         annual: 'Anual',
         perMonth: (price) => `${price} al mes`,
@@ -826,7 +829,7 @@ export const es = {
             titlePrefix: 'Ya eres ',
             titleAccent: 'Pro',
             titleAfter: '.',
-            creditsTrial: (n, days) => `Tienes ${n} créditos para estos ${days} días. Empieza por lo que más tiempo te ahorra:`,
+            creditsTrial: (n, days, pro) => `Tienes ${n} créditos para estos ${days} días. Al empezar tu suscripción, ${pro} cada mes. Empieza por lo que más tiempo te ahorra:`,
             creditsPro: (n) => `Tienes ${n} créditos al mes. Empieza por lo que más tiempo te ahorra:`,
             creditsNone: 'Empieza por lo que más tiempo te ahorra:',
             actions: [
@@ -850,6 +853,9 @@ export const es = {
             count: (n) => (n === 1 ? '1 crédito' : `${n} créditos`),
             of: (limit, date) => `de ${limit} · se renuevan el ${date}`,
             a11y: (n, limit, date) => `${n} créditos de ${limit}, se renuevan el ${date}`,
+            // During the trial: the trial's own bag, then the monthly one
+            ofTrial: (limit, pro) => `de ${limit} en tu prueba · luego ${pro} al mes`,
+            a11yTrial: (n, limit, pro) => `${n} créditos de ${limit} en tu prueba; luego ${pro} al mes`,
             costsHint: 'Toca para ver lo que cuesta cada cosa',
             costs: [
                 { value: '1 crédito', label: 'Mensaje o gasto por voz' },
@@ -1667,7 +1673,10 @@ export const en = {
             voice: 'Log in 3 seconds',
             pdf: 'Your statement, imported',
             sync: 'Backed up on all your devices',
+            credits: (n) => `${n} AI credits a month`,
         },
+        // Under the trial timeline, only when the trial applies
+        trialCredits: (n) => `${n} credits during your trial`,
         monthly: 'Monthly',
         annual: 'Yearly',
         perMonth: (price) => `${price} a month`,
@@ -1725,7 +1734,7 @@ export const en = {
             titlePrefix: "You're ",
             titleAccent: 'Pro',
             titleAfter: '.',
-            creditsTrial: (n, days) => `You have ${n} credits for these ${days} days. Start with what saves you the most time:`,
+            creditsTrial: (n, days, pro) => `You have ${n} credits for these ${days} days. Once your subscription starts, ${pro} every month. Start with what saves you the most time:`,
             creditsPro: (n) => `You have ${n} credits a month. Start with what saves you the most time:`,
             creditsNone: 'Start with what saves you the most time:',
             actions: [
@@ -1748,6 +1757,9 @@ export const en = {
             count: (n) => (n === 1 ? '1 credit' : `${n} credits`),
             of: (limit, date) => `of ${limit} · renew on ${date}`,
             a11y: (n, limit, date) => `${n} credits of ${limit}, they renew on ${date}`,
+            // During the trial: the trial's own bag, then the monthly one
+            ofTrial: (limit, pro) => `of ${limit} in your trial · then ${pro} a month`,
+            a11yTrial: (n, limit, pro) => `${n} credits of ${limit} in your trial; then ${pro} a month`,
             costsHint: 'Tap to see what each thing costs',
             costs: [
                 { value: '1 credit', label: 'Message or voice expense' },

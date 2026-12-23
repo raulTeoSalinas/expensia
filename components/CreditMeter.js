@@ -25,7 +25,7 @@ export default function CreditMeter({ hidden = false, compact = false, style }) 
   const reduce = useReducedMotion()
   const lang = useLanguage()
   const t = useTranslation().subscription.meter
-  const { subscription } = useSubscription()
+  const { subscription, creditAmounts } = useSubscription()
   const [open, setOpen] = useState(false)
 
   const credits = subscription?.credits
@@ -38,6 +38,10 @@ export default function CreditMeter({ hidden = false, compact = false, style }) 
   const empty = remaining === 0
   const low = !empty && share <= LOW_SHARE
   const fill = empty ? colors.danger : low ? colors.warning : colors.tint
+  // In the trial the bag is the trial's, and what comes after is a month of Pro
+  const trial = subscription.status === 'trial'
+  const of = trial ? t.ofTrial(limit, creditAmounts.pro) : t.of(limit, date)
+  const a11y = trial ? t.a11yTrial(remaining, limit, creditAmounts.pro) : t.a11y(remaining, limit, date)
 
   return (
     <Animated.View entering={reduce ? undefined : FadeIn.duration(200)} exiting={reduce ? undefined : FadeOut.duration(120)} style={[{ gap: space.s }, style]}>
@@ -70,7 +74,7 @@ export default function CreditMeter({ hidden = false, compact = false, style }) 
         haptic="selection"
         onPress={() => setOpen((v) => !v)}
         accessibilityRole="button"
-        accessibilityLabel={t.a11y(remaining, limit, date)}
+        accessibilityLabel={a11y}
         accessibilityHint={t.costsHint}
         accessibilityState={{ expanded: open }}
       >
@@ -80,7 +84,7 @@ export default function CreditMeter({ hidden = false, compact = false, style }) 
               {t.count(remaining)}
             </Text>
             <Text variant={compact ? 'caption' : 'footnote'} color="secondaryLabel" style={{ flex: 1 }} numberOfLines={1}>
-              {t.of(limit, date)}
+              {of}
             </Text>
             <Icon name={open ? 'chevron.up' : 'info.circle'} md={open ? 'expand_less' : 'info'} size={13} color={colors.tertiaryLabel} />
           </View>

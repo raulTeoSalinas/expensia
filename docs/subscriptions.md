@@ -23,7 +23,9 @@ del plan anual se calcula con esos precios.
    beneficios (el de esa función va primero). Dos planes, el anual preseleccionado; el precio que
    se cobra es el grande y el equivalente mensual va abajo con "Ahorra N%". La línea de tiempo de
    la prueba (Hoy / Día N−5 / Día N) solo sale si StoreKit dice que la cuenta puede usarla, y el
-   botón dice "Empezar mis 14 días gratis" o "Suscribirme". Sin sesión, el botón abre primero el
+   botón dice "Empezar mis 14 días gratis" o "Suscribirme". Entre los beneficios van los créditos
+   de IA al mes (segundo en voz, foto y PDF; primero en chat) y, solo con prueba, una línea bajo la
+   línea de tiempo con los de la prueba. Sin sesión, el botón abre primero el
    modal `app/auth` y la compra sigue al cerrarse. Al comprar abre "Ya eres Pro".
    - **Onboarding:** último paso, después del recordatorio y de Apple Pay (`app/pro-offer`). Solo
      si `GET /api/subscriptions/config` (público, sin sesión) dice `enforced: true`; la X lleva al
@@ -68,7 +70,12 @@ del plan anual se calcula con esos precios.
 8. **Medidor de créditos** (`components/CreditMeter`): solo con `enforced: true` y Pro. En el chat
    y en ExpensIA (voz, recibo, banco): "N créditos de L · se renuevan el {fecha}". Al tocarlo
    muestra lo que cuesta cada cosa (`CREDIT_COSTS`). Avisa con calma al 10% o menos y en cero, y
-   se esconde mientras algo se procesa o con el teclado abierto.
+   se esconde mientras algo se procesa o con el teclado abierto. En la prueba dice "de N en tu
+   prueba · luego 300 al mes".
+9. **Cuántos créditos:** lo que la cuenta tiene ahora siempre sale de `/me` (`credits.limit`). Lo
+   que trae cada plan (300 al mes con Pro, 100 en la prueba) sale de `proCredits` y `trialCredits`
+   de `/config` cuando el servidor los manda, y si no, de `CREDIT_AMOUNTS` en
+   `services/subscriptionService`: ningún otro lugar escribe esos números.
 
 ## Errores del servidor
 

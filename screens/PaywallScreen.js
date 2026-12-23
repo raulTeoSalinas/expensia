@@ -23,10 +23,11 @@ const BENEFIT_ICONS = {
   voice: { name: 'mic.fill', md: 'mic' },
   pdf: { name: 'doc.text.fill', md: 'description' },
   sync: { name: 'icloud.fill', md: 'cloud' },
+  credits: { name: 'sparkles', md: 'auto_awesome' },
 }
-const BENEFITS = ['voice', 'pdf', 'sync']
-// The benefit each entry leads with
-const LEADS = { voice: 'voice', photo: 'voice', pdf: 'pdf', sync: 'sync' }
+const BENEFITS = ['voice', 'pdf', 'sync', 'credits']
+// The benefits each entry leads with: its own, and for the AI features the credits right after
+const LEADS = { voice: ['voice', 'credits'], photo: ['voice', 'credits'], pdf: ['pdf', 'credits'], chat: ['credits'], sync: ['sync'] }
 
 // Title, benefits and plans come in one after another, all within 400 ms
 const enter = (reduce, i) => (reduce ? undefined : FadeInDown.delay(i * 70).duration(220).easing(Easing.out(Easing.cubic)))
@@ -134,7 +135,7 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
   const t = useTranslation().subscription
   const focused = useIsFocused()
   const { isLoggedIn, backendUser } = useAuth()
-  const { subscription, loading, canBuy, phase, purchase, restore, manage } = useSubscription()
+  const { subscription, creditAmounts, loading, canBuy, phase, purchase, restore, manage } = useSubscription()
   const { products, monthly, annual, trialDaysOf } = useProOffer()
   const verified = isLoggedIn && backendUser?.emailVerified !== false
 
@@ -148,8 +149,8 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
   const state = planState(subscription)
   const close = onClose ?? (() => router.back())
 
-  const lead = LEADS[source]
-  const benefitOrder = lead ? [lead, ...BENEFITS.filter((k) => k !== lead)] : BENEFITS
+  const lead = LEADS[source] ?? []
+  const benefitOrder = [...lead, ...BENEFITS.filter((k) => !lead.includes(k))]
 
   // What to do once the sign-in modal closes: buy this product, or restore
   const resume = useRef(null)
@@ -281,29 +282,30 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
       <ScrollView
         style={{ flex: 1 }}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingHorizontal: gutter, gap: space.xl, paddingBottom: footerHeight + space.l }}
+        contentContainerStyle={{ paddingHorizontal: gutter, gap: space.m, paddingBottom: footerHeight + space.l }}
       >
-        <Animated.View entering={enter(reduceMotion, 0)} style={{ gap: space.m }}>
+        <Animated.View entering={enter(reduceMotion, 0)} style={{ gap: space.s }}>
           <ProHeading source={source} />
           <Text variant="callout" color="secondaryLabel" style={{ lineHeight: 22 }}>
             {t.subtitle}
           </Text>
         </Animated.View>
 
-        <Animated.View entering={enter(reduceMotion, 1)} style={{ gap: space.m }}>
+        {/* Two by two, read across: the source's own benefit first */}
+        <Animated.View entering={enter(reduceMotion, 1)} style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: space.s }}>
           {benefitOrder.map((key) => (
-            <View key={key} style={{ flexDirection: 'row', alignItems: 'center', gap: space.m }}>
+            <View key={key} style={{ width: '47%', flexDirection: 'row', alignItems: 'center', gap: space.s }}>
               <ColorTile color={colors.tintFill} size={32}>
                 <Icon name={BENEFIT_ICONS[key].name} md={BENEFIT_ICONS[key].md} size={15} color={inkOn(colors.tintFill)} />
               </ColorTile>
-              <Text variant="headline" style={{ flex: 1 }}>
-                {t.benefits[key]}
+              <Text variant="subhead" weight="medium" style={{ flex: 1 }}>
+                {key === 'credits' ? t.benefits.credits(creditAmounts.pro) : t.benefits[key]}
               </Text>
             </View>
           ))}
         </Animated.View>
 
-        <Animated.View entering={enter(reduceMotion, 2)} style={{ gap: space.l }}>
+        <Animated.View entering={enter(reduceMotion, 2)} style={{ gap: space.m }}>
           {active ? (
             <Card style={{ gap: space.xs }}>
               <Text variant="headline">{t.activeTitle}</Text>
@@ -340,7 +342,14 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
                 {annual ? planCard(annual, t.annual) : null}
                 {monthly ? planCard(monthly, t.monthly) : null}
               </View>
-              {trialDays && selected ? <TrialTimeline days={trialDays} price={shortPrice(selected)} t={t} /> : null}
+              {trialDays && selected ? (
+                <View style={{ gap: space.xs }}>
+                  <TrialTimeline days={trialDays} price={shortPrice(selected)} t={t} />
+                  <Text variant="caption" color="secondaryLabel" style={{ textAlign: 'center' }}>
+                    {t.trialCredits(creditAmounts.trial)}
+                  </Text>
+                </View>
+              ) : null}
             </>
           )}
         </Animated.View>
