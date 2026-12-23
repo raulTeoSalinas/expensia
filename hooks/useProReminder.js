@@ -1,8 +1,8 @@
 import { useEffect, useRef } from 'react'
-import { AppState } from 'react-native'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { router, useIsFocused } from 'expo-router'
 import { useSubscription } from '@context/subscriptionContext'
+import { onForeground } from '@utils/foreground'
 
 // When the paywall last came up by itself, on this device
 const KEY = 'proReminder.lastShownAt.v1'
@@ -40,14 +40,15 @@ export default function useProReminder() {
     void evaluate()
   }, [planReady])
 
-  // Back from the background counts as opening the app. It goes by the plan as last read; /me is
-  // read again meanwhile (authContext), and a change shows on the next opening.
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (next) => {
-      if (next !== 'active') return
-      armed = true
-      void evaluate()
-    })
-    return () => sub.remove()
-  }, [])
+  // Back from the background counts as opening the app (not Control Center, Face ID or a system
+  // sheet, which only leave it inactive). It goes by the plan as last read; /me is read again
+  // meanwhile (authContext), and a change shows on the next opening.
+  useEffect(
+    () =>
+      onForeground(() => {
+        armed = true
+        void evaluate()
+      }),
+    []
+  )
 }

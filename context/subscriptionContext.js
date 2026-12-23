@@ -1,5 +1,4 @@
 import { createContext, use, useCallback, useEffect, useRef, useState } from 'react'
-import { AppState } from 'react-native'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import Toast from 'react-native-toast-message'
 import { useAuth } from './authContext'
@@ -7,6 +6,7 @@ import { ExpensiaContext } from './expensiaContext'
 import { onCreditsRemaining } from '../services/apiService'
 import { isSyncPaused, onSyncPausedChange, pauseSync, syncAll } from '../services/syncService'
 import { useNetworkStatus } from '../hooks/useNetworkStatus'
+import { onForeground } from '@utils/foreground'
 import {
   APP_ACCOUNT_TOKEN_MISMATCH,
   FAMILY_SHARED_NOT_SUPPORTED,
@@ -160,19 +160,25 @@ export function SubscriptionProvider({ children }) {
 
   // Sends one transaction to the server and finishes it once the server has it.
   // Resolves { ok, data } | { otherAccount } | { familyShared } | { later } | { error }.
+  // `explicit`: a purchase or a Restore the person asked for, sent even when an earlier answer
+  // says it would be refused again; otherwise (StoreKit's launch replay, a retry) it isn't.
   const deliverNow = useCallback(
-    async (purchase, id) => {
+    async (purchase, id, explicit) => {
       // Without a session there is no account to give it to: StoreKit hands it over again
       // on the next launch, unfinished
       const account = userIdRef.current
       if (!account) return { later: true }
       try {
-        // Already refused (403) for this same account: the answer would be the same. Only a
-        // purchase made for another account can be: one with no token (an offer code redeemed in
-        // the App Store) or with this account's is always sent, the server takes it for this one
-        const token = String(purchase.appAccountToken ?? '').toLowerCase()
-        const foreign = UUID.test(token) && token !== String(account).toLowerCase()
-        if (foreign && (await held.isHeldFor(id, account))) return { otherAccount: true }
+        if (!explicit) {
+          // Already refused (403) for this same account: the answer would be the same. Only a
+          // purchase made for another account can be: one with no token (an offer code redeemed
+          // in the App Store) or with this account's is always sent, the server takes it for this one
+          const token = String(purchase.appAccountToken ?? '').toLowerCase()
+          const foreign = UUID.test(token) && token !== String(account).toLowerCase()
+          if (foreign && (await held.isHeldFor(id, account))) return { otherAccount: true }
+          // Refused for good not long ago: not tried again by itself
+          if (await held.hasFailedFor(id, account)) return { error: true }
+        }
         const jws = await store.signedTransactionOf(purchase)
         if (!jws) return { error: true }
         const data = await verifyAppleTransaction(jws, langRef.current)
@@ -212,7 +218,10 @@ export function SubscriptionProvider({ children }) {
         // No network, a 5xx, a 404 from a server being deployed, a 429, a session being renewed:
         // left unfinished, tried again on the next launch, foreground or reconnection
         if (isTransientError(e)) return { later: true }
+        // Anything else (a 400, a product the server doesn't sell) would be refused again: left
+        // unfinished in case the server was wrong, but not sent again by itself for a day
         console.log('Verifying the transaction failed:', e?.status, e?.code)
+        await held.fail(id, account)
         return { error: true }
       }
     },
@@ -220,7 +229,7 @@ export function SubscriptionProvider({ children }) {
   )
 
   const deliver = useCallback(
-    (purchase) => {
+    (purchase, { explicit = false } = {}) => {
       const id = String(purchase.transactionId ?? purchase.id)
       const done = finished.current.get(id)
       if (done && done.account === userIdRef.current && Date.now() - done.at < 60_000) {
@@ -228,7 +237,7 @@ export function SubscriptionProvider({ children }) {
       }
       const running = inFlight.current.get(id)
       if (running) return running
-      const run = deliverNow(purchase, id).finally(() => inFlight.current.delete(id))
+      const run = deliverNow(purchase, id, explicit).finally(() => inFlight.current.delete(id))
       inFlight.current.set(id, run)
       return run
     },
@@ -260,7 +269,8 @@ export function SubscriptionProvider({ children }) {
       const w = waiter.current
       if (w) setPhase('verifying')
       const before = qc.getQueryData(keyRef.current)
-      const outcome = await deliver(purchase)
+      // While a purchase waits, what StoreKit brings is that purchase: sent whatever came before
+      const outcome = await deliver(purchase, { explicit: !!w })
       if (w && waiter.current === w && settle(outcome)) return
       announce(before, outcome)
     })
@@ -304,18 +314,14 @@ export function SubscriptionProvider({ children }) {
     if (owner) void retryPending()
   }, [owner, retryPending])
 
-  // Back in the foreground or back online: the transactions left unfinished go again, and a
-  // /config that failed is asked again (signed out nothing else refreshes it)
+  // Back from the background or back online: the transactions left unfinished go again, and a
+  // /config that failed is asked again (signed out nothing else refreshes it). Not when the app
+  // only went inactive (Control Center, Face ID, StoreKit's own sheet during a purchase).
   const onReturn = useCallback(() => {
     void retryPending()
     if (configRef.current.isError) void configRef.current.refetch()
   }, [retryPending])
-  useEffect(() => {
-    const sub = AppState.addEventListener('change', (next) => {
-      if (next === 'active') onReturn()
-    })
-    return () => sub.remove()
-  }, [onReturn])
+  useEffect(() => onForeground(onReturn), [onReturn])
   useNetworkStatus(onReturn)
 
   /**
@@ -348,7 +354,7 @@ export function SubscriptionProvider({ children }) {
           if (got?.purchaseState === 'pending') settle({ deferred: true })
           else if (got && (!got.purchaseState || got.purchaseState === 'purchased')) {
             setPhase('verifying')
-            void deliver(got).then((o) => waiter.current === w && settle(o))
+            void deliver(got, { explicit: true }).then((o) => waiter.current === w && settle(o))
           }
         }
         // However it goes, the button never spins forever: past this the purchase is said to be
@@ -372,7 +378,8 @@ export function SubscriptionProvider({ children }) {
         await qc.invalidateQueries({ queryKey: keyRef.current })
         return { none: true }
       }
-      return await deliver(transactions[0])
+      // Asked for: sent even if it was refused before (that costs a verify, and it's the person's call)
+      return await deliver(transactions[0], { explicit: true })
     } catch (e) {
       // Closed Apple's sign-in prompt: nothing to say
       if (store.isUserCancelled(e)) return { cancelled: true }
