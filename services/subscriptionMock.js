@@ -33,7 +33,8 @@ const DAY = 24 * 60 * 60 * 1000
 const TRIAL_DAYS = 14
 const LIMITS = PLAN_CREDITS
 
-// { apple: { productId, originalTransactionId, transactionId, purchasedAt, expiresAt, trial, appAccountToken } | null
+// { apple: { productId, originalTransactionId, transactionId, purchasedAt, expiresAt, trial, appAccountToken,
+//   ownership ('FAMILY_SHARED' for one a family member shares; PURCHASED otherwise) } | null
 //   (this Apple ID's subscription)
 //   introUsed, unfinished: [purchase], owners: { originalTransactionId: userId } }
 async function load() {
@@ -55,6 +56,7 @@ const encode = (apple, appAccountToken) =>
       signedDate: Date.now(),
       offerDiscountType: apple.trial ? 'FREE_TRIAL' : undefined,
       appAccountToken,
+      inAppOwnershipType: apple.ownership ?? 'PURCHASED',
       environment: 'Sandbox',
     })
   )}`
@@ -113,12 +115,15 @@ async function verify(body) {
   const user = await authService.getBackendUser().catch(() => null)
   const claims = decode(JSON.parse(body ?? '{}').signedTransaction)
   if (!claims) return refuse(400, 'INVALID_TRANSACTION')
+  // As the server: Family Sharing refused; no token (an offer code redeemed in the App Store)
+  // taken for this account; another account's token refused (here any other token counts as one)
+  if (claims.inAppOwnershipType === 'FAMILY_SHARED') return refuse(403, 'FAMILY_SHARED_NOT_SUPPORTED')
   const state = await load()
+  const me_ = String(user?.id ?? '').toLowerCase()
+  const token = String(claims.appAccountToken ?? '').toLowerCase()
   const owner = state.owners[claims.originalTransactionId]
-  if (owner && owner !== String(user?.id)) return refuse(409, 'TRANSACTION_OTHER_ACCOUNT')
-  if (String(claims.appAccountToken ?? '').toLowerCase() !== String(user?.id ?? '').toLowerCase()) {
-    return refuse(403, 'APP_ACCOUNT_TOKEN_MISMATCH')
-  }
+  if (owner && owner !== String(user?.id) && token !== me_) return refuse(409, 'TRANSACTION_OTHER_ACCOUNT')
+  if (token && token !== me_) return refuse(403, 'APP_ACCOUNT_TOKEN_MISMATCH')
   state.owners[claims.originalTransactionId] = String(user?.id)
   await save(state)
   return ok(await me())

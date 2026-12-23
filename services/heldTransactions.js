@@ -1,18 +1,23 @@
 import AsyncStorage from '@react-native-async-storage/async-storage'
 
 // Transactions the server refused with 403 APP_ACCOUNT_TOKEN_MISMATCH (bought for another
-// Expensia account, or with no account), and the account that was signed in then:
-// { [transactionId]: userId }. They stay unfinished in StoreKit so they reach their account, and
-// StoreKit hands them over on every launch: while the same account is signed in, sending one
-// again would only get the same 403. Once another account signs in, it goes to the server again.
+// existing Expensia account), and the account that was signed in then: { [transactionId]: userId }.
+// They stay unfinished in StoreKit so they reach their account, and StoreKit hands them over on
+// every launch: while the same account is signed in, sending one again would only get the same
+// 403. Once another account signs in, it goes to the server again.
 // Only ids are kept, nothing about the purchase.
+//
+// v1 also held purchases with no appAccountToken (an offer code redeemed in the App Store),
+// which the server refused then and accepts now: dropped, so they go to the server again.
 
-const KEY = 'subscription.heldTransactions.v1'
+const KEY = 'subscription.heldTransactions.v2'
+const OLD_KEYS = ['subscription.heldTransactions.v1']
 
 let cache = null
 
 async function load() {
   if (cache) return cache
+  void AsyncStorage.multiRemove(OLD_KEYS).catch(() => {})
   try {
     const raw = await AsyncStorage.getItem(KEY)
     const parsed = raw ? JSON.parse(raw) : {}

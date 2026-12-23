@@ -10,12 +10,16 @@ export const PRODUCT_IDS = [PRODUCTS.monthly, PRODUCTS.annual]
 export const SUBSCRIPTION_REQUIRED = 'SUBSCRIPTION_REQUIRED'
 export const CREDITS_EXHAUSTED = 'CREDITS_EXHAUSTED'
 export const TRANSACTION_OTHER_ACCOUNT = 'TRANSACTION_OTHER_ACCOUNT'
-// verify: the purchase carries another account's appAccountToken, or none (an offer code
-// redeemed in the App Store). It may belong to an account that signs in later: kept unfinished.
+// verify: the purchase carries the appAccountToken of another existing account. It may reach
+// that account when it signs in later: kept unfinished. (One with no token, such as an offer code
+// redeemed in the App Store, or the token of a deleted account, is accepted for this account.)
 export const APP_ACCOUNT_TOKEN_MISMATCH = 'APP_ACCOUNT_TOKEN_MISMATCH'
+// verify: a subscription shared through Family Sharing. Expensia Pro isn't offered that way:
+// finished, and the person is told to subscribe from their own Apple ID.
+export const FAMILY_SHARED_NOT_SUPPORTED = 'FAMILY_SHARED_NOT_SUPPORTED'
 // Other verify codes: 400 INVALID_TRANSACTION and UNKNOWN_PRODUCT (not Apple's, or not ours:
 // an error, left unfinished in case the server was wrong), 503 SUBSCRIPTIONS_NOT_CONFIGURED and
-// VERIFICATION_UNAVAILABLE (try again later, see isTransientError).
+// VERIFICATION_UNAVAILABLE, and 429 rate_limited (try again later, see isTransientError).
 
 
 // Where a paywall or a feature's sheet was opened from: its title, and the benefit it leads with
@@ -138,11 +142,12 @@ export async function verifyAppleTransaction(signedTransaction, locale) {
 
 /**
  * Whether a failed verify is worth trying again later: no network, a 5xx such as the 503s, a
- * session to renew, or a 404 (a server from before plans, or one being deployed). The
- * transaction stays unfinished and goes again on the next launch or foreground.
+ * session to renew, a 404 (a server from before plans, or one being deployed) or a 429 (too
+ * many verifies for this account). The transaction stays unfinished and goes again on the next
+ * launch or foreground, without an error on screen.
  */
 export function isTransientError(error) {
-  if (error?.status === 404 || error?.status === 503) return true
+  if (error?.status === 404 || error?.status === 503 || error?.status === 429) return true
   return error?.errorType === ErrorType.NETWORK || error?.errorType === ErrorType.SERVER || error?.errorType === ErrorType.SESSION_EXPIRED
 }
 

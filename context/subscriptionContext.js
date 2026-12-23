@@ -9,6 +9,7 @@ import { isSyncPaused, onSyncPausedChange, pauseSync, syncAll } from '../service
 import { useNetworkStatus } from '../hooks/useNetworkStatus'
 import {
   APP_ACCOUNT_TOKEN_MISMATCH,
+  FAMILY_SHARED_NOT_SUPPORTED,
   fetchSubscription,
   fetchSubscriptionConfig,
   SUBSCRIPTION_CONFIG_KEY,
@@ -140,6 +141,12 @@ export function SubscriptionProvider({ children }) {
   // Transactions on their way to the server, by id: a second delivery of the same one (the
   // listener and buy()'s own answer, a retry) shares the run instead of starting another
   const inFlight = useRef(new Map())
+  // Transactions just finished, with how they ended and for which account: StoreKit's launch
+  // replay and retryPending bring the same one moments apart, and the second isn't sent again
+  // (verify is rate limited per account). Marked `repeat`, so it isn't announced twice. Only for
+  // a minute: a Restore later, or another account, asks the server again.
+  const finished = useRef(new Map())
+  const remember = (id, account, outcome) => finished.current.set(id, { account, at: Date.now(), outcome })
   const [phase, setPhase] = useState(null) // null | 'purchasing' | 'verifying' | 'restoring'
 
   const settle = (outcome) => {
@@ -152,7 +159,7 @@ export function SubscriptionProvider({ children }) {
   }
 
   // Sends one transaction to the server and finishes it once the server has it.
-  // Resolves { ok, data } | { otherAccount } | { later } | { error }.
+  // Resolves { ok, data } | { otherAccount } | { familyShared } | { later } | { error }.
   const deliverNow = useCallback(
     async (purchase, id) => {
       // Without a session there is no account to give it to: StoreKit hands it over again
@@ -160,8 +167,12 @@ export function SubscriptionProvider({ children }) {
       const account = userIdRef.current
       if (!account) return { later: true }
       try {
-        // Already refused (403) for this same account: the answer would be the same
-        if (await held.isHeldFor(id, account)) return { otherAccount: true }
+        // Already refused (403) for this same account: the answer would be the same. Only a
+        // purchase made for another account can be: one with no token (an offer code redeemed in
+        // the App Store) or with this account's is always sent, the server takes it for this one
+        const token = String(purchase.appAccountToken ?? '').toLowerCase()
+        const foreign = UUID.test(token) && token !== String(account).toLowerCase()
+        if (foreign && (await held.isHeldFor(id, account))) return { otherAccount: true }
         const jws = await store.signedTransactionOf(purchase)
         if (!jws) return { error: true }
         const data = await verifyAppleTransaction(jws, langRef.current)
@@ -173,6 +184,7 @@ export function SubscriptionProvider({ children }) {
         void held.release(id)
         // Sync may have paused for lack of a plan: go on now
         if (current && isSyncPaused()) void syncAll().catch(() => false).then(() => qc.invalidateQueries())
+        remember(id, account, { ok: true, data })
         return { ok: true, data }
       } catch (e) {
         if (e?.code === TRANSACTION_OTHER_ACCOUNT) {
@@ -180,17 +192,25 @@ export function SubscriptionProvider({ children }) {
           // StoreKit can let it go (it would come back on every launch otherwise)
           await store.finish(purchase).catch(() => {})
           void held.release(id)
+          remember(id, account, { otherAccount: true })
           return { otherAccount: true }
         }
-        // Bought for another Expensia account (or with no account at all): not finished, so it
-        // reaches that account when it signs in on this iPhone. Not sent again while this
-        // account is the one signed in.
+        // Shared by a family member: Expensia Pro isn't offered through Family Sharing. Finished,
+        // so it doesn't come back, and never tried again; the person is told why
+        if (e?.code === FAMILY_SHARED_NOT_SUPPORTED) {
+          await store.finish(purchase).catch(() => {})
+          void held.release(id)
+          remember(id, account, { familyShared: true })
+          return { familyShared: true }
+        }
+        // Bought for another existing Expensia account: not finished, so it reaches that account
+        // when it signs in on this iPhone. Not sent again while this account is the one signed in.
         if (e?.code === APP_ACCOUNT_TOKEN_MISMATCH) {
           await held.hold(id, account)
           return { otherAccount: true }
         }
-        // No network, a 5xx, a 404 from a server being deployed, a session being renewed: left
-        // unfinished, tried again on the next launch, foreground or reconnection
+        // No network, a 5xx, a 404 from a server being deployed, a 429, a session being renewed:
+        // left unfinished, tried again on the next launch, foreground or reconnection
         if (isTransientError(e)) return { later: true }
         console.log('Verifying the transaction failed:', e?.status, e?.code)
         return { error: true }
@@ -202,6 +222,10 @@ export function SubscriptionProvider({ children }) {
   const deliver = useCallback(
     (purchase) => {
       const id = String(purchase.transactionId ?? purchase.id)
+      const done = finished.current.get(id)
+      if (done && done.account === userIdRef.current && Date.now() - done.at < 60_000) {
+        return Promise.resolve({ ...done.outcome, repeat: true })
+      }
       const running = inFlight.current.get(id)
       if (running) return running
       const run = deliverNow(purchase, id).finally(() => inFlight.current.delete(id))
@@ -212,10 +236,14 @@ export function SubscriptionProvider({ children }) {
   )
 
   // Said only when a transaction nobody waited for turned the plan on, not for a renewal.
-  // Unknown until /me answers (a transaction replayed at launch): then nothing.
+  // Unknown until /me answers (a transaction replayed at launch): then nothing. A subscription
+  // shared by a family member is said once too: it's finished, so it won't come back.
   const announce = (before, outcome) => {
+    if (outcome.repeat) return
     if (outcome.ok && before && !hasPro(before) && hasPro(outcome.data)) {
       Toast.show({ type: 'success', text1: tRef.current.successTitle, text2: tRef.current.successBody })
+    } else if (outcome.familyShared) {
+      Toast.show({ type: 'info', text1: tRef.current.familySharedTitle, text2: tRef.current.familySharedBody, visibilityTime: 6000 })
     }
   }
 
@@ -296,7 +324,8 @@ export function SubscriptionProvider({ children }) {
    */
   const purchase = useCallback(
     async (sku) => {
-      // The server refuses a purchase without appAccountToken = the account's id: never charge one
+      // Every purchase made here carries the account's id as appAccountToken, so it reaches this
+      // account wherever it is restored: never charge one without it
       const token = UUID.test(String(userIdRef.current ?? '')) ? String(userIdRef.current) : null
       if (!token) return { error: true }
       setPhase('purchasing')
@@ -333,7 +362,7 @@ export function SubscriptionProvider({ children }) {
     [deliver]
   )
 
-  /** "Restore purchases": resolves { ok } | { none } | { otherAccount } | { later } | { error } | { cancelled } */
+  /** "Restore purchases": resolves { ok } | { none } | { otherAccount } | { familyShared } | { later } | { error } | { cancelled } */
   const restore = useCallback(async () => {
     if (!userIdRef.current) return { error: true }
     setPhase('restoring')

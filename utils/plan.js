@@ -79,6 +79,7 @@ export function showStoreOutcome(outcome, lang) {
   } else if (outcome.none) showAlert(t.restoreNoneTitle, t.restoreNoneBody)
   else if (outcome.deferred) showAlert(t.deferredTitle, t.deferredBody)
   else if (outcome.otherAccount) showAlert(t.otherAccountTitle, t.otherAccountBody)
+  else if (outcome.familyShared) showAlert(t.familySharedTitle, t.familySharedBody)
   else if (outcome.later) showAlert(t.verifyLaterTitle, t.verifyLaterBody)
   else if (outcome.error) showAlert(t.errorTitle, t.errorBody)
 }
