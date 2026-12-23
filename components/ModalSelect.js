@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { View } from 'react-native'
 import { BottomSheetTextInput } from '@gorhom/bottom-sheet'
 import Text from '@components/Text'
@@ -10,6 +10,8 @@ import { sortAccountsByName } from '@utils/sortAccountsByName'
 import haptics from '@utils/haptics'
 import { accountColor, accountColorMap, accountInk } from '@theme/colors'
 import AccountTile from '@components/AccountTile'
+import NoAccounts from '@components/NoAccounts'
+import { useAccountSheet } from '@components/AccountSheet'
 import { font, radius, space } from '@theme/tokens'
 
 // Same tile as the Resumen card: filled with the account's own color (lime/teal for money you have,
@@ -53,6 +55,23 @@ const ModalSelect = ({ modalVisible, setModalVisible, data, selectedValue, handl
   const colorOf = useMemo(() => accountColorMap(allAccounts), [allAccounts])
   const many = sorted.length > 5
 
+  // No accounts on this iPhone at all (a first sign-in without Pro, or a fresh start): the
+  // picker adds the first one itself, so the expense being written is not lost, and picks it
+  const created = useRef(null)
+  const accountSheet = useAccountSheet({ onCreated: (id) => { created.current = id } })
+  useEffect(() => {
+    if (!created.current) return
+    const account = allAccounts.find((a) => a.id === created.current)
+    if (!account) return
+    created.current = null
+    handleSelectedModal(account)
+  }, [allAccounts, handleSelectedModal])
+  const createFirst = () => {
+    setModalVisible(false)
+    // After the picker starts closing, so the two sheets don't fight over the screen
+    setTimeout(() => accountSheet.openAdd(false), 250)
+  }
+
   useEffect(() => {
     if (!modalVisible) setQuery('')
   }, [modalVisible])
@@ -85,6 +104,7 @@ const ModalSelect = ({ modalVisible, setModalVisible, data, selectedValue, handl
   ) : null
 
   return (
+    <>
     <Sheet visible={modalVisible} onClose={() => setModalVisible(false)} title={title ?? strings.chooseAccount} header={searchBar} snapPoints={many ? ['85%'] : undefined}>
       {lastUsedAccount && !query ? (
         <View style={{ gap: space.s }}>
@@ -97,11 +117,15 @@ const ModalSelect = ({ modalVisible, setModalVisible, data, selectedValue, handl
         {filtered.map((account) => (
           <AccountRow key={account.id} account={account} color={colorOf.get(account.id)} selected={selectedValue?.id === account.id} onPress={() => pick(account)} />
         ))}
-        {filtered.length === 0 ? (
+        {allAccounts.length === 0 && !query ? (
+          <NoAccounts onCreate={createFirst} />
+        ) : filtered.length === 0 ? (
           <Text variant="subhead" color="secondaryLabel" style={{ textAlign: 'center', paddingVertical: space.l }}>{strings.noResults}</Text>
         ) : null}
       </View>
     </Sheet>
+    {accountSheet.element}
+    </>
   )
 }
 
