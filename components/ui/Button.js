@@ -15,8 +15,10 @@ const HEIGHTS = { s: 36, m: 48, l: 56 }
  *   size?: 's'|'m'|'l',
  *   icon?: string, iconMd?: string,
  *   loading?: boolean, disabled?: boolean, fullWidth?: boolean,
- *   haptic?: 'light'|'medium'|'selection'|'none'
+ *   haptic?: 'light'|'medium'|'selection'|'none',
+ *   overlay?: React.ReactNode
  * }} props
+ * `overlay`: drawn over a primary button's fill and clipped to it (the paywall's sheen)
  */
 export default function Button({
   title,
@@ -31,6 +33,7 @@ export default function Button({
   haptic,
   style,
   accessibilityLabel,
+  overlay,
 }) {
   const colors = useColors()
   const height = HEIGHTS[size]
@@ -70,9 +73,11 @@ export default function Button({
             {
               backgroundColor: colors.tintFill,
             },
+            overlay ? { overflow: 'hidden' } : null,
           ]}
         >
           {content}
+          {overlay}
         </View>
       </HapticPressable>
     )

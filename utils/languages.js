@@ -775,6 +775,7 @@ export const es = {
         },
         benefits: {
             voice: 'Dicta tus gastos',
+            photo: 'Tómale foto a tu ticket',
             pdf: 'Importa tu estado de cuenta',
             sync: 'Respaldo en todos tus dispositivos',
             credits: (n) => `${n} créditos de IA al mes`,
@@ -794,6 +795,31 @@ export const es = {
         timelineDay: (n) => `Día ${n}`,
         timelineRemind: 'Te avisamos',
         timelineCharge: (price) => `Se cobra ${price}`,
+        // The paywall's hero: an expense dictated and recorded, in a loop
+        demo: {
+            a11y: 'Ejemplo: dictas «Café 85», le tomas foto a un ticket, importas tu estado de cuenta o le preguntas a la IA, y tus gastos quedan registrados.',
+            label: 'EJEMPLO',
+            said: 'Café 85',
+            // [name, category id from utils/category, amount]
+            voice: ['Café', 'food', '$85.00'],
+            photo: ['Farmacia', 'health', '$236.50'],
+            ticket: { store: 'FARMACIA', total: 'TOTAL' },
+            statement: {
+                tag: 'PDF',
+                title: 'Estado de cuenta',
+                rows: [
+                    ['Netflix', 'entertainment', '$219.00'],
+                    ['Gasolina', 'transport', '$650.00'],
+                    ['Súper', 'groceries', '$1,284.30'],
+                ],
+            },
+            // The answer reads "<amount><answer>"
+            chat: { question: '¿Cuánto gasté en comida?', amount: '$2,340', answer: ' este mes, 12% menos que el mes pasado.' },
+            rows: [
+                ['Súper', 'groceries', '$420.00'],
+                ['Gasolina', 'transport', '$650.00'],
+            ],
+        },
         ctaTrial: (days) => `Empezar mis ${days} días gratis`,
         ctaSubscribe: 'Suscribirme',
         // The fine print under the button. `price` with its currency: "$549 MXN"
@@ -1709,6 +1735,7 @@ export const en = {
         },
         benefits: {
             voice: 'Dictate your expenses',
+            photo: 'Snap your receipt',
             pdf: 'Import your bank statement',
             sync: 'Backed up on all your devices',
             credits: (n) => `${n} AI credits a month`,
@@ -1727,6 +1754,30 @@ export const en = {
         timelineDay: (n) => `Day ${n}`,
         timelineRemind: 'We remind you',
         timelineCharge: (price) => `${price} is charged`,
+        demo: {
+            a11y: 'Example: you say "Coffee 85", take a photo of a receipt, import your bank statement or ask the AI, and your expenses are recorded.',
+            label: 'EXAMPLE',
+            said: 'Coffee 85',
+            // [name, category id from utils/category, amount]
+            voice: ['Coffee', 'food', '$85.00'],
+            photo: ['Pharmacy', 'health', '$236.50'],
+            ticket: { store: 'PHARMACY', total: 'TOTAL' },
+            statement: {
+                tag: 'PDF',
+                title: 'Bank statement',
+                rows: [
+                    ['Netflix', 'entertainment', '$219.00'],
+                    ['Gas', 'transport', '$650.00'],
+                    ['Groceries', 'groceries', '$1,284.30'],
+                ],
+            },
+            // The answer reads "<amount><answer>"
+            chat: { question: 'How much on food?', amount: '$2,340', answer: ' this month, 12% less than last month.' },
+            rows: [
+                ['Groceries', 'groceries', '$420.00'],
+                ['Gas', 'transport', '$650.00'],
+            ],
+        },
         ctaTrial: (days) => `Start my ${days} free days`,
         ctaSubscribe: 'Subscribe',
         // Non-breaking spaces (\u00A0) keep "14 days", "$549 MXN" and "24 h" on one line
