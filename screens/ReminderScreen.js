@@ -1,25 +1,21 @@
-import { use, useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { View } from 'react-native'
 import { Image } from 'expo-image'
 import DateTimePicker from '@expo/ui/community/datetime-picker'
-import { useLocalSearchParams } from 'expo-router'
+import { router, useLocalSearchParams } from 'expo-router'
 import Text from '@components/Text'
 import { Button, Screen } from '@components/ui'
-import { ExpensiaContext } from '@context/expensiaContext'
 import { useColors } from '@context/themeContext'
-import { peek, release } from '@utils/routeHandoff'
-import { DEFAULT_REMINDER, enableDailyReminder, todaysReminderText } from '@utils/reminders'
+import { release } from '@utils/routeHandoff'
+import { DEFAULT_REMINDER, disableDailyReminder, enableDailyReminder, todaysReminderText } from '@utils/reminders'
+import useFinishOnboarding from '@hooks/useFinishOnboarding'
+import { captureSupported } from '../services/applePayCapture'
 import { es, en } from '@utils/languages'
 import haptics from '@utils/haptics'
 import { radius, space } from '@theme/tokens'
 import { OnboardingHeading } from './CreateAccountsScreen'
 
 const appIcon = require('../assets/icon.png')
-
-const toAmount = (value) => {
-  const n = parseFloat(String(value ?? '').replace(/,/g, ''))
-  return Number.isFinite(n) ? n : 0
-}
 
 /** What the reminder will look like on the lock screen, at the time picked below. */
 function NotificationPreview({ title, body, time }) {
@@ -59,64 +55,67 @@ function NotificationPreview({ title, body, time }) {
 }
 
 /**
- * Last onboarding step: pick the time of the daily logging reminder (9 PM by default), then create
- * the user with the accounts and cards from the previous steps.
+ * Pick the time of the daily logging reminder (9 PM by default). Where Apple Pay payments can be
+ * captured, its optional step comes next and creates the user; elsewhere this is the last step and
+ * creates it here, with the accounts and cards from the previous steps.
  */
 const ReminderScreen = () => {
   const colors = useColors()
-  const { userName = '', language = 'en', accountsKey, cardsKey } = useLocalSearchParams()
-  // Read once into state, so re-renders and fast refresh keep them after the handoff is released
-  const [accounts] = useState(() => peek(accountsKey) ?? [])
-  const [cards] = useState(() => peek(cardsKey) ?? [])
+  const params = useLocalSearchParams()
+  const { language = 'en', cardsKey } = params
+  // This screen stays under the Apple Pay steps, so the cards outlive them until it's left
   useEffect(() => () => release(cardsKey), [cardsKey])
   const strings = language === 'en' ? en : es
   const t = strings.reminderScreen
   const locale = language === 'en' ? 'en-US' : 'es-MX'
 
-  const { createUser, addAccount } = use(ExpensiaContext)
+  const { finish, saving } = useFinishOnboarding()
+  const applePayNext = captureSupported()
+  // A reminder set here and then declined, after coming back from the Apple Pay step, is taken back
+  const scheduled = useRef(false)
 
   const [time, setTime] = useState(() => {
     const d = new Date()
     d.setHours(DEFAULT_REMINDER.hour, DEFAULT_REMINDER.minute, 0, 0)
     return d
   })
-  const [saving, setSaving] = useState(null) // 'on' | 'skip' | null
 
   const timeLabel = time.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })
 
-  const finish = async (withReminder) => {
-    if (saving) return
-    setSaving(withReminder ? 'on' : 'skip')
-    try {
-      // Ask before the user exists: creating it swaps the onboarding stack for the app.
-      // Declining notifications still finishes onboarding.
-      if (withReminder) {
-        await enableDailyReminder({ hour: time.getHours(), minute: time.getMinutes() }, language).catch((e) =>
-          console.log('Error scheduling reminder:', e)
-        )
-      }
-      await createUser(userName, language)
-      for (const acc of accounts) {
-        await addAccount(acc.name, acc.icon, false, toAmount(acc.amount), acc.color ?? null)
-      }
-      for (const card of cards) {
-        await addAccount(card.name, card.icon, true, -toAmount(card.amount), card.color ?? null)
-      }
-      haptics.success()
-    } catch (e) {
-      haptics.error()
-      setSaving(null)
-      console.log('Error creating user:', e)
+  // Ask for notifications here, where the reminder is chosen (before the user exists: creating it
+  // swaps the onboarding stack for the app). Declining them still moves on.
+  const setReminder = async (withReminder) => {
+    if (withReminder) {
+      scheduled.current = await enableDailyReminder({ hour: time.getHours(), minute: time.getMinutes() }, language).catch((e) => {
+        console.log('Error scheduling reminder:', e)
+        return false
+      })
+    } else if (scheduled.current) {
+      scheduled.current = false
+      await disableDailyReminder().catch(() => {})
     }
   }
+
+  const [asking, setAsking] = useState(null) // 'on' | 'skip' while the step moves on to Apple Pay
+  const choose = async (withReminder) => {
+    const tag = withReminder ? 'on' : 'skip'
+    if (!applePayNext) return finish(tag, () => setReminder(withReminder))
+    if (asking) return
+    setAsking(tag)
+    await setReminder(withReminder)
+    setAsking(null)
+    haptics.medium()
+    router.push({ pathname: '/apple-pay', params })
+  }
+  const busy = saving ?? asking
 
   return (
     <Screen
       contentStyle={{ gap: space.xl }}
       footer={
         <>
-          <Button title={t.enableBtn} icon="bell" iconMd="notifications" haptic="medium" loading={saving === 'on'} disabled={!!saving} onPress={() => finish(true)} />
-          <Button title={t.skipBtn} variant="plain" haptic="light" loading={saving === 'skip'} disabled={!!saving} onPress={() => finish(false)} />
+          <Button title={t.enableBtn} icon="bell" iconMd="notifications" haptic="medium" loading={busy === 'on'} disabled={!!busy} onPress={() => choose(true)} />
+          <Button title={t.skipBtn} variant="plain" haptic="light" loading={busy === 'skip'} disabled={!!busy} onPress={() => choose(false)} />
         </>
       }
     >
