@@ -218,9 +218,12 @@ function TrialTimeline({ days, price, credits, t, reduce }) {
  * purchase opens "Ya eres Pro" (app/pro-welcome) in its place. `sheet`: shown as a page sheet,
  * which already starts below the status bar.
  */
-export default function PaywallScreen({ source = 'settings', onClose, onPurchased, sheet = false }) {
+export default function PaywallScreen({ source = 'settings', onClose, onPurchased, sheet: asSheet = false }) {
   const colors = useColors()
   const insets = useSafeAreaInsets()
+  // A link that opens the app on the paywall leaves nothing behind it: then it's the stack's first
+  // screen, a full page rather than a sheet, and it has to keep clear of the status bar itself
+  const [sheet] = useState(() => asSheet && router.canGoBack())
   const compact = useWindowDimensions().height < COMPACT_HEIGHT
   // As a page sheet it starts lower still, so it tightens one step more
   const tight = compact && sheet
@@ -264,7 +267,8 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
   // there: the fix is in the App Store, so the plan shows with "Manage", never sold again
   const billing = verified && subscription?.status === 'billing_retry'
   const active = (verified && hasPro(subscription)) || billing
-  const close = onClose ?? (() => router.back())
+  // Opened by a link with nothing behind it (a cold start), closing goes to the home screen
+  const close = onClose ?? (() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/(summary)')))
 
   // This Apple ID already pays for Pro on another Expensia account: nothing to sell here (Apple
   // would charge it again and the plan would stay on the other account). Checked on StoreKit's
