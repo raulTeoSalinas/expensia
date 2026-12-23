@@ -141,7 +141,7 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
   const t = useTranslation().subscription
   const focused = useIsFocused()
   const { isLoggedIn, backendUser } = useAuth()
-  const { subscription, planCredits, loading, canBuy, canManage, phase, purchase, restore, manage } = useSubscription()
+  const { subscription, planCredits, loading, canBuy, canManage, phase, purchase, restore, manage, appleIdTaken } = useSubscription()
   const { products, monthly, annual, trialDaysOf } = useProOffer()
   const verified = isLoggedIn && backendUser?.emailVerified !== false
 
@@ -157,6 +157,19 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
   const billing = verified && subscription?.status === 'billing_retry'
   const active = (verified && hasPro(subscription)) || billing
   const close = onClose ?? (() => router.back())
+
+  // This Apple ID already pays for Pro on another Expensia account: nothing to sell here (Apple
+  // would charge it again and the plan would stay on the other account). Checked on StoreKit's
+  // current entitlements each time the paywall shows.
+  const [taken, setTaken] = useState(false)
+  useEffect(() => {
+    if (!focused || !verified || !canBuy || active) return
+    let live = true
+    void appleIdTaken().then((v) => live && setTaken(v))
+    return () => {
+      live = false
+    }
+  }, [focused, verified, canBuy, active, backendUser?.id])
 
   const lead = LEADS[source] ?? []
   const benefitOrder = [...lead, ...BENEFITS.filter((k) => !lead.includes(k))]
@@ -258,7 +271,7 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
       ) : null}
       <Button title={t.close} variant="plain" onPress={close} />
     </>
-  ) : canBuy ? (
+  ) : canBuy && !(taken && verified) ? (
     <>
       <Button
         title={phase === 'verifying' ? t.verifying : trialDays ? t.ctaTrial(trialDays) : t.ctaSubscribe}
@@ -329,6 +342,13 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
             <Text variant="callout" color="secondaryLabel">
               {t.unavailable}
             </Text>
+          ) : taken && verified ? (
+            <Card style={{ gap: space.xs }}>
+              <Text variant="headline">{t.otherAccountTitle}</Text>
+              <Text variant="subhead" color="secondaryLabel">
+                {t.otherAccountBody}
+              </Text>
+            </Card>
           ) : products.isLoading ? (
             <ActivityIndicator color={colors.secondaryLabel} style={{ paddingVertical: space.xxl }} />
           ) : !annual && !monthly ? (

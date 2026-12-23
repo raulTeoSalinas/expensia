@@ -344,6 +344,22 @@ export function SubscriptionProvider({ children }) {
   useNetworkStatus(onReturn)
 
   /**
+   * Whether this Apple ID already pays for Pro on another Expensia account: an active subscription
+   * of the plan's group bought with another account's token. Buying again would charge it twice
+   * and the server would keep the plan on the first account (409 TRANSACTION_OTHER_ACCOUNT).
+   */
+  const appleIdTaken = useCallback(async () => {
+    const account = String(userIdRef.current ?? '').toLowerCase()
+    if (!account || !store.storeAvailable()) return false
+    const active = await store.activeSubscriptions().catch(() => [])
+    return active.some((p) => {
+      if (store.isFamilyShared(p)) return false
+      const token = String(p.appAccountToken ?? '').toLowerCase()
+      return UUID.test(token) && token !== account
+    })
+  }, [])
+
+  /**
    * Buys a product for the signed-in account. Resolves { ok } | { cancelled } | { deferred } |
    * { otherAccount } | { later } | { error }.
    */
@@ -353,6 +369,8 @@ export function SubscriptionProvider({ children }) {
       // account wherever it is restored: never charge one without it
       const token = UUID.test(String(userIdRef.current ?? '')) ? String(userIdRef.current) : null
       if (!token) return { error: true }
+      // Never charge an Apple ID that already pays for Pro on another account
+      if (await appleIdTaken()) return { otherAccount: true }
       // The plan before buying: if the answer comes after the paywall stopped waiting, the toast
       // says it went through
       const before = qc.getQueryData(keyRef.current)
@@ -391,7 +409,7 @@ export function SubscriptionProvider({ children }) {
         setPhase(null)
       }
     },
-    [deliver, qc]
+    [deliver, qc, appleIdTaken]
   )
 
   /** "Restore purchases": resolves { ok } | { none } | { otherAccount } | { familyShared } | { later } | { error } | { cancelled } */
@@ -474,6 +492,7 @@ export function SubscriptionProvider({ children }) {
         phase,
         purchase,
         restore,
+        appleIdTaken,
         manage: store.openManageSubscriptions,
         syncPaused,
       }}

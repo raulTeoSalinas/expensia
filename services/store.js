@@ -157,6 +157,17 @@ export async function restoreTransactions() {
     .sort((a, b) => Number(b.transactionDate ?? 0) - Number(a.transactionDate ?? 0))
 }
 
+/**
+ * The plan's subscriptions this Apple ID has right now (StoreKit's Transaction.currentEntitlements),
+ * without asking the App Store again: no sign-in prompt. Empty when the store can't say.
+ */
+export async function activeSubscriptions() {
+  const store = impl()
+  if (!store || !(await connectStore())) return []
+  const purchases = (await store.getAvailablePurchases({ onlyIncludeActiveItemsIOS: true }).catch(() => null)) ?? []
+  return purchases.filter((p) => PRODUCT_IDS.includes(p.productId))
+}
+
 /** Apple's own sheet to change plan or cancel */
 export async function openManageSubscriptions() {
   const store = impl()
