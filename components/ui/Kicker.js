@@ -35,12 +35,18 @@ export default function Kicker({ index, label, color: colorProp, action, onActio
   )
 }
 
-/** Small tracked label over a figure (amounts under a hero, income vs. expenses). */
-export function Figure({ label, dot, children, style }) {
+/**
+ * Small tracked label over a figure (amounts under a hero, income vs. expenses). `dot` is the
+ * color of a key before the label, 6x6 by default; `dotSize` ({ width, height }) reshapes it, e.g.
+ * into the thick or thin dash of the liquidity bar.
+ */
+export function Figure({ label, dot, dotSize, children, style }) {
+  const width = dotSize?.width ?? 6
+  const height = dotSize?.height ?? 6
   return (
     <View style={[{ flex: 1, gap: space.xs }, style]}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-        {dot ? <View style={{ width: 6, height: 6, borderRadius: 1.5, backgroundColor: dot }} /> : null}
+        {dot ? <View style={{ width, height, borderRadius: Math.min(width, height) / 4, backgroundColor: dot }} /> : null}
         <Text variant="caption2" color="secondaryLabel" numberOfLines={1} style={{ letterSpacing: 1.4, textTransform: 'uppercase' }}>
           {label}
         </Text>

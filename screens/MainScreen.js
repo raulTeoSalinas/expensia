@@ -65,10 +65,21 @@ function AccountRow({ account, color }) {
   )
 }
 
-/** Where the liquid money sits: one slice per funded account, in that account's color. */
+// The liquidity bar's two strokes, also drawn as the key of the figures under it (Liquidez, Deuda)
+const HAVE_HEIGHT = 8
+// 4 and not 3: a logo segment's 1 pt accent edge would leave a 1 pt fill, and its color would be lost
+const OWE_HEIGHT = 4
+const HAVE_KEY = { width: 14, height: HAVE_HEIGHT }
+const OWE_KEY = { width: 14, height: 3 }
+
+/**
+ * Where the liquid money sits: one slice per funded account, in that account's color. What you
+ * have (balances) is a thick stroke; what you owe (cards and overdrawn accounts) a thin one after a
+ * minus sign, so the bar reads as a subtraction. The debt is told apart by shape only: the fill
+ * and the outline (a logo's accent edge) are the account's, as everywhere else, and a Nu card
+ * looks like a Nu account in everything but thickness.
+ */
 function CompositionBar({ accounts, colorOf }) {
-  // What adds up to the total: balances on the left, then what's owed (cards and overdrawn
-  // accounts) after a wider gap, each segment sized by its absolute amount.
   const assets = accounts.filter((a) => a.amount >= 0.005)
   const owed = accounts.filter((a) => a.amount <= -0.005)
   if (assets.length + owed.length === 0) return null
@@ -83,15 +94,26 @@ function CompositionBar({ accounts, colorOf }) {
       />
     )
   }
-  const group = (list) => (
-    <Animated.View layout={LinearTransition.duration(260)} style={{ flex: list.reduce((s, a) => s + Math.abs(a.amount), 0), flexDirection: 'row', gap: 3 }}>
+  const group = (list, height) => (
+    <Animated.View
+      layout={LinearTransition.duration(260)}
+      style={{ flex: list.reduce((s, a) => s + Math.abs(a.amount), 0), height, flexDirection: 'row', gap: 3 }}
+    >
       {list.map(segment)}
     </Animated.View>
   )
   return (
-    <Animated.View layout={LinearTransition.duration(260)} style={{ flexDirection: 'row', gap: space.s, height: 6 }}>
-      {assets.length ? group(assets) : null}
-      {owed.length ? group(owed) : null}
+    <Animated.View layout={LinearTransition.duration(260)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6, height: HAVE_HEIGHT }}>
+      {assets.length ? group(assets, HAVE_HEIGHT) : null}
+      {assets.length && owed.length ? (
+        // Taller than the bar: it overflows the 8 pt row on both sides instead of making it taller
+        <Animated.View layout={LinearTransition.duration(260)} style={{ height: HAVE_HEIGHT, justifyContent: 'center' }}>
+          <Text variant="footnote" color="tertiaryLabel" weight="bold" style={{ lineHeight: 16, marginVertical: -4 }}>
+            −
+          </Text>
+        </Animated.View>
+      ) : null}
+      {owed.length ? group(owed, OWE_HEIGHT) : null}
     </Animated.View>
   )
 }
@@ -153,11 +175,11 @@ function HeroSection({ accounts, strings }) {
       </Animated.View>
 
       <Animated.View layout={LinearTransition.duration(260)} style={[{ flexDirection: 'row', gap: space.xl, paddingTop: space.l }, hairline()]}>
-        <Figure label={strings.mainScreen.liquidLabel}>
+        <Figure label={strings.mainScreen.liquidLabel} dot={colors.secondaryLabel} dotSize={HAVE_KEY}>
           <Money amount={liquid} variant="amountL" style={{ fontSize: 22 }} />
         </Figure>
         {debt < 0 ? (
-          <Figure label={strings.mainScreen.debtLabel}>
+          <Figure label={strings.mainScreen.debtLabel} dot={colors.secondaryLabel} dotSize={OWE_KEY}>
             <Money amount={-Math.abs(debt)} variant="amountL" style={{ fontSize: 22 }} color={colors.expense} />
           </Figure>
         ) : null}
