@@ -1,5 +1,5 @@
 import { use, useEffect, useMemo, useRef, useState } from 'react'
-import { StyleSheet, TextInput, View } from 'react-native'
+import { Keyboard, StyleSheet, TextInput, View } from 'react-native'
 import { router, Stack, useIsFocused, useLocalSearchParams } from 'expo-router'
 import Animated, { FadeIn, FadeOut, useReducedMotion } from 'react-native-reanimated'
 import * as SecureStore from 'expo-secure-store'
@@ -13,6 +13,7 @@ import ModalDelete from '@components/ModalDelete'
 import SyncStatusRow from '@components/SyncStatusRow'
 import {
     AmountInput,
+    Glass,
     HapticPressable,
     Icon,
     LiquidOrb,
@@ -20,6 +21,7 @@ import {
     Screen,
     formatAmountInput,
     parseAmountInput,
+    useKeyboardDoneVisible,
 } from '@components/ui'
 import getCurrentDate from '@utils/getCurrentDay'
 import { es, en } from '@utils/languages'
@@ -85,16 +87,15 @@ function Field({ index, label, value, icon, iconColor, iconInk, onPress }) {
 }
 
 /**
- * A quiet way into ExpensIA at the end of a new transaction's form: the orb, one line, a chevron.
+ * A quiet way into ExpensIA for a new transaction's form: the orb, one line, a chevron.
  * `pro`: the account can use the AI (to ExpensIA); otherwise it leads to the paywall.
+ * `floating`: drawn as a glass capsule right above the keyboard (see KeyboardDone), where it is
+ * rendered from the app's root, so it takes everything as props and uses no navigation hooks.
  */
-function AiNudge({ copy, lang, pro, onPress }) {
+function AiNudge({ copy, lang, pro, still, floating = false, onPress }) {
     const colors = useColors()
-    const reduceMotion = useReducedMotion()
-    const focused = useIsFocused()
     const tag = lang === 'en' ? 'AI' : 'IA'
-    return (
-        <Animated.View entering={FadeIn.duration(200)} exiting={FadeOut.duration(150)}>
+    const row = (
             <HapticPressable
                 haptic="light"
                 pressScale={0.98}
@@ -102,9 +103,9 @@ function AiNudge({ copy, lang, pro, onPress }) {
                 accessibilityRole="button"
                 accessibilityLabel={`${copy.lead}Expens${tag}${copy.end}`}
                 accessibilityHint={pro ? copy.hintAi : copy.hintPro}
-                style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, paddingVertical: space.s }}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, paddingVertical: floating ? space.m : space.s, paddingHorizontal: floating ? space.l : 0 }}
             >
-                <LiquidOrb size={24} glow={false} still={reduceMotion || !focused} />
+                <LiquidOrb size={24} glow={false} still={still} />
                 <Text variant="subhead" color="secondaryLabel" style={{ flex: 1 }}>
                     {copy.lead}
                     <Text variant="subhead" weight="bold">Expens</Text>
@@ -113,6 +114,10 @@ function AiNudge({ copy, lang, pro, onPress }) {
                 </Text>
                 <Icon name="chevron.right" md="chevron_right" size={13} color={colors.tertiaryLabel} weight="semibold" />
             </HapticPressable>
+    )
+    return (
+        <Animated.View entering={FadeIn.duration(200)} exiting={FadeOut.duration(150)}>
+            {floating ? <Glass interactive radius={22}>{row}</Glass> : row}
         </Animated.View>
     )
 }
@@ -147,6 +152,9 @@ const TransactionScreen = () => {
     const strings = user?.language === 'en' ? en : es
     const { isLoggedIn } = useAuth()
     const { needsPro, proOffered, planReady } = useSubscription()
+    const reduceMotion = useReducedMotion()
+    const focused = useIsFocused()
+    const keyboardRow = useKeyboardDoneVisible()
 
     // Route params for AI prefill
     const prefillAmount          = route.params?.prefillAmount          ?? null
@@ -472,7 +480,13 @@ const TransactionScreen = () => {
     const aiPro = !needsPro
     const showAiNudge = !idTransactionClicked && !hasAIPrefill && !pendingId && isLoggedIn && planReady
         && (aiPro || proOffered) && !text && !txtDescription.trim() && !picked
+    // While the amount's keyboard is up the row rides right above it (where the bottom of the form
+    // is hidden); otherwise it sits at the end of the form. Never both.
+    const aiNudge = (floating) => (
+        <AiNudge copy={t.aiNudge} lang={lang} pro={aiPro} still={reduceMotion || !focused} floating={floating} onPress={openAi} />
+    )
     const openAi = () => {
+        Keyboard.dismiss()
         if (aiPro) router.replace('/ai-transactions')
         else router.push({ pathname: '/paywall', params: { source: 'form' } })
     }
@@ -508,6 +522,7 @@ const TransactionScreen = () => {
                     error={!txtEmpyLoad}
                     color={tone}
                     autoFocus={!idTransactionClicked && !hasAIPrefill}
+                    accessory={showAiNudge ? aiNudge(true) : null}
                     size={amountSize(text)}
                     align="left"
                 />
@@ -603,7 +618,7 @@ const TransactionScreen = () => {
                 </View>
             ) : null}
 
-            {showAiNudge ? <AiNudge copy={t.aiNudge} lang={lang} pro={aiPro} onPress={openAi} /> : null}
+            {showAiNudge && !keyboardRow ? aiNudge(false) : null}
 
             {idTransactionClicked && existingTx ? (
                 <SyncStatusRow entity="transaction" localId={existingTx.id} syncStatus={existingTx.syncStatus} />

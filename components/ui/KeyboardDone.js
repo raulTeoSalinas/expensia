@@ -1,4 +1,4 @@
-import { createContext, use, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { createContext, use, useEffect, useId, useMemo, useRef, useSyncExternalStore } from 'react'
 import { Keyboard, Platform, StyleSheet, View, useWindowDimensions } from 'react-native'
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
 import { FullWindowOverlay } from 'react-native-screens'
@@ -21,7 +21,8 @@ export const KEYBOARD_DONE_SPACE = BUTTON_HEIGHT + space.s * 2
 // Close to the curve iOS animates the keyboard with
 const KEYBOARD_EASING = Easing.bezier(0.17, 0.59, 0.4, 0.77)
 
-// The focused field that wants the capsule ({ id, label }), or null
+// The focused field that wants the capsule ({ id, label, lead }), or null. `lead` is an optional
+// element drawn right above the capsule, across the screen (the form's way into ExpensIA).
 let request = null
 const listeners = new Set()
 const store = {
@@ -34,6 +35,19 @@ const store = {
     listeners.add(l)
     return () => listeners.delete(l)
   },
+}
+
+// Whether the keyboard is on screen (a hardware keyboard leaves a focused field without one)
+let keyboardUp = false
+const upListeners = new Set()
+const setKeyboardUp = (next) => {
+  if (next === keyboardUp) return
+  keyboardUp = next
+  upListeners.forEach((l) => l())
+}
+const subscribeUp = (l) => {
+  upListeners.add(l)
+  return () => upListeners.delete(l)
 }
 
 /**
@@ -49,19 +63,28 @@ export const isNumericPad = (keyboardType) => keyboardType === 'decimal-pad' || 
  * For a numeric field: call `onFocus` / `onBlur` from the field's own and the capsule shows while it
  * is focused. AmountInput, the batch review amounts and the sign-in code fields do this.
  * @param {string} [label] overrides KeyboardDoneLabel and the user's language.
+ * @param {import('react').ReactNode} [lead] drawn above the capsule while it shows. It renders at the
+ * app's root, outside the screen: give it plain props (no navigation hooks inside).
  */
-export function useKeyboardDone(label) {
+export function useKeyboardDone(label, lead = null) {
   const id = useId()
   const contextLabel = use(KeyboardDoneLabel)
   const labelRef = useRef(label ?? contextLabel)
   labelRef.current = label ?? contextLabel
+  const leadRef = useRef(lead)
+  leadRef.current = lead
   // A field that unmounts while focused takes its capsule with it
   useEffect(() => () => {
     if (store.get()?.id === id) store.set(null)
   }, [id])
+  // While focused, the lead follows the screen's renders (it hides, or its handler changes)
+  useEffect(() => {
+    const current = store.get()
+    if (current?.id === id && current.lead !== lead) store.set({ ...current, lead })
+  })
   return useMemo(
     () => ({
-      onFocus: () => store.set({ id, label: labelRef.current }),
+      onFocus: () => store.set({ id, label: labelRef.current, lead: leadRef.current }),
       onBlur: () => {
         if (store.get()?.id === id) store.set(null)
       },
@@ -73,13 +96,20 @@ export function useKeyboardDone(label) {
 /** Whether the capsule is up (a numeric field is focused). */
 export const useKeyboardDoneShown = () => useSyncExternalStore(store.subscribe, () => store.get() !== null)
 
+/** Whether the capsule (and its lead) is on screen: a numeric field is focused and the keyboard is up. */
+export function useKeyboardDoneVisible() {
+  const shown = useKeyboardDoneShown()
+  const up = useSyncExternalStore(subscribeUp, () => keyboardUp)
+  return Platform.OS === 'ios' && shown && up
+}
+
 /** Mounted once at the root; draws the capsule over everything while a numeric field is focused. */
 export default function KeyboardDoneHost() {
   const req = useSyncExternalStore(store.subscribe, store.get)
   const colors = useColors()
   const t = useTranslation()
   const { height: windowHeight } = useWindowDimensions()
-  const [keyboardUp, setKeyboardUp] = useState(false)
+  const up = useSyncExternalStore(subscribeUp, () => keyboardUp)
   const keyboardTop = useSharedValue(windowHeight)
 
   useEffect(() => {
@@ -97,19 +127,23 @@ export default function KeyboardDoneHost() {
 
   // The overlay is added to the window when it mounts, so mounting it only while needed keeps it
   // above any modal presented since.
-  if (Platform.OS !== 'ios' || !req || !keyboardUp) return null
+  if (Platform.OS !== 'ios' || !req || !up) return null
   const text = req.label ?? t.keyboard.done
   return (
     <FullWindowOverlay>
       <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
-        <Animated.View style={[{ position: 'absolute', top: -(BUTTON_HEIGHT + space.s), right: gutter }, followKeyboard]}>
-          <HapticPressable haptic="light" pressScale={0.94} onPress={() => Keyboard.dismiss()} accessibilityRole="button" accessibilityLabel={text} hitSlop={8}>
-            <Glass interactive radius={BUTTON_HEIGHT / 2} style={{ height: BUTTON_HEIGHT, paddingHorizontal: 20, justifyContent: 'center' }}>
-              <Text variant="callout" weight="bold" style={{ color: colors.label }}>
-                {text}
-              </Text>
-            </Glass>
-          </HapticPressable>
+        {/* A line with no height at the keyboard's top edge; what floats sits on it */}
+        <Animated.View pointerEvents="box-none" style={[{ position: 'absolute', top: 0, left: 0, right: 0, height: 0 }, followKeyboard]}>
+          <View pointerEvents="box-none" style={{ position: 'absolute', bottom: space.s, left: gutter, right: gutter, alignItems: 'flex-end', gap: space.s }}>
+            {req.lead ? <View style={{ alignSelf: 'stretch' }}>{req.lead}</View> : null}
+            <HapticPressable haptic="light" pressScale={0.94} onPress={() => Keyboard.dismiss()} accessibilityRole="button" accessibilityLabel={text} hitSlop={8}>
+              <Glass interactive radius={BUTTON_HEIGHT / 2} style={{ height: BUTTON_HEIGHT, paddingHorizontal: 20, justifyContent: 'center' }}>
+                <Text variant="callout" weight="bold" style={{ color: colors.label }}>
+                  {text}
+                </Text>
+              </Glass>
+            </HapticPressable>
+          </View>
         </Animated.View>
       </View>
     </FullWindowOverlay>
