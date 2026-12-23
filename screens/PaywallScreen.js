@@ -135,7 +135,7 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
   const t = useTranslation().subscription
   const focused = useIsFocused()
   const { isLoggedIn, backendUser } = useAuth()
-  const { subscription, creditAmounts, loading, canBuy, phase, purchase, restore, manage } = useSubscription()
+  const { subscription, planCredits, loading, canBuy, phase, purchase, restore, manage } = useSubscription()
   const { products, monthly, annual, trialDaysOf } = useProOffer()
   const verified = isLoggedIn && backendUser?.emailVerified !== false
 
@@ -299,7 +299,7 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
                 <Icon name={BENEFIT_ICONS[key].name} md={BENEFIT_ICONS[key].md} size={15} color={inkOn(colors.tintFill)} />
               </ColorTile>
               <Text variant="subhead" weight="medium" style={{ flex: 1 }}>
-                {key === 'credits' ? t.benefits.credits(creditAmounts.pro) : t.benefits[key]}
+                {key === 'credits' ? t.benefits.credits(planCredits.pro) : t.benefits[key]}
               </Text>
             </View>
           ))}
@@ -346,7 +346,7 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
                 <View style={{ gap: space.xs }}>
                   <TrialTimeline days={trialDays} price={shortPrice(selected)} t={t} />
                   <Text variant="caption" color="secondaryLabel" style={{ textAlign: 'center' }}>
-                    {t.trialCredits(creditAmounts.trial)}
+                    {t.trialCredits(planCredits.trial)}
                   </Text>
                 </View>
               ) : null}

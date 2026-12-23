@@ -17,8 +17,6 @@ export const APP_ACCOUNT_TOKEN_MISMATCH = 'APP_ACCOUNT_TOKEN_MISMATCH'
 // an error, left unfinished in case the server was wrong), 503 SUBSCRIPTIONS_NOT_CONFIGURED and
 // VERIFICATION_UNAVAILABLE (try again later, see isTransientError).
 
-// What each AI call costs, as the server charges it (expensia-api CREDIT_COSTS)
-export const CREDIT_COSTS = { chat: 1, voice: 1, photo: 3, pdfPage: 3 }
 
 // Where a paywall or a feature's sheet was opened from: its title, and the benefit it leads with
 export const SOURCES = ['onboarding', 'voice', 'photo', 'pdf', 'chat', 'sync', 'settings']
@@ -62,25 +60,36 @@ function requestError(res) {
 
 export const SUBSCRIPTION_CONFIG_KEY = ['subscriptionConfig']
 
-// The AI credits a plan brings, until /config says otherwise: a month of Pro, and the whole trial.
-// What an account has right now always comes from /me (credits.limit); these are for what the
-// plan will bring (the paywall, and "then 300 a month" during the trial).
-export const CREDIT_AMOUNTS = { pro: 300, trial: 100 }
+// The AI credits each plan brings (a month of Pro, the whole trial) and what each call costs. The
+// server sends them in /config (expensia-api CREDIT_LIMITS and CREDIT_COSTS); these only stand in
+// while it loads, or if it fails. What an account has right now always comes from /me
+// (credits.limit).
+export const PLAN_CREDITS = { pro: 300, trial: 100, costs: { chat: 1, voice: 1, photo: 3, pdfPage: 3 } }
 
 const positiveInt = (value, fallback) => (Number.isInteger(value) && value > 0 ? value : fallback)
+
+// /config's `credits`, each value checked on its own
+function planCreditsOf(credits) {
+  const costs = credits?.costs
+  return {
+    pro: positiveInt(credits?.pro, PLAN_CREDITS.pro),
+    trial: positiveInt(credits?.trial, PLAN_CREDITS.trial),
+    costs: Object.fromEntries(Object.entries(PLAN_CREDITS.costs).map(([k, v]) => [k, positiveInt(costs?.[k], v)])),
+  }
+}
 
 /**
  * Whether the server enforces plans, asked without an account (GET /api/subscriptions/config,
  * public): the onboarding offers Pro, and features ask for it before calling the server, only then.
  * Any failure, the route missing included, reads as not enforced: the app sells nothing by itself.
- * Also the credits each plan brings (`proCredits`, `trialCredits`), when the server sends them.
+ * Also `credits`: { trial, pro, costs: { voice, photo, pdfPage, chat } }.
  */
 export async function fetchSubscriptionConfig() {
   const res = await callAPI('/api/subscriptions/config')
   const data = res.errorType ? null : res.data
   return {
     enforced: data?.enforced === true,
-    credits: { pro: positiveInt(data?.proCredits, CREDIT_AMOUNTS.pro), trial: positiveInt(data?.trialCredits, CREDIT_AMOUNTS.trial) },
+    credits: planCreditsOf(data?.credits),
   }
 }
 

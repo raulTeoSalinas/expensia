@@ -6,7 +6,7 @@ import { HapticPressable, Icon } from '@components/ui'
 import { useSubscription } from '@context/subscriptionContext'
 import { useColors } from '@context/themeContext'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
-import { CREDIT_COSTS, hasPro } from '../services/subscriptionService'
+import { hasPro } from '../services/subscriptionService'
 import { formatShortDate } from '@utils/plan'
 import { radius, space } from '@theme/tokens'
 
@@ -25,7 +25,7 @@ export default function CreditMeter({ hidden = false, compact = false, style }) 
   const reduce = useReducedMotion()
   const lang = useLanguage()
   const t = useTranslation().subscription.meter
-  const { subscription, creditAmounts } = useSubscription()
+  const { subscription, planCredits } = useSubscription()
   const [open, setOpen] = useState(false)
 
   const credits = subscription?.credits
@@ -40,8 +40,8 @@ export default function CreditMeter({ hidden = false, compact = false, style }) 
   const fill = empty ? colors.danger : low ? colors.warning : colors.tint
   // In the trial the bag is the trial's, and what comes after is a month of Pro
   const trial = subscription.status === 'trial'
-  const of = trial ? t.ofTrial(limit, creditAmounts.pro) : t.of(limit, date)
-  const a11y = trial ? t.a11yTrial(remaining, limit, creditAmounts.pro) : t.a11y(remaining, limit, date)
+  const of = trial ? t.ofTrial(limit, planCredits.pro) : t.of(limit, date)
+  const a11y = trial ? t.a11yTrial(remaining, limit, planCredits.pro) : t.a11y(remaining, limit, date)
 
   return (
     <Animated.View entering={reduce ? undefined : FadeIn.duration(200)} exiting={reduce ? undefined : FadeOut.duration(120)} style={[{ gap: space.s }, style]}>
@@ -64,7 +64,7 @@ export default function CreditMeter({ hidden = false, compact = false, style }) 
               {empty ? t.emptyTitle : t.lowTitle(remaining)}
             </Text>
             <Text variant="footnote" color="secondaryLabel">
-              {empty ? t.emptyBody(date) : t.lowBody(Math.floor(remaining / CREDIT_COSTS.chat), Math.floor(remaining / CREDIT_COSTS.photo), date)}
+              {empty ? t.emptyBody(date) : t.lowBody(Math.floor(remaining / planCredits.costs.chat), Math.floor(remaining / planCredits.costs.photo), date)}
             </Text>
           </View>
         </View>
@@ -96,7 +96,7 @@ export default function CreditMeter({ hidden = false, compact = false, style }) 
 
       {open ? (
         <Animated.View entering={reduce ? undefined : FadeIn.duration(160)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s }}>
-          {t.costs.map((c) => (
+          {t.costs(planCredits.costs).map((c) => (
             <View
               key={c.label}
               style={{

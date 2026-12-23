@@ -69,13 +69,15 @@ del plan anual se calcula con esos precios.
    botón que explica para qué es; nunca solo.
 8. **Medidor de créditos** (`components/CreditMeter`): solo con `enforced: true` y Pro. En el chat
    y en ExpensIA (voz, recibo, banco): "N créditos de L · se renuevan el {fecha}". Al tocarlo
-   muestra lo que cuesta cada cosa (`CREDIT_COSTS`). Avisa con calma al 10% o menos y en cero, y
+   muestra lo que cuesta cada cosa (`credits.costs` de `/config`). Avisa con calma al 10% o menos y en cero, y
    se esconde mientras algo se procesa o con el teclado abierto. En la prueba dice "de N en tu
    prueba · luego 300 al mes".
 9. **Cuántos créditos:** lo que la cuenta tiene ahora siempre sale de `/me` (`credits.limit`). Lo
-   que trae cada plan (300 al mes con Pro, 100 en la prueba) sale de `proCredits` y `trialCredits`
-   de `/config` cuando el servidor los manda, y si no, de `CREDIT_AMOUNTS` en
-   `services/subscriptionService`: ningún otro lugar escribe esos números.
+   que trae cada plan y lo que cuesta cada llamada salen de `credits` de `/config` (`{ trial, pro,
+   costs: { voice, photo, pdfPage, chat } }`, de `CREDIT_LIMITS` y `CREDIT_COSTS` del servidor).
+   Mientras carga o si falla, de `PLAN_CREDITS` en `services/subscriptionService`: ningún otro
+   lugar escribe esos números. No incluye la bolsa de Sandbox (50 al mes, para TestFlight y App
+   Review): esa solo llega en `/me`.
 
 ## Errores del servidor
 

@@ -10,7 +10,7 @@ import {
   fetchSubscription,
   fetchSubscriptionConfig,
   SUBSCRIPTION_CONFIG_KEY,
-  CREDIT_AMOUNTS,
+  PLAN_CREDITS,
   hasPro,
   isTransientError,
   TRANSACTION_OTHER_ACCOUNT,
@@ -72,8 +72,8 @@ export function SubscriptionProvider({ children }) {
   // Whether plans are enforced, known without an account: the onboarding offers Pro only then
   const config = useQuery({ queryKey: SUBSCRIPTION_CONFIG_KEY, queryFn: fetchSubscriptionConfig, staleTime: 10 * 60_000, retry: 0 })
   const configEnforced = config.data?.enforced === true
-  // What each plan brings, from /config or the fallback while it loads or fails
-  const creditAmounts = config.data?.credits ?? CREDIT_AMOUNTS
+  // What each plan brings and what each call costs, from /config or the fallback while it loads or fails
+  const planCredits = config.data?.credits ?? PLAN_CREDITS
 
   // Whether a Pro feature has to ask for Pro before calling the server, so a recording or a photo
   // isn't spent on a call that would be refused. Signed in, /me decides (unknown until it answers:
@@ -301,7 +301,7 @@ export function SubscriptionProvider({ children }) {
       value={{
         subscription,
         configEnforced,
-        creditAmounts,
+        planCredits,
         needsPro,
         gate,
         loading: query.isLoading,

@@ -857,12 +857,18 @@ export const es = {
             ofTrial: (limit, pro) => `de ${limit} en tu prueba · luego ${pro} al mes`,
             a11yTrial: (n, limit, pro) => `${n} créditos de ${limit} en tu prueba; luego ${pro} al mes`,
             costsHint: 'Toca para ver lo que cuesta cada cosa',
-            costs: [
-                { value: '1 crédito', label: 'Mensaje o gasto por voz' },
-                { value: '3 créditos', label: 'Foto de ticket' },
-                { value: '3 por página', label: 'Estado de cuenta PDF' },
-                { value: 'Sin límite', label: 'Todo lo demás' },
-            ],
+            // From the server's costs ({ chat, voice, photo, pdfPage }); chat and voice share a tile when they cost the same
+            costs: (c) => {
+                const n = (k) => (k === 1 ? '1 crédito' : `${k} créditos`)
+                return [
+                    ...(c.chat === c.voice
+                        ? [{ value: n(c.chat), label: 'Mensaje o gasto por voz' }]
+                        : [{ value: n(c.chat), label: 'Mensaje en el chat' }, { value: n(c.voice), label: 'Gasto por voz' }]),
+                    { value: n(c.photo), label: 'Foto de ticket' },
+                    { value: `${c.pdfPage} por página`, label: 'Estado de cuenta PDF' },
+                    { value: 'Sin límite', label: 'Todo lo demás' },
+                ]
+            },
             lowTitle: (n) => (n === 1 ? 'Te queda 1 crédito' : `Te quedan ${n} créditos`),
             lowBody: (messages, tickets, date) =>
                 `Alcanzan para ${messages === 1 ? '1 mensaje' : `${messages} mensajes`}${tickets ? ` o ${tickets === 1 ? '1 ticket' : `${tickets} tickets`}` : ''}. Se renuevan el ${date}.`,
@@ -1761,12 +1767,18 @@ export const en = {
             ofTrial: (limit, pro) => `of ${limit} in your trial · then ${pro} a month`,
             a11yTrial: (n, limit, pro) => `${n} credits of ${limit} in your trial; then ${pro} a month`,
             costsHint: 'Tap to see what each thing costs',
-            costs: [
-                { value: '1 credit', label: 'Message or voice expense' },
-                { value: '3 credits', label: 'Receipt photo' },
-                { value: '3 per page', label: 'PDF statement' },
-                { value: 'Unlimited', label: 'Everything else' },
-            ],
+            // From the server's costs ({ chat, voice, photo, pdfPage }); chat and voice share a tile when they cost the same
+            costs: (c) => {
+                const n = (k) => (k === 1 ? '1 credit' : `${k} credits`)
+                return [
+                    ...(c.chat === c.voice
+                        ? [{ value: n(c.chat), label: 'Message or voice expense' }]
+                        : [{ value: n(c.chat), label: 'Chat message' }, { value: n(c.voice), label: 'Voice expense' }]),
+                    { value: n(c.photo), label: 'Receipt photo' },
+                    { value: `${c.pdfPage} per page`, label: 'PDF statement' },
+                    { value: 'Unlimited', label: 'Everything else' },
+                ]
+            },
             lowTitle: (n) => (n === 1 ? '1 credit left' : `${n} credits left`),
             lowBody: (messages, tickets, date) =>
                 `Enough for ${messages === 1 ? '1 message' : `${messages} messages`}${tickets ? ` or ${tickets === 1 ? '1 receipt' : `${tickets} receipts`}` : ''}. They renew on ${date}.`,
