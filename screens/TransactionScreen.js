@@ -5,7 +5,7 @@ import Animated, { FadeIn, FadeOut, useReducedMotion } from 'react-native-reanim
 import * as SecureStore from 'expo-secure-store'
 import { useQueryClient } from '@tanstack/react-query'
 import Text from '@components/Text'
-import { LogoMark } from '@components/Wordmark'
+import Wordmark, { LogoMark } from '@components/Wordmark'
 import ModalSelect from '@components/ModalSelect'
 import ModalSelectCategory from '@components/ModalSelectCategory'
 import ModalDate from '@components/ModalDate'
@@ -86,6 +86,11 @@ function Field({ index, label, value, icon, iconColor, iconInk, onPress }) {
     )
 }
 
+// The nudge's brand mark: a touch larger than the 14 pt sentence so "xpens" matches its x-height,
+// dropped so its baseline lines up with the text around it.
+const NUDGE_MARK_SIZE = 15
+const NUDGE_MARK_DROP = 4
+
 /**
  * A quiet way into ExpensIA for a new transaction's form: the orb, one line, a chevron.
  * `pro`: the account can use the AI (to ExpensIA); otherwise it leads to the paywall.
@@ -108,9 +113,11 @@ function AiNudge({ copy, lang, pro, still, floating = false, onPress }) {
                 <LiquidOrb size={24} glow={false} still={still} />
                 <Text variant="subhead" color="secondaryLabel" style={{ flex: 1 }}>
                     {copy.lead}
-                    <Text variant="subhead" weight="bold">Expens</Text>
-                    <Text variant="subhead" weight="bold" color="tint">{tag}</Text>
-                    {copy.end}
+                    {/* The brand mark rides inline at the end of the sentence, so it wraps with the last
+                        line; nudged down so "xpens" shares the sentence's baseline. */}
+                    <View style={{ transform: [{ translateY: NUDGE_MARK_DROP }] }}>
+                        <Wordmark ai size={NUDGE_MARK_SIZE} role="text" />
+                    </View>
                 </Text>
                 <Icon name="chevron.right" md="chevron_right" size={13} color={colors.tertiaryLabel} weight="semibold" />
             </HapticPressable>
