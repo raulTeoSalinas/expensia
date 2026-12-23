@@ -269,7 +269,7 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
   const trialDays = trialDaysOf(selected)
   const saving = yearlySaving(monthly, annual)
   const [footerHeight, setFooterHeight] = useState(0)
-  // The demo takes the room left between the benefits and the plans: measured, never a fixed
+  // The demo takes the room left at the top, above the title: measured, never a fixed
   // height. It depends only on what's around it, so it keeps its size while its scenes change and
   // the plans and the button never move.
   const [viewportHeight, setViewportHeight] = useState(0)
@@ -291,7 +291,7 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
   // Loops (demo, aurora, sheen) only while the paywall is on screen, and never with Reduce Motion
   const running = focused && !reduceMotion
   const demoClock = useDemoClock(running)
-  // The benefit the demo's scene shows lights up, right above it
+  // The benefit the demo's scene shows lights up, right below it
   const lighting = running && heroHeight > 0
 
   const state = planState(subscription)
@@ -458,8 +458,15 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
         onLayout={(e) => setViewportHeight(e.nativeEvent.layout.height)}
         contentContainerStyle={{ flexGrow: 1, paddingHorizontal: gutter, gap, paddingBottom: footerHeight + tail }}
       >
-        {/* Without the demo, the room left goes above the title, so the plans sit right over the button */}
-        {heroHeight ? null : <View style={{ flexGrow: 1 }} />}
+        {/* Tall screens: Pro at work, first thing on the screen */}
+        {heroHeight ? (
+          <Animated.View entering={rise(reduceMotion, ENTRANCE.demo, 14, 420)}>
+            <ProDemo height={heroHeight} clock={demoClock} running={running} />
+          </Animated.View>
+        ) : (
+          // Without the demo, the room left goes above the title, so the plans sit right over the button
+          <View style={{ flexGrow: 1 }} />
+        )}
 
         <View style={{ gap }} onLayout={(e) => setTopHeight(e.nativeEvent.layout.height)}>
           <WordsHeading source={source} size={compact ? 28 : dense ? 30 : 34} reduce={reduceMotion} />
@@ -492,14 +499,8 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
           </View>
         </View>
 
-        {/* Tall screens: Pro at work, between what it offers and what it costs */}
-        {heroHeight ? (
-          <View style={{ flexGrow: 1, justifyContent: 'center' }}>
-            <Animated.View entering={rise(reduceMotion, ENTRANCE.demo, 14, 420)}>
-              <ProDemo height={heroHeight} clock={demoClock} running={running} />
-            </Animated.View>
-          </View>
-        ) : null}
+        {/* Room the demo doesn't use (past its largest size) goes here, so the plans sit over the button */}
+        {heroHeight ? <View style={{ flexGrow: 1, marginTop: -gap }} /> : null}
 
         <Animated.View
           entering={rise(reduceMotion, ENTRANCE.plans, 18, 420)}

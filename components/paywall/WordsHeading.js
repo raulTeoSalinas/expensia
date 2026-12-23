@@ -56,7 +56,7 @@ export default function WordsHeading({ source, size = 34, reduce }) {
       }}
     >
       {list.map((parts, i) => (
-        <Animated.View key={`${i}-${parts[0].text}`} entering={rise(reduce, i * ENTRANCE.word, 8, 340)}>
+        <Animated.View key={`${i}-${parts[0].text}`} entering={rise(reduce, ENTRANCE.title + i * ENTRANCE.word, 8, 340)}>
           <Text style={[style, { color: colors.label }]}>
             {parts.map((p, j) => (
               <Text key={j} style={[style, { color: p.accent ? colors.tint : colors.label }]}>

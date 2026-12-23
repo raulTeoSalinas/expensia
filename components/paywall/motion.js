@@ -10,14 +10,15 @@ export const EASE_IN_OUT = Easing.bezier(0.77, 0, 0.175, 1)
 export const easeOutFn = Easing.bezierFn(0.23, 1, 0.32, 1)
 export const easeInOutFn = Easing.bezierFn(0.77, 0, 0.175, 1)
 
-// When each part of the screen comes in (ms): the title word by word, then the benefits, the
-// demo, the plans and the button, about a second in all
+// When each part of the screen comes in (ms), top to bottom: the demo, the title word by word,
+// the benefits, the plans and the button, about a second in all
 export const ENTRANCE = {
+  demo: 0,
+  title: 140,
   word: 55,
-  benefits: 260,
+  benefits: 380,
   benefitStep: 60,
-  demo: 580,
-  plans: 700,
+  plans: 720,
   cta: 860,
   timeline: 920,
 }
