@@ -95,17 +95,26 @@ export function SubscriptionProvider({ children }) {
   const configRef = useRef(config)
   configRef.current = config
   // Pro is offered (Settings' section, the onboarding, the paywall's button) only by a server that
-  // answered /config, sells it and enforces plans: never by an old server, a failing one, or one
-  // that lets everyone in anyway
-  const proOffered = config.data?.available === true && config.data?.enforced === true
+  // sells it and enforces plans: never by an old server or one that lets everyone in anyway.
+  // /config says so; signed in, /me says it too, so a /config that failed doesn't hide the offer
+  // (or Restore) from an account whose plan the server enforces.
+  const subscription = query.data ?? null
+  const proOffered = (config.data?.available === true && config.data?.enforced === true) || (!!owner && subscription?.enforced === true)
   const configEnforced = proOffered
+  // Not known yet: /config still loading, or failed with /me not saying either (no account, or
+  // /me failed too). The paywall shows a spinner, or "Try again", rather than "not available".
+  const meAnswered = !!owner && query.isSuccess
+  const offerState = proOffered ? 'offered' : meAnswered || config.isSuccess ? 'unavailable' : config.isError || (owner && query.isError) ? 'unknown' : 'loading'
+  const retryOffer = useCallback(() => {
+    void configRef.current.refetch()
+    void qc.invalidateQueries({ queryKey: keyRef.current })
+  }, [qc])
   // What each plan brings and what each call costs, from /config or the fallback while it loads or fails
   const planCredits = config.data?.credits ?? PLAN_CREDITS
 
   // Whether a Pro feature has to ask for Pro before calling the server, so a recording or a photo
   // isn't spent on a call that would be refused. Signed in, /me decides (unknown until it answers:
   // then the server's 402 does); signed out, the public config.
-  const subscription = query.data ?? null
   const needsPro = owner ? !!subscription?.enforced && !hasPro(subscription) : configEnforced
   const needsProRef = useRef(needsPro)
   needsProRef.current = needsPro
@@ -488,6 +497,8 @@ export function SubscriptionProvider({ children }) {
         canBuy: store.storeAvailable() && proOffered,
         canManage: store.storeAvailable(),
         proOffered,
+        offerState,
+        retryOffer,
         backup,
         phase,
         purchase,

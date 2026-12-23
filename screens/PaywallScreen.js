@@ -141,7 +141,7 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
   const t = useTranslation().subscription
   const focused = useIsFocused()
   const { isLoggedIn, backendUser } = useAuth()
-  const { subscription, planCredits, loading, canBuy, canManage, phase, purchase, restore, manage, appleIdTaken } = useSubscription()
+  const { subscription, planCredits, loading, canBuy, canManage, phase, purchase, restore, manage, appleIdTaken, offerState, retryOffer } = useSubscription()
   const { products, monthly, annual, trialDaysOf } = useProOffer()
   const verified = isLoggedIn && backendUser?.emailVerified !== false
 
@@ -338,6 +338,16 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
                 </Text>
               ) : null}
             </Card>
+          ) : !canBuy && canManage && offerState === 'loading' ? (
+            <ActivityIndicator color={colors.secondaryLabel} style={{ paddingVertical: space.xxl }} />
+          ) : !canBuy && canManage && offerState === 'unknown' ? (
+            // The server didn't answer whether it sells Pro: not "only on iPhone", just try again
+            <View style={{ gap: space.s, alignItems: 'flex-start' }}>
+              <Text variant="callout" color="secondaryLabel">
+                {t.plansError}
+              </Text>
+              <Button title={t.retry} variant="glass" size="s" fullWidth={false} onPress={retryOffer} />
+            </View>
           ) : !canBuy ? (
             <Text variant="callout" color="secondaryLabel">
               {t.unavailable}
