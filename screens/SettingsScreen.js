@@ -27,7 +27,7 @@ import { brandGradient, inkOn } from '@theme/colors'
 import { space } from '@theme/tokens'
 import { showAlert } from '@utils/keyboard'
 import { captureSupported } from '../services/applePayCapture'
-import { planState, showCredits } from '../services/subscriptionService'
+import { hasPro, planState, showCredits } from '../services/subscriptionService'
 import { openProSheet, planLabel, showStoreOutcome } from '@utils/plan'
 
 function Badge({ icon, md, color }) {
@@ -66,10 +66,14 @@ const SettingsScreen = () => {
   const t = strings.settingsScreen
   const tPro = strings.subscription
   const lang = user?.language === 'en' ? 'en' : 'es'
-  const { subscription, loading: planLoading, canBuy, phase, restore, manage, syncPaused: syncPausedNow } = useSubscription()
+  const { subscription, loading: planLoading, canBuy, canManage, phase, restore, manage, syncPaused: syncPausedNow } = useSubscription()
   const verified = isLoggedIn && !needsVerification
   const syncPaused = verified && syncPausedNow && !syncing
   const plan = planState(verified ? subscription : null)
+  // No backup for now: the plan (/me) has no sync, or a request already said so. Logging out
+  // then can't count on the cloud to bring anything back.
+  const backupPaused = verified && (syncPausedNow || (!!subscription?.enforced && !hasPro(subscription)))
+  const [logoutPaused, setLogoutPaused] = useState(false)
 
   // How the account signs in. An Apple "Hide My Email" address means nothing to its owner, so
   // it is never shown: the card says it is Apple's private email, which Apple forwards.
@@ -172,12 +176,17 @@ const SettingsScreen = () => {
     if (checkingLogout) return
     setCheckingLogout(true)
     let pending = 0
-    if (!needsVerification) {
+    const paused = backupPaused
+    if (paused) {
+      // The server would refuse the upload: count what only this iPhone has
+      pending = await countUnsynced().catch(() => 0)
+    } else if (!needsVerification) {
       // A stalled network must not keep the alert from showing: count what is left after a while
       await Promise.race([syncAll().catch(() => false), new Promise((r) => setTimeout(r, SYNC_BEFORE_WIPE_MS))])
       pending = await countUnsynced().catch(() => 0)
     }
     setUnsyncedCount(pending)
+    setLogoutPaused(paused)
     setCheckingLogout(false)
     setLogoutVisible(true)
   }
@@ -186,6 +195,9 @@ const SettingsScreen = () => {
   const logoutDescription = () => {
     const lead = t.logoutModalDesc
     if (needsVerification) return `${lead} ${t.wipeUnverified}`
+    // Backup paused: what is in the cloud stays there but only Pro brings it back, and what was
+    // saved here meanwhile goes with the device's copy
+    if (logoutPaused) return [lead, t.wipePaused, unsyncedCount > 0 ? t.wipePausedUnsynced(unsyncedCount) : null].filter(Boolean).join(' ')
     if (unsyncedCount > 0) return `${lead} ${t.wipeUnsynced(unsyncedCount)}`
     return `${lead} ${t.logoutModalCloudKept}`
   }
@@ -307,7 +319,9 @@ const SettingsScreen = () => {
 
       {/* Expensia Pro: the plan as the server has it, and the App Store's own controls. Buying
           (and restoring) needs an account: the paywall asks for one first. */}
-      {canBuy || verified ? (
+      {/* Shown when this server sells Pro (it answered /config and enforces plans), or the account
+          has a plan to show and manage; never an offer an old or failing server can't honor */}
+      {canBuy || (verified && plan.kind !== 'free') ? (
         <Group title={tPro.section}>
           <ListRow
             leading={<Badge icon="sparkles" md="auto_awesome" color={plan.kind === 'problem' ? colors.warning : colors.tintFill} />}
@@ -323,7 +337,7 @@ const SettingsScreen = () => {
             chevron
             onPress={() => router.push({ pathname: '/paywall', params: { source: 'settings' } })}
           />
-          {verified && canBuy && plan.kind !== 'free' && subscription?.source === 'app_store' ? (
+          {verified && canManage && plan.kind !== 'free' && subscription?.source === 'app_store' ? (
             <>
               <Separator inset={44} />
               <ListRow
@@ -626,9 +640,9 @@ const SettingsScreen = () => {
       <ModalDelete
         modalVisible={logoutVisible}
         setModalVisible={setLogoutVisible}
-        title={t.logoutModalTitle}
+        title={logoutPaused ? t.logoutPausedTitle : t.logoutModalTitle}
         description={logoutDescription()}
-        confirmButtonLabel={t.logout}
+        confirmButtonLabel={logoutPaused ? t.logoutPausedConfirm : t.logout}
         onPressDelete={resetDevice}
       />
     </Screen>
