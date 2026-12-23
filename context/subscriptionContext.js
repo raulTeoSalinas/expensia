@@ -47,6 +47,9 @@ const PURCHASE_TIMEOUT_MS = 60_000
 // The statuses of an account that had Pro and no longer has it
 const LAPSED = ['expired', 'revoked', 'billing_retry']
 
+// A transaction's id, as deliveries and holds know it
+const txId = (purchase) => String(purchase.transactionId ?? purchase.id)
+
 // Apple takes appAccountToken only as a UUID (the API's ids are)
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -147,7 +150,15 @@ export function SubscriptionProvider({ children }) {
   // a minute: a Restore later, or another account, asks the server again.
   const finished = useRef(new Map())
   const remember = (id, account, outcome) => finished.current.set(id, { account, at: Date.now(), outcome })
-  const [phase, setPhase] = useState(null) // null | 'purchasing' | 'verifying' | 'restoring'
+  const [phase, setPhaseState] = useState(null) // null | 'purchasing' | 'verifying' | 'restoring'
+  // The same, at once, for listeners: a purchase or a Restore in progress says its own outcome
+  const phaseRef = useRef(null)
+  const setPhase = (next) => {
+    phaseRef.current = next
+    setPhaseState(next)
+  }
+  // Transactions already celebrated: the listener and buy()'s own answer can both bring one
+  const announced = useRef(new Set())
 
   const settle = (outcome) => {
     const w = waiter.current
@@ -238,7 +249,7 @@ export function SubscriptionProvider({ children }) {
 
   const deliver = useCallback(
     (purchase, { explicit = false } = {}) => {
-      const id = String(purchase.transactionId ?? purchase.id)
+      const id = txId(purchase)
       const done = finished.current.get(id)
       if (done && done.account === userIdRef.current && Date.now() - done.at < 60_000) {
         return Promise.resolve({ ...done.outcome, repeat: true })
@@ -253,10 +264,13 @@ export function SubscriptionProvider({ children }) {
   )
 
   // Said only when a transaction nobody waited for turned the plan on, not for a renewal.
-  // Unknown until /me answers (a transaction replayed at launch): then nothing.
-  const announce = (before, outcome) => {
-    if (outcome.repeat) return
+  // Unknown until /me answers (a transaction replayed at launch): then nothing. Never while a
+  // purchase or a Restore is under way (it says its own outcome), and once per transaction.
+  const announce = (before, outcome, id) => {
+    if (outcome.repeat || waiter.current || phaseRef.current) return
     if (outcome.ok && before && !hasPro(before) && hasPro(outcome.data)) {
+      if (announced.current.has(id)) return
+      announced.current.add(id)
       Toast.show({ type: 'success', text1: tRef.current.successTitle, text2: tRef.current.successBody })
     }
   }
@@ -277,7 +291,7 @@ export function SubscriptionProvider({ children }) {
       // While a purchase waits, what StoreKit brings is that purchase: sent whatever came before
       const outcome = await deliver(purchase, { explicit: !!w })
       if (w && waiter.current === w && settle(outcome)) return
-      announce(before, outcome)
+      announce(before, outcome, txId(purchase))
     })
     // Only an error about this purchase ends it: a cancel, Ask to Buy, or one for the plan's
     // products. Others (a background transaction of something else) leave it waiting.
@@ -308,7 +322,7 @@ export function SubscriptionProvider({ children }) {
         if (userIdRef.current !== account) return
         if (purchase.purchaseState && purchase.purchaseState !== 'purchased') continue
         const before = qc.getQueryData(subscriptionKey(account))
-        announce(before, await deliver(purchase))
+        announce(before, await deliver(purchase), txId(purchase))
       }
     } finally {
       retrying.current = false
@@ -339,6 +353,9 @@ export function SubscriptionProvider({ children }) {
       // account wherever it is restored: never charge one without it
       const token = UUID.test(String(userIdRef.current ?? '')) ? String(userIdRef.current) : null
       if (!token) return { error: true }
+      // The plan before buying: if the answer comes after the paywall stopped waiting, the toast
+      // says it went through
+      const before = qc.getQueryData(keyRef.current)
       setPhase('purchasing')
       try {
         settle({ cancelled: true }) // a purchase left waiting is over
@@ -359,7 +376,11 @@ export function SubscriptionProvider({ children }) {
           if (got?.purchaseState === 'pending') settle({ deferred: true })
           else if (got && (!got.purchaseState || got.purchaseState === 'purchased')) {
             setPhase('verifying')
-            void deliver(got, { explicit: true }).then((o) => waiter.current === w && settle(o))
+            void deliver(got, { explicit: true }).then((o) => {
+              if (waiter.current === w) settle(o)
+              // Past the wait (PURCHASE_TIMEOUT_MS) nobody shows this outcome: the toast does
+              else announce(before, o, txId(got))
+            })
           }
         }
         // However it goes, the button never spins forever: past this the purchase is said to be
@@ -370,7 +391,7 @@ export function SubscriptionProvider({ children }) {
         setPhase(null)
       }
     },
-    [deliver]
+    [deliver, qc]
   )
 
   /** "Restore purchases": resolves { ok } | { none } | { otherAccount } | { familyShared } | { later } | { error } | { cancelled } */
