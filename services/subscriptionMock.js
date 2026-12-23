@@ -171,6 +171,7 @@ function purchaseOf(apple, appAccountToken, state = 'purchased') {
     purchaseState: state,
     purchaseToken: state === 'purchased' ? encode(apple, appAccountToken) : null,
     appAccountToken,
+    ownershipTypeIOS: apple.ownership === 'FAMILY_SHARED' ? 'family_shared' : 'purchased',
     transactionDate: apple.purchasedAt,
     platform: 'ios',
   }

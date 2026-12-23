@@ -168,6 +168,15 @@ export function SubscriptionProvider({ children }) {
       // on the next launch, unfinished
       const account = userIdRef.current
       if (!account) return { later: true }
+      // Shared by a family member: Expensia Pro isn't offered through Family Sharing, and the
+      // server would refuse it. Finished quietly, without a verify; only a purchase or a Restore
+      // says why (the outcome), never a transaction that arrives by itself.
+      if (store.isFamilyShared(purchase)) {
+        await store.finish(purchase).catch(() => {})
+        void held.release(id)
+        remember(id, account, { familyShared: true })
+        return { familyShared: true }
+      }
       try {
         if (!explicit) {
           // Already refused (403) for this same account: the answer would be the same. Only a
@@ -201,8 +210,7 @@ export function SubscriptionProvider({ children }) {
           remember(id, account, { otherAccount: true })
           return { otherAccount: true }
         }
-        // Shared by a family member: Expensia Pro isn't offered through Family Sharing. Finished,
-        // so it doesn't come back, and never tried again; the person is told why
+        // The server tells a family-shared one too (StoreKit didn't say so): the same, finished
         if (e?.code === FAMILY_SHARED_NOT_SUPPORTED) {
           await store.finish(purchase).catch(() => {})
           void held.release(id)
@@ -245,14 +253,11 @@ export function SubscriptionProvider({ children }) {
   )
 
   // Said only when a transaction nobody waited for turned the plan on, not for a renewal.
-  // Unknown until /me answers (a transaction replayed at launch): then nothing. A subscription
-  // shared by a family member is said once too: it's finished, so it won't come back.
+  // Unknown until /me answers (a transaction replayed at launch): then nothing.
   const announce = (before, outcome) => {
     if (outcome.repeat) return
     if (outcome.ok && before && !hasPro(before) && hasPro(outcome.data)) {
       Toast.show({ type: 'success', text1: tRef.current.successTitle, text2: tRef.current.successBody })
-    } else if (outcome.familyShared) {
-      Toast.show({ type: 'info', text1: tRef.current.familySharedTitle, text2: tRef.current.familySharedBody, visibilityTime: 6000 })
     }
   }
 
@@ -374,12 +379,26 @@ export function SubscriptionProvider({ children }) {
     setPhase('restoring')
     try {
       const transactions = await store.restoreTransactions()
-      if (transactions.length === 0) {
+      // One a family member shares is never this account's: finished quietly, and said only if
+      // it's all there is
+      const shared = transactions.filter(store.isFamilyShared)
+      shared.forEach((p) => void store.finish(p).catch(() => {}))
+      const own = transactions.filter((p) => !store.isFamilyShared(p))
+      if (own.length === 0) {
+        if (shared.length) return { familyShared: true }
         await qc.invalidateQueries({ queryKey: keyRef.current })
         return { none: true }
       }
-      // Asked for: sent even if it was refused before (that costs a verify, and it's the person's call)
-      return await deliver(transactions[0], { explicit: true })
+      // Newest first, until one gives the plan. Asked for: each is sent even if it was refused
+      // before (that costs a verify, and it's the person's call). No network or a 429 ends the
+      // round: the next ones would only get the same.
+      let first = null
+      for (const p of own) {
+        const outcome = await deliver(p, { explicit: true })
+        if (outcome.ok || outcome.later) return outcome
+        first ??= outcome
+      }
+      return first
     } catch (e) {
       // Closed Apple's sign-in prompt: nothing to say
       if (store.isUserCancelled(e)) return { cancelled: true }

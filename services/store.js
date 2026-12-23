@@ -130,6 +130,12 @@ export async function signedTransactionOf(purchase) {
   return (await store.getTransactionJwsIOS(purchase.productId).catch(() => null)) || null
 }
 
+/**
+ * Whether a family member shares this subscription with the Apple ID (Family Sharing). Expensia Pro
+ * isn't offered that way: such a transaction is never the account's to verify.
+ */
+export const isFamilyShared = (purchase) => String(purchase?.ownershipTypeIOS ?? '').toLowerCase() === 'family_shared'
+
 /** Tells StoreKit the transaction is delivered. Only after the server confirmed it. */
 export async function finish(purchase) {
   const store = impl()
