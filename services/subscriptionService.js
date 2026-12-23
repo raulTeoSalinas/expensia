@@ -27,7 +27,7 @@ export const STALE_TRANSACTION = 'STALE_TRANSACTION'
 
 
 // Where a paywall or a feature's sheet was opened from: its title, and the benefit it leads with
-export const SOURCES = ['onboarding', 'voice', 'photo', 'pdf', 'chat', 'sync', 'settings']
+export const SOURCES = ['onboarding', 'voice', 'photo', 'pdf', 'chat', 'sync', 'settings', 'form']
 /** The sources that have a sheet of their own before the paywall */
 export const SHEET_SOURCES = ['voice', 'photo', 'pdf', 'chat', 'sync']
 

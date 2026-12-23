@@ -23,12 +23,13 @@ export const parseAmountInput = (formatted) => parseFloat(String(formatted ?? ''
 
 /**
  * Large money input in SF Rounded. Shakes (with an error haptic) when `error` turns true.
- * The decimal pad comes with a "Done" capsule above it (see KeyboardDone).
- * @param {{ value: string, onChangeText: (v: string) => void, error?: boolean, size?: number, color?: string, prefix?: string, inSheet?: boolean, autoFocus?: boolean }} props
+ * The decimal pad comes with a "Done" capsule above it (see KeyboardDone); `accessory` is drawn
+ * right above that capsule while the pad is up.
+ * @param {{ value: string, onChangeText: (v: string) => void, error?: boolean, size?: number, color?: string, prefix?: string, inSheet?: boolean, autoFocus?: boolean, accessory?: import('react').ReactNode }} props
  */
-export default function AmountInput({ value, onChangeText, error = false, size = 56, color: colorProp, prefix = '$', inSheet = false, autoFocus = false, align = 'center', style }) {
+export default function AmountInput({ value, onChangeText, error = false, size = 56, color: colorProp, prefix = '$', inSheet = false, autoFocus = false, align = 'center', accessory = null, style }) {
   const colors = useColors()
-  const done = useKeyboardDone()
+  const done = useKeyboardDone(undefined, accessory)
   const color = colorProp ?? colors.label
   const shake = useSharedValue(0)
   const shakeStyle = useAnimatedStyle(() => ({ transform: [{ translateX: shake.value }] }))
