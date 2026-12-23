@@ -783,8 +783,9 @@ export const es = {
         ctaTrial: (days) => `Empezar mis ${days} días gratis`,
         ctaSubscribe: 'Suscribirme',
         // The fine print under the button. `price` with its currency: "$549 MXN"
+        // Non-breaking spaces (\u00A0) keep "14 días", "$549 MXN" and "24 h" on one line
         finePrint: (trialDays, price, period) =>
-            `${trialDays ? `${trialDays} días gratis, luego ${price}` : price} ${period === 'year' ? 'al año' : 'al mes'}. Se renueva sola; cancela al menos 24 h antes desde Ajustes.`,
+            `${trialDays ? `${trialDays}\u00A0días gratis, luego ${price.replace(/ /g, '\u00A0')}` : price.replace(/ /g, '\u00A0')} ${period === 'year' ? 'al año' : 'al mes'}. Se renueva sola; cancela al menos 24\u00A0h antes desde Ajustes.`,
         // The contextual sheet that opens before a Pro feature
         sheet: {
             sample: 'Ejemplo',
@@ -1692,8 +1693,9 @@ export const en = {
         timelineCharge: (price) => `${price} is charged`,
         ctaTrial: (days) => `Start my ${days} free days`,
         ctaSubscribe: 'Subscribe',
+        // Non-breaking spaces (\u00A0) keep "14 days", "$549 MXN" and "24 h" on one line
         finePrint: (trialDays, price, period) =>
-            `${trialDays ? `${trialDays} days free, then ${price}` : price} ${period === 'year' ? 'a year' : 'a month'}. Renews automatically; cancel at least 24 h before in Settings.`,
+            `${trialDays ? `${trialDays}\u00A0days free, then ${price.replace(/ /g, '\u00A0')}` : price.replace(/ /g, '\u00A0')} ${period === 'year' ? 'a year' : 'a month'}. Renews automatically; cancel at least 24\u00A0h before in Settings.`,
         sheet: {
             sample: 'Example',
             subtitles: {

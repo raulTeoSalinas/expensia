@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Linking, ScrollView, View } from 'react-native'
+import { ActivityIndicator, Linking, ScrollView, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Animated, { Easing, FadeInDown, useReducedMotion } from 'react-native-reanimated'
 import { router, useIsFocused } from 'expo-router'
@@ -28,6 +28,9 @@ const BENEFIT_ICONS = {
 const BENEFITS = ['voice', 'pdf', 'sync', 'credits']
 // The benefits each entry leads with: its own, and for the AI features the credits right after
 const LEADS = { voice: ['voice', 'credits'], photo: ['voice', 'credits'], pdf: ['pdf', 'credits'], chat: ['credits'], sync: ['sync'] }
+// Below this height (iPhone SE, 667 pt) the spacing tightens so the trial timeline shows whole
+// above the button without scrolling; taller iPhones keep the regular spacing
+const COMPACT_HEIGHT = 700
 
 // Title, benefits and plans come in one after another, all within 400 ms
 const enter = (reduce, i) => (reduce ? undefined : FadeInDown.delay(i * 70).duration(220).easing(Easing.out(Easing.cubic)))
@@ -130,6 +133,9 @@ function TrialTimeline({ days, price, credits, t }) {
 export default function PaywallScreen({ source = 'settings', onClose, onPurchased, sheet = false }) {
   const colors = useColors()
   const insets = useSafeAreaInsets()
+  const compact = useWindowDimensions().height < COMPACT_HEIGHT
+  // As a page sheet it starts lower still, so it tightens one step more
+  const tight = compact && sheet
   const reduceMotion = useReducedMotion()
   const lang = useLanguage()
   const t = useTranslation().subscription
@@ -269,21 +275,21 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
   return (
     <View style={[{ flex: 1 }, screenBackground()]}>
       {/* The X is there from the first frame, in a row of its own: it never covers the text */}
-      <View style={{ flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: gutter, paddingTop: sheet ? space.l : insets.top + space.s, paddingBottom: space.xs }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'flex-end', paddingHorizontal: gutter, paddingTop: sheet ? (tight ? space.s : space.l) : insets.top + space.s, paddingBottom: space.xs }}>
         <GlassIconButton icon="xmark" md="close" size={40} color={colors.label} accessibilityLabel={t.close} onPress={close} />
       </View>
 
       <ScrollView
         style={{ flex: 1 }}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingHorizontal: gutter, gap: space.xl, paddingBottom: footerHeight + space.l }}
+        contentContainerStyle={{ paddingHorizontal: gutter, gap: tight ? space.s : compact ? space.m : space.xl, paddingBottom: footerHeight + space.l }}
       >
         <Animated.View entering={enter(reduceMotion, 0)}>
-          <ProHeading source={source} />
+          <ProHeading source={source} size={tight ? 28 : compact ? 30 : 34} />
         </Animated.View>
 
         {/* One line each, the source's own benefit first */}
-        <Animated.View entering={enter(reduceMotion, 1)} style={{ gap: space.s }}>
+        <Animated.View entering={enter(reduceMotion, 1)} style={{ gap: compact ? space.xs : space.s }}>
           {benefitOrder.map((key) => (
             <View key={key} style={{ flexDirection: 'row', alignItems: 'center', gap: space.m }}>
               <ColorTile color={colors.tintFill} size={28}>
@@ -296,7 +302,7 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
           ))}
         </Animated.View>
 
-        <Animated.View entering={enter(reduceMotion, 2)} style={{ gap: space.l }}>
+        <Animated.View entering={enter(reduceMotion, 2)} style={{ gap: compact ? space.s : space.l }}>
           {active ? (
             <Card style={{ gap: space.xs }}>
               <Text variant="headline">{t.activeTitle}</Text>
@@ -329,7 +335,7 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
             </View>
           ) : (
             <>
-              <View style={{ gap: space.s }} accessibilityRole="radiogroup">
+              <View style={{ gap: tight ? space.xs : space.s }} accessibilityRole="radiogroup">
                 {annual ? planCard(annual, t.annual) : null}
                 {monthly ? planCard(monthly, t.monthly) : null}
               </View>
@@ -348,7 +354,7 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
           bottom: 0,
           gap: space.m,
           paddingHorizontal: gutter,
-          paddingTop: space.xl,
+          paddingTop: tight ? space.s : compact ? space.m : space.xl,
           paddingBottom: Math.max(insets.bottom, space.l),
           experimental_backgroundImage: colors.footerFade,
         }}
