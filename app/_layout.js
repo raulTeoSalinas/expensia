@@ -22,6 +22,7 @@ import { syncAll } from '../services/syncService'
 import { configureNotifications, migrateDailyReminder } from '@utils/reminders'
 import { toastConfig } from '@components/ui/toastConfig'
 import AnimatedSplash from '@components/AnimatedSplash'
+import AppLockHost from '@components/AppLock'
 import { KeyboardDoneHost, SheetTopInset } from '@components/ui'
 import { useCloseKeyboardOnNavigate } from '@utils/keyboard'
 import { inlineHeaderOptions } from '@theme/navigation'
@@ -249,6 +250,8 @@ function Shell() {
         <Toast topOffset={insets.top + 4} config={toastConfig} />
         <KeyboardDoneHost />
       </BottomSheetModalProvider>
+      {/* Face ID / Touch ID lock and the app switcher's cover (services/appLock) */}
+      <AppLockHost ready={ready} splashDone={splashDone} />
       {splashDone ? null : <AnimatedSplash ready={ready} onDone={finishSplash} />}
     </GestureHandlerRootView>
   )

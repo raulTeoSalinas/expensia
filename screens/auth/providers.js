@@ -8,6 +8,7 @@ import { authErrorMessage, linkIdentity, PROVIDER_NAMES, signInWithApple, signIn
 import { getGoogleIdToken, isGoogleSignInAvailable } from '@utils/googleSignIn'
 import { makeNonce } from '@utils/nonce'
 import { forgetAppleName, recallAppleName, rememberAppleName } from '../../services/authService'
+import { whileSystemUI } from '../../services/appLock'
 import haptics from '@utils/haptics'
 import { space } from '@theme/tokens'
 import { FormLink, GoogleButton, OrDivider, useAuthFinish, useAuthLanguage, useAuthStrings } from './flow'
@@ -167,10 +168,12 @@ function useProviderSignInState() {
     try {
       // null in a binary without expo-crypto: the sign-in goes on without a nonce
       const nonce = await makeNonce()
-      const credential = await AppleAuthentication.signInAsync({
-        requestedScopes: [AppleAuthentication.AppleAuthenticationScope.FULL_NAME, AppleAuthentication.AppleAuthenticationScope.EMAIL],
-        nonce: nonce?.hashed,
-      })
+      const credential = await whileSystemUI(() =>
+        AppleAuthentication.signInAsync({
+          requestedScopes: [AppleAuthentication.AppleAuthenticationScope.FULL_NAME, AppleAuthentication.AppleAuthenticationScope.EMAIL],
+          nonce: nonce?.hashed,
+        })
+      )
       linkCredential = {
         idToken: credential.identityToken,
         nonce: nonce?.raw,

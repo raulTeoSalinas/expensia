@@ -3,6 +3,7 @@ import { Linking } from 'react-native'
 import { ExpoSpeechRecognitionModule as Speech } from 'expo-speech-recognition'
 import haptics from '@utils/haptics'
 import { showAlert } from '@utils/keyboard'
+import { whileSystemUI } from '../services/appLock'
 
 // The language dictation listens in, for the app's language
 const LOCALES = { es: 'es-MX', en: 'en-US' }
@@ -157,7 +158,7 @@ export function useDictation({ lang, getText, setText, t }) {
   const start = async () => {
     // Microphone and speech recognition, asked together the first time
     let perms = await Speech.getPermissionsAsync()
-    if (!perms.granted && perms.canAskAgain) perms = await Speech.requestPermissionsAsync()
+    if (!perms.granted && perms.canAskAgain) perms = await whileSystemUI(() => Speech.requestPermissionsAsync())
     if (!perms.granted) {
       haptics.warning()
       return askForSettings()

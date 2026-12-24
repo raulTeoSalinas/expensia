@@ -591,6 +591,24 @@ export const es = {
         openSettings: "Abrir Ajustes",
     },
     // Ajustes > Exportar datos (screens/ExportScreen, services/exportFiles)
+    // Face ID / Touch ID lock (services/appLock, components/AppLock, Settings)
+    appLock: {
+        row: (name) => `Bloquear con ${name}`,
+        when: "Cuándo bloquear",
+        delays: { 0: "Al salir", 60: "Tras 1 min", 300: "Tras 5 min" },
+        methodsIOS: { face: "Face ID", fingerprint: "Touch ID", iris: "Optic ID", biometric: "Face ID", passcode: "código" },
+        methodsAndroid: { face: "rostro", fingerprint: "huella", iris: "iris", biometric: "biometría", passcode: "PIN o patrón" },
+        prompt: "Desbloquea Expensia",
+        enablePrompt: "Confirma para activar el bloqueo",
+        disablePrompt: "Confirma para quitar el bloqueo",
+        cancel: "Cancelar",
+        unlock: "Desbloquear",
+        locked: "Expensia está bloqueada",
+        unavailableTitle: "No hay con qué bloquear",
+        unavailableBody: "Configura Face ID, Touch ID o un código en tu teléfono para poder bloquear Expensia.",
+        removedTitle: "Apagamos el bloqueo",
+        removedBody: "Tu teléfono ya no tiene Face ID, Touch ID ni código, así que Expensia no puede pedirlos. Puedes volver a prenderlo en Ajustes cuando los configures.",
+    },
     exportScreen: {
         title: "Exportar datos",
         period: "Periodo",
@@ -1816,6 +1834,24 @@ export const en = {
         openSettings: "Open Settings",
     },
     // Settings > Export data (screens/ExportScreen, services/exportFiles)
+    // Face ID / Touch ID lock (services/appLock, components/AppLock, Settings)
+    appLock: {
+        row: (name) => `Lock with ${name}`,
+        when: "When to lock",
+        delays: { 0: "On exit", 60: "After 1 min", 300: "After 5 min" },
+        methodsIOS: { face: "Face ID", fingerprint: "Touch ID", iris: "Optic ID", biometric: "Face ID", passcode: "passcode" },
+        methodsAndroid: { face: "face unlock", fingerprint: "fingerprint", iris: "iris", biometric: "biometrics", passcode: "PIN or pattern" },
+        prompt: "Unlock Expensia",
+        enablePrompt: "Confirm to turn on the lock",
+        disablePrompt: "Confirm to turn off the lock",
+        cancel: "Cancel",
+        unlock: "Unlock",
+        locked: "Expensia is locked",
+        unavailableTitle: "Nothing to lock with",
+        unavailableBody: "Set up Face ID, Touch ID or a passcode on your phone to lock Expensia.",
+        removedTitle: "The lock is off",
+        removedBody: "Your phone no longer has Face ID, Touch ID or a passcode, so Expensia can't ask for them. You can turn it back on in Settings once you set one up.",
+    },
     exportScreen: {
         title: "Export data",
         period: "Period",
