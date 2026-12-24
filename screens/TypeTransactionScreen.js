@@ -7,6 +7,7 @@ import Text from '@components/Text'
 import Wordmark from '@components/Wordmark'
 import { GlassIconButton, HapticPressable, Icon, LiquidOrb } from '@components/ui'
 import { useAuth } from '@context/authContext'
+import { useSubscription } from '@context/subscriptionContext'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import { useColors } from '@context/themeContext'
 import { gutter, radius, space } from '@theme/tokens'
@@ -70,6 +71,11 @@ const TypeTransactionScreen = () => {
   const colors = useColors()
   const { date } = useLocalSearchParams()
   const { isLoggedIn } = useAuth()
+  const { isGuest, needsPro, canBuy } = useSubscription()
+  // ExpensIA: an account opens it as before (it asks for Pro itself). Without an account, Pro on the
+  // invisible account opens it too; with no Pro yet it leads to the paywall, when Pro is on sale.
+  const aiOpen = isLoggedIn || (isGuest && !needsPro)
+  const showAi = aiOpen || canBuy
   const insets = useSafeAreaInsets()
   const strings = useTranslation()
   const t = strings.typeTransactionScreen
@@ -105,7 +111,7 @@ const TypeTransactionScreen = () => {
           fill={colors.payFill}
           onPress={() => router.replace('/pay')}
         />
-        {isLoggedIn ? (
+        {showAi ? (
           <Panel
             index={3}
             title={lang === 'en' ? 'ExpensAI' : 'ExpensIA'}
@@ -115,7 +121,7 @@ const TypeTransactionScreen = () => {
             fill={colors.surfaceSolid}
             onTint={false}
             accent={colors.tint}
-            onPress={() => router.replace('/ai-transactions')}
+            onPress={() => (aiOpen ? router.replace('/ai-transactions') : router.push({ pathname: '/paywall', params: { source: 'voice' } }))}
           >
             <LiquidOrb size={48} style={{ marginBottom: space.m }} />
             <Wordmark ai size={markSize} weight="700" role="text" style={{ marginBottom: -2 }} />

@@ -14,12 +14,14 @@ import MonthPickerSheet from '@components/summary/MonthPickerSheet'
 import CategoryBreakdown from '@components/summary/CategoryBreakdown'
 import PendingPaymentsNotice from '@components/summary/PendingPaymentsNotice'
 import BackupNotice from '@components/summary/BackupNotice'
+import GuestNotice from '@components/summary/GuestNotice'
+import TenthExpenseNotice from '@components/summary/TenthExpenseNotice'
 import ProEndingNotice from '@components/summary/ProEndingNotice'
 import { ExpensiaContext } from '@context/expensiaContext'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import { useAccounts, useCalendarDots, useMonthCategoryBreakdown, useMonthSummary } from '@hooks/queries'
 import useSyncing from '@hooks/useSyncing'
-import useProReminder from '@hooks/useProReminder'
+import useProNudges from '@hooks/useProNudges'
 import { calendarEN, calendarES } from '@utils/calendarSettings'
 import getCurrentDate from '@utils/getCurrentDay'
 import haptics from '@utils/haptics'
@@ -307,7 +309,8 @@ const MainScreen = () => {
   const syncing = useSyncing()
   const colors = useColors()
   // Had Pro and lost it: the paywall now and then as the app opens (every 3 days at most)
-  useProReminder()
+  // The Pro modals that come up by themselves (billing, lapsed, Guarda tu cuenta, invitation)
+  useProNudges()
 
   return (
     // The top of this screen sits at offset -headerHeight (iOS insets the content under the bar),
@@ -368,6 +371,8 @@ const MainScreen = () => {
 
       {/* Signed in without Pro: where the data is, and the way back to the backup */}
       <BackupNotice />
+      <GuestNotice />
+      <TenthExpenseNotice />
 
       {/* A plan that won't renew, in its last 3 days */}
       <ProEndingNotice />

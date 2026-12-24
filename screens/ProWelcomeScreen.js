@@ -33,7 +33,14 @@ export default function ProWelcomeScreen({ onDone, onGo, sheet = false }) {
   const reduce = useReducedMotion()
   const lang = useLanguage()
   const t = useTranslation().subscription.welcome
-  const { subscription, planCredits } = useSubscription()
+  const { subscription, planCredits, isGuest } = useSubscription()
+  const tGuest = useTranslation().guest
+  // Without an account nothing is backed up yet: the third step is saving the account instead
+  const actions = ACTIONS.map((action, i) =>
+    i === 2 && isGuest
+      ? { ...action, icon: 'person.crop.circle.badge.plus', md: 'person_add', href: { pathname: '/auth/save', params: { from: 'home' } }, copy: tGuest.welcomeAction }
+      : { ...action, copy: t.actions[i] },
+  )
 
   const credits = subscription?.credits
   const trial = subscription?.status === 'trial'
@@ -91,14 +98,14 @@ export default function ProWelcomeScreen({ onDone, onGo, sheet = false }) {
         </Animated.View>
 
         <Animated.View entering={enter(reduce, 2)} style={{ gap: space.s }}>
-          {ACTIONS.map((action, i) => (
+          {actions.map((action) => (
             <HapticPressable
               key={action.icon}
               haptic="light"
               pressScale={0.98}
               onPress={() => onGo(action.href)}
               accessibilityRole="button"
-              accessibilityLabel={`${t.actions[i].title}. ${t.actions[i].body}`}
+              accessibilityLabel={`${action.copy.title}. ${action.copy.body}`}
             >
               <View
                 style={{
@@ -117,9 +124,9 @@ export default function ProWelcomeScreen({ onDone, onGo, sheet = false }) {
                   <Icon name={action.icon} md={action.md} size={17} color={inkOn(colors.tintFill)} />
                 </ColorTile>
                 <View style={{ flex: 1, gap: 1 }}>
-                  <Text variant="headline">{t.actions[i].title}</Text>
+                  <Text variant="headline">{action.copy.title}</Text>
                   <Text variant="footnote" color="secondaryLabel">
-                    {t.actions[i].body}
+                    {action.copy.body}
                   </Text>
                 </View>
                 <Icon name="chevron.right" md="chevron_right" size={14} weight="semibold" color={colors.tertiaryLabel} />

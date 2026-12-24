@@ -1,4 +1,5 @@
 import * as SecureStore from 'expo-secure-store'
+import * as Crypto from 'expo-crypto'
 
 const KEYS = {
   ACCESS_TOKEN: 'expensia_access_token',
@@ -8,6 +9,44 @@ const KEYS = {
   DATA_OWNER: 'expensia_data_owner',
   // A new account made from the welcome screen: the onboarding still has to create the profile
   NEEDS_ONBOARDING: 'expensia_needs_onboarding',
+  // Pay first, account later: the appAccountToken of a purchase made without an account. Kept in
+  // the Keychain, which outlives a reinstall, and never cleared by a logout.
+  PURCHASE_TOKEN: 'expensia_purchase_token',
+}
+
+/** An invisible account: made by the server when a purchase is claimed without signing in */
+export const isGuestUser = (user) => user?.kind === 'anonymous'
+
+/**
+ * The UUID a purchase made without an account carries as appAccountToken. The server makes the
+ * invisible account with this same id when the purchase is claimed. Created the first time.
+ */
+export async function getPurchaseToken() {
+  const stored = await SecureStore.getItemAsync(KEYS.PURCHASE_TOKEN)
+  if (stored) return stored
+  const token = Crypto.randomUUID()
+  await SecureStore.setItemAsync(KEYS.PURCHASE_TOKEN, token)
+  return token
+}
+
+/**
+ * An account signed in with this id: when it is the purchase token (the invisible account was
+ * saved, same id), a purchase made later without an account needs another one, or the server
+ * would take it for this full account's (409 ACCOUNT_EXISTS)
+ */
+export async function retirePurchaseToken(userId) {
+  const stored = await SecureStore.getItemAsync(KEYS.PURCHASE_TOKEN)
+  if (stored && userId && stored.toLowerCase() === String(userId).toLowerCase()) await SecureStore.deleteItemAsync(KEYS.PURCHASE_TOKEN)
+}
+
+/** The invisible account was deleted: the next purchase without an account gets a new UUID */
+export async function forgetPurchaseToken() {
+  await SecureStore.deleteItemAsync(KEYS.PURCHASE_TOKEN)
+}
+
+/** After a claim: the invisible account's id is the token from then on (a restore may bring another) */
+export async function setPurchaseToken(token) {
+  if (token) await SecureStore.setItemAsync(KEYS.PURCHASE_TOKEN, String(token))
 }
 
 export async function saveTokens(accessToken, refreshToken) {

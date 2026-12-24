@@ -156,7 +156,19 @@ function authError(errorType, status = null, message = null, code = null, body =
   return err
 }
 
-async function authPost(path, body, { withSession = false } = {}) {
+// Saving an invisible account (pay first, account later): register, Apple, Google and login go
+// with its session, so the server turns it into this account (same id, `upgraded`) or moves its
+// purchase into an existing one (`merged`, or `conflict: 'EXISTING_HAS_PRO'`). Renewed first: the
+// access token may be old. Without an invisible session, nothing changes.
+async function guestAuthorization() {
+  const user = await authService.getBackendUser().catch(() => null)
+  if (!authService.isGuestUser(user)) return {}
+  await refreshSessionOnce()
+  const token = await authService.getAccessToken()
+  return token ? { Authorization: `Bearer ${token}` } : {}
+}
+
+async function authPost(path, body, { withSession = false, upgrade = false } = {}) {
   // Verifying an email or asking for a new code needs the (unverified) session's token
   if (withSession) {
     const { data, errorType, status, errorMessage, errorCode } = await callAPI(path, { method: 'POST', body: JSON.stringify(body) })
@@ -167,7 +179,7 @@ async function authPost(path, body, { withSession = false } = {}) {
   try {
     res = await fetch(`${BASE_URL}${path}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(upgrade ? await guestAuthorization() : {}) },
       body: JSON.stringify(body),
     })
   } catch {
@@ -219,12 +231,21 @@ export function tokenEmail(idToken) {
 
 export const PROVIDER_NAMES = { apple: 'Apple', google: 'Google' }
 
-export const login = (email, password) => authPost('/api/auth/login', { email, password })
-export const register = ({ name, email, password, locale }) => authPost('/api/auth/register', { name, email, password, locale })
+export const login = (email, password) => authPost('/api/auth/login', { email, password }, { upgrade: true })
+export const register = ({ name, email, password, locale }) => authPost('/api/auth/register', { name, email, password, locale }, { upgrade: true })
 // `nonce`: the raw value whose SHA-256 went to Apple (utils/nonce)
 export const signInWithApple = ({ identityToken, authorizationCode, name, nonce, locale }) =>
-  authPost('/api/auth/apple', { identityToken, authorizationCode, name, nonce, locale })
-export const signInWithGoogle = ({ idToken, locale }) => authPost('/api/auth/google', { idToken, locale })
+  authPost('/api/auth/apple', { identityToken, authorizationCode, name, nonce, locale }, { upgrade: true })
+export const signInWithGoogle = ({ idToken, locale }) => authPost('/api/auth/google', { idToken, locale }, { upgrade: true })
+/**
+ * Pay first, account later: hands a purchase made without an account (its JWS) to the server,
+ * which answers with the session of the invisible account the purchase belongs to (made now, or
+ * the one a reinstall or another iPhone left) plus its plan: { user, accessToken, refreshToken,
+ * subscription }. Throws with `code`: 409 ACCOUNT_EXISTS (a full account's purchase: sign in),
+ * 403 STALE_TRANSACTION, FAMILY_SHARED_NOT_SUPPORTED, 400 APP_ACCOUNT_TOKEN_REQUIRED.
+ */
+export const claimPurchase = ({ signedTransaction, name, locale }) =>
+  authPost('/api/subscriptions/claim', { signedTransaction, ...(name ? { name: String(name).slice(0, 100) } : {}), ...(locale ? { locale } : {}) })
 export const verifyEmail = (code) => authPost('/api/auth/verify-email', { code }, { withSession: true })
 export const resendVerification = (locale) => authPost('/api/auth/resend-verification', { locale }, { withSession: true })
 export const forgotPassword = (email, locale) => authPost('/api/auth/forgot-password', { email, locale })

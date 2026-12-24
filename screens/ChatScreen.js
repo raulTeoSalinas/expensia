@@ -2,7 +2,7 @@ import { use, useCallback, useEffect, useRef, useState } from 'react'
 import { FlatList, Keyboard, KeyboardAvoidingView, Text as RNText, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import Animated, { Easing, FadeIn, FadeInDown, FadeOut, LinearTransition } from 'react-native-reanimated'
-import { Stack } from 'expo-router'
+import { router, Stack } from 'expo-router'
 import { useHeaderHeight } from 'expo-router/react-navigation'
 import * as Clipboard from 'expo-clipboard'
 import Text from '@components/Text'
@@ -17,6 +17,7 @@ import { planErrorOf } from '../services/subscriptionService'
 import { handlePlanError } from '@utils/plan'
 import CreditMeter from '@components/CreditMeter'
 import { useSubscription } from '@context/subscriptionContext'
+import { useAuth } from '@context/authContext'
 import haptics from '@utils/haptics'
 import { brandGradient, colors } from '@theme/colors'
 import { font, gutter, radius, space } from '@theme/tokens'
@@ -240,6 +241,7 @@ const ChatScreen = () => {
   const { user } = use(ExpensiaContext)
   // With plans enforced and no Pro, the chat's sheet opens before sending, and the text stays
   const { gate } = useSubscription()
+  const { isLoggedIn, backendUser } = useAuth()
   const strings = useTranslation()
   const t = strings.chatScreen
 
@@ -293,6 +295,11 @@ const ChatScreen = () => {
   const sendMessage = async () => {
     const content = inputText.trim()
     if (!content || isLoading) return
+    // The API answers 403 to an email not verified yet: the code first, the text stays
+    if (isLoggedIn && backendUser?.emailVerified === false) {
+      router.push('/auth/verify')
+      return
+    }
     if (gate('chat')) return
     haptics.light()
 

@@ -2,7 +2,7 @@ import { router } from 'expo-router'
 import { es, en } from './languages'
 import haptics from './haptics'
 import { showAlert } from './keyboard'
-import { CREDITS_EXHAUSTED, PlanError, planState, SHEET_SOURCES, SUBSCRIPTION_REQUIRED } from '../services/subscriptionService'
+import { ACCOUNT_REQUIRED, CREDITS_EXHAUSTED, PlanError, planState, SHEET_SOURCES, SUBSCRIPTION_REQUIRED } from '../services/subscriptionService'
 
 // How Expensia Pro reads on screen, and what to do when the server refuses an AI call for it
 
@@ -27,6 +27,14 @@ export function formatShortDate(date, lang) {
 export function openProSheet(source) {
   if (SHEET_SOURCES.includes(source)) router.push({ pathname: '/pro', params: { source } })
   else router.push({ pathname: '/paywall', params: { source: source ?? 'settings' } })
+}
+
+/**
+ * Pay first, account later: what needs a saved account (chat, backup, the MCP) asked from Pro on
+ * an invisible account. "Crea tu cuenta para usar esto", never the paywall: the plan is there.
+ */
+export function openAccountSheet(source) {
+  router.push({ pathname: '/account-required', params: { source: source ?? 'sync' } })
 }
 
 /** Free, Trial until X, Pro until X, Payment issue */
@@ -55,6 +63,10 @@ export function handlePlanError(error, lang, source) {
   if (!(error instanceof PlanError)) return false
   const t = (lang === 'en' ? en : es).subscription
   haptics.error()
+  if (error.code === ACCOUNT_REQUIRED) {
+    openAccountSheet(source)
+    return true
+  }
   if (error.code === SUBSCRIPTION_REQUIRED) {
     openProSheet(source)
     return true
@@ -81,6 +93,14 @@ export function showStoreOutcome(outcome, lang) {
   } else if (outcome.none) showAlert(t.restoreNoneTitle, t.restoreNoneBody)
   else if (outcome.deferred) showAlert(t.deferredTitle, t.deferredBody)
   else if (outcome.otherAccount) showAlert(t.otherAccountTitle, t.otherAccountBody)
+  else if (outcome.accountExists) {
+    // Pay first, account later: the purchase is a full account's. Signing in to it here delivers it.
+    const tg = (lang === 'en' ? en : es).guest
+    showAlert(tg.accountExistsTitle, tg.accountExistsBody, [
+      { text: tg.notNow, style: 'cancel' },
+      { text: tg.signIn, onPress: () => router.push('/auth') },
+    ])
+  }
   else if (outcome.familyShared) showAlert(t.familySharedTitle, t.familySharedBody)
   else if (outcome.later) showAlert(t.verifyLaterTitle, t.verifyLaterBody)
   else if (outcome.error) showAlert(t.errorTitle, t.errorBody)

@@ -229,7 +229,7 @@ const round2 = n => Math.round(n * 100) / 100
 // unverified email means every request will fail for now, so stop and try again on the
 // next sync instead of marking rows as failed. Any other 403 ('Forbidden': the row
 // belongs to someone else) is about that one row and must not hold up the rest.
-function classify({ errorType, status, errorMessage }) {
+function classify({ errorType, status, errorMessage, errorCode }) {
   if (errorType === null) return 'ok'
   if (errorType === ErrorType.NETWORK || errorType === ErrorType.SESSION_EXPIRED) return 'stop'
   if (errorType === ErrorType.SERVER) return 'later'
@@ -238,6 +238,8 @@ function classify({ errorType, status, errorMessage }) {
   // with the row, so keep it for the next sync
   if (status === 402) return 'stop'
   if (status === 403 && errorMessage === 'Email not verified') return 'stop'
+  // An invisible account (a purchase without an account) has no sync until it is saved
+  if (status === 403 && errorCode === 'ACCOUNT_REQUIRED') return 'stop'
   return 'rejected'
 }
 

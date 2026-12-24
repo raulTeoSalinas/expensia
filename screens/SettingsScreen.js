@@ -59,17 +59,20 @@ const SettingsScreen = () => {
   const colors = useColors()
   const { preference, setPreference } = useTheme()
   const { user, editUserLanguage, updateUserName, togglePrivacy, deleteUser } = use(ExpensiaContext)
-  const { isLoggedIn, backendUser, logout } = useAuth()
+  const { isLoggedIn, backendUser, logout, guest, endGuestSession } = useAuth()
   const syncing = useSyncing() && isLoggedIn
   const needsVerification = isLoggedIn && backendUser?.emailVerified === false
   const strings = useTranslation()
   const t = strings.settingsScreen
   const tPro = strings.subscription
   const lang = user?.language === 'en' ? 'en' : 'es'
-  const { subscription, loading: planLoading, canBuy, canManage, phase, restore, manage, syncPaused: syncPausedNow, hasCloudData, endsAt } = useSubscription()
+  const { subscription, loading: planLoading, canBuy, canManage, phase, restore, manage, syncPaused: syncPausedNow, hasCloudData, endsAt, isGuest } = useSubscription()
+  const tGuest = strings.guest
   const verified = isLoggedIn && !needsVerification
+  // Pay first, account later: Pro on an invisible account shows like an account's, "Sin cuenta"
+  const owns = verified || isGuest
   const syncPaused = verified && syncPausedNow && !syncing
-  const plan = planState(verified ? subscription : null)
+  const plan = planState(owns ? subscription : null)
   // No backup for now: the plan (/me) has no sync. Logging out then can't count on the cloud to
   // bring anything back. Once /me has answered it decides (a purchase just now ends the pause
   // before any sync does); until then, what the last request said.
@@ -206,7 +209,8 @@ const SettingsScreen = () => {
   const checkingSpinner = <ActivityIndicator color={colors.secondaryLabel} />
 
   // Signed out: the profile card opens sign-in. Signed in but unverified: the code step.
-  const openAuth = () => router.push(needsVerification ? '/auth/verify' : '/auth')
+  const openAuth = () =>
+    router.push(needsVerification ? '/auth/verify' : isGuest ? { pathname: '/auth/save', params: { from: 'settings' } } : '/auth')
 
   const initial = (user?.name ?? '?').trim().charAt(0).toUpperCase()
 
@@ -246,6 +250,34 @@ const SettingsScreen = () => {
     }
     haptics.success()
     await resetDevice()
+  }
+
+  // Deleting the invisible account (pay first, account later; App Store rule 5.1.1(v)). Apple keeps
+  // charging the subscription, so the confirmation says so and offers to manage it. Once the server
+  // has deleted it the session and the purchase token go; the data on this iPhone stays.
+  const deleteGuestNow = async () => {
+    if (deletingAccount || !guest?.id) return
+    setDeletingAccount(true)
+    const { errorType } = await deleteAccount(guest.id)
+    if (errorType) {
+      setDeletingAccount(false)
+      haptics.error()
+      const reason = errorType === ErrorType.NETWORK || errorType === ErrorType.SERVER ? t.deleteAccountFailedNetwork : t.deleteAccountFailed
+      showAlert(t.deleteAccountFailedTitle, reason)
+      return
+    }
+    await endGuestSession()
+    setDeletingAccount(false)
+    haptics.success()
+  }
+  const confirmGuestDelete = () => {
+    if (deletingAccount) return
+    haptics.warning()
+    showAlert(t.deleteAccountModalTitle, tGuest.deleteBody, [
+      { text: strings.modalDelete.cancelBtn, style: 'cancel' },
+      { text: tPro.manage, onPress: () => manage().catch(() => {}) },
+      { text: t.deleteAccount, style: 'destructive', onPress: () => void deleteGuestNow() },
+    ])
   }
 
   // Who is using the app and where their data lives (this phone, or the account's email)
@@ -323,15 +355,19 @@ const SettingsScreen = () => {
           (and restoring) needs an account: the paywall asks for one first. */}
       {/* Shown when this server sells Pro (it answered /config and enforces plans), or the account
           has a plan to show and manage; never an offer an old or failing server can't honor */}
-      {canBuy || (verified && plan.kind !== 'free') ? (
+      {canBuy || (owns && plan.kind !== 'free') ? (
         <Group title={tPro.section}>
           <ListRow
             leading={<Badge icon="sparkles" md="auto_awesome" color={plan.kind === 'problem' ? colors.warning : colors.tintFill} />}
             title={tPro.planRow}
             subtitle={
-              verified && planLoading
+              owns && planLoading
                 ? '…'
-                : [planLabel(verified ? subscription : null, lang, endsAt), verified && showCredits(subscription) ? tPro.credits(subscription.credits.remaining) : null]
+                : [
+                    planLabel(owns ? subscription : null, lang, endsAt),
+                    owns && showCredits(subscription) ? tPro.credits(subscription.credits.remaining) : null,
+                    isGuest ? tGuest.noAccount : null,
+                  ]
                     .filter(Boolean)
                     .join(' · ')
             }
@@ -339,7 +375,7 @@ const SettingsScreen = () => {
             chevron
             onPress={() => router.push({ pathname: '/paywall', params: { source: 'settings' } })}
           />
-          {verified && canManage && plan.kind !== 'free' && subscription?.source === 'app_store' ? (
+          {owns && canManage && plan.kind !== 'free' && subscription?.source === 'app_store' ? (
             <>
               <Separator inset={44} />
               <ListRow
@@ -352,7 +388,8 @@ const SettingsScreen = () => {
               />
             </>
           ) : null}
-          {verified && canBuy ? (
+          {/* Without an account too: the purchase brings back its invisible account (claim) */}
+          {(verified || !isLoggedIn) && canBuy ? (
             <>
               <Separator inset={44} />
               <ListRow
@@ -469,8 +506,8 @@ const SettingsScreen = () => {
         {!isLoggedIn ? (
           <ListRow
             leading={<Badge icon="person.crop.circle.badge.plus" md="person_add" color={colors.tintFill} />}
-            title={strings.authScreen.signInRowTitle}
-            subtitle={strings.authScreen.signInRowSub}
+            title={isGuest ? tGuest.createRow : strings.authScreen.signInRowTitle}
+            subtitle={isGuest ? tGuest.createHint : strings.authScreen.signInRowSub}
             chevron
             onPress={openAuth}
           />
@@ -515,6 +552,20 @@ const SettingsScreen = () => {
           />
         ) : null}
       </Group>
+
+      {isGuest ? (
+        <Group>
+          <ListRow
+            leading={<Badge icon="person.crop.circle.badge.xmark" md="person_remove" color={colors.danger} />}
+            title={t.deleteAccount}
+            subtitle={tGuest.deleteSub}
+            destructive
+            trailing={deletingAccount ? checkingSpinner : null}
+            haptic="none"
+            onPress={confirmGuestDelete}
+          />
+        </Group>
+      ) : null}
 
       {isLoggedIn ? (
         <Group>

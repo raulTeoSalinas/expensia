@@ -260,9 +260,15 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
   const t = useTranslation().subscription
   const focused = useIsFocused()
   const { isLoggedIn, backendUser } = useAuth()
-  const { subscription, planCredits, loading, canBuy, canManage, phase, purchase, restore, manage, appleIdTaken, offerState, retryOffer, endsAt } = useSubscription()
+  const { subscription, planCredits, loading, canBuy, canManage, phase, purchase, restore, manage, appleIdTaken, offerState, retryOffer, endsAt, isGuest } = useSubscription()
   const { products, monthly, annual, trialDaysOf } = useProOffer()
   const verified = isLoggedIn && backendUser?.emailVerified !== false
+  // Pay first, account later: with no account signed in, buying and Restore go straight to the
+  // store (the purchase is claimed for an invisible account). Only an account still verifying its
+  // email is asked to finish that first.
+  const canPay = verified || !isLoggedIn
+  // Whose plan shows: the verified account's, or the invisible one's
+  const owns = verified || isGuest
 
   const [selectedId, setSelectedId] = useState(PRODUCTS.annual)
   const selected = (selectedId === PRODUCTS.monthly ? monthly : annual) ?? annual ?? monthly
@@ -297,8 +303,8 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
   const state = planState(subscription)
   // A payment Apple keeps retrying (billing_retry) has no Pro, but the subscription is still
   // there: the fix is in the App Store, so the plan shows with "Manage", never sold again
-  const billing = verified && subscription?.status === 'billing_retry'
-  const active = (verified && hasPro(subscription)) || billing
+  const billing = owns && subscription?.status === 'billing_retry'
+  const active = (owns && hasPro(subscription)) || billing
   // Opened by a link with nothing behind it (a cold start), closing goes to the home screen
   const close = onClose ?? (() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/(summary)')))
 
@@ -307,13 +313,13 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
   // current entitlements each time the paywall shows.
   const [taken, setTaken] = useState(false)
   useEffect(() => {
-    if (!focused || !verified || !canBuy || active) return
+    if (!focused || !canPay || !canBuy || active) return
     let live = true
     void appleIdTaken().then((v) => live && setTaken(v))
     return () => {
       live = false
     }
-  }, [focused, verified, canBuy, active, backendUser?.id])
+  }, [focused, canPay, canBuy, active, backendUser?.id])
 
   const lead = LEADS[source] ?? []
   const benefitOrder = [...lead, ...BENEFITS.filter((k) => !lead.includes(k))]
@@ -326,8 +332,12 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
     const outcome = await purchase(sku)
     if (!outcome.ok) return showStoreOutcome(outcome, lang)
     haptics.success()
-    if (onPurchased) onPurchased()
-    else router.replace('/pro-welcome')
+    if (onPurchased) onPurchased(outcome)
+    else {
+      router.replace('/pro-welcome')
+      // Bought without an account: "Guarda tu cuenta" over "Ya eres Pro"
+      if (outcome.claimed) setTimeout(() => router.push({ pathname: '/auth/save', params: { from: 'purchase' } }), 450)
+    }
   }
 
   const doRestore = async () => showStoreOutcome(await restore(), lang)
@@ -350,12 +360,12 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
 
   const onSubscribe = () => {
     if (!selected) return
-    if (!verified) needAccount(selected.id)
+    if (!canPay) needAccount(selected.id)
     else void buy(selected.id)
   }
 
   const onRestore = () => {
-    if (!verified) needAccount('restore')
+    if (!canPay) needAccount('restore')
     else void doRestore()
   }
 
@@ -417,7 +427,7 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
       ) : null}
       <Button title={t.close} variant="plain" onPress={close} />
     </>
-  ) : canBuy && !(taken && verified) ? (
+  ) : canBuy && !(taken && canPay) ? (
     <>
       <Button
         title={phase === 'verifying' ? t.verifying : trialDays ? t.ctaTrial(trialDays) : t.ctaSubscribe}
@@ -545,7 +555,7 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
             <Text variant="callout" color="secondaryLabel">
               {Platform.OS === 'ios' && !canManage ? t.storeUnavailable : t.unavailable}
             </Text>
-          ) : taken && verified ? (
+          ) : taken && canPay ? (
             <Card style={{ gap: space.xs }}>
               <Text variant="headline">{t.otherAccountTitle}</Text>
               <Text variant="subhead" color="secondaryLabel">

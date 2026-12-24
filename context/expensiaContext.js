@@ -10,6 +10,7 @@ import Toast from 'react-native-toast-message'
 import { es, en } from '../utils/languages'
 import { getAuthLanguage } from '@utils/authLanguage'
 import { findTransferPartner } from '@utils/transfers'
+import { noteSaves } from '@utils/proNudges'
 import { clearCapture, endActivities } from '../modules/expensia-capture'
 
 export const ExpensiaContext = createContext(null)
@@ -466,6 +467,7 @@ const ExpensiaContextProvider = ({ children }) => {
 
       invalidateTransactionQueries()
       invalidateAccountQueries()
+      void noteSaves(1)
 
       if (isLoggedIn) {
         sendChange('transaction', [id], invalidateTransactionQueries)
@@ -506,6 +508,7 @@ const ExpensiaContextProvider = ({ children }) => {
 
       invalidateTransactionQueries()
       invalidateAccountQueries()
+      void noteSaves(inserted.length)
 
       if (isLoggedIn) {
         // One run for all of them, behind the save

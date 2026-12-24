@@ -3,6 +3,7 @@ import * as ImagePicker from 'expo-image-picker'
 import * as DocumentPicker from 'expo-document-picker'
 import * as FileSystem from 'expo-file-system/legacy'
 import { callAPI } from '../services/apiService'
+import { aiContextBody } from '../services/aiContext'
 import { throwIfPlanError } from '../services/subscriptionService'
 
 function formatLocalDate(date) {
@@ -42,6 +43,8 @@ export function useBankScreenshot() {
           filename,
           negativeSign,
           clientDate: formatLocalDate(new Date()),
+          // Pay first, account later: an invisible account's accounts and categories (aiContext)
+          ...(await aiContextBody()),
         }),
       })
       // No plan or no credits left: the screen opens the paywall or says when they renew

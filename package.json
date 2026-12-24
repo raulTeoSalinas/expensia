@@ -7,7 +7,8 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "check:apple-pay": "node scripts/check-apple-pay.mjs"
+    "check:apple-pay": "node scripts/check-apple-pay.mjs",
+    "check:pro-nudges": "node scripts/check-pro-nudges.mjs"
   },
   "dependencies": {
     "@bacons/apple-targets": "^5.0.0",
