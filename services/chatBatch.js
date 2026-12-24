@@ -82,6 +82,26 @@ export async function localDuplicates(items, ignore = []) {
   return dupes
 }
 
+/** Whether a review row is checked: as the user set it by hand, else unless it looks already recorded */
+export const isChecked = (row, dupes, key) => row.picked ?? !dupes.has(key)
+
+/**
+ * The rows once duplicates are worked out again (the batch moved to another account): a check set
+ * by hand stays, unless that row's duplicate state changed. `keyOf` gives a row's key in the sets.
+ */
+export const keepPicks = (rows, before, found, keyOf) =>
+  rows.map((r) => {
+    const key = keyOf(r)
+    return key != null && before.has(key) !== found.has(key) ? { ...r, picked: null } : r
+  })
+
+/**
+ * The IA screen's bank rows (a screenshot or a PDF statement, from /bank-parse) as localDuplicates
+ * reads them: they come without ids, so each goes by its localKey, all in the batch's account
+ */
+export const importItems = (rows, accountId) =>
+  rows.map((r) => ({ id: r.localKey, type: r.type, amount: parseFloat(r.amountText), date: r.date, accountId }))
+
 /**
  * The drafts that look already recorded, in the accounts the server gave them: the server's own
  * `possibleDuplicate` (it may see rows this phone hasn't pulled yet) and this phone's rows

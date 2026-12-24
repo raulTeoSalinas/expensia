@@ -21,7 +21,20 @@ import { formatDayHeader, formatLocalDate } from '@utils/dates'
 import { showAlert } from '@utils/keyboard'
 import { matchesId } from '../services/aiContext'
 import { adjustmentDelta, freshLists } from '../services/chatDrafts'
-import { closingFor, duplicateIds, hasPeriodEnd, isCardPayment, localDuplicates, netAfter, savedIds, statementCheck, statementTarget } from '../services/chatBatch'
+import {
+  closingFor,
+  duplicateIds,
+  hasPeriodEnd,
+  importItems,
+  isCardPayment,
+  isChecked,
+  keepPicks,
+  localDuplicates,
+  netAfter,
+  savedIds,
+  statementCheck,
+  statementTarget,
+} from '../services/chatBatch'
 import { accountColorMap, accountInk, categoryColor, categoryInk, inkOn } from '@theme/colors'
 import { useColors } from '@context/themeContext'
 import { font, gutter, radius, space } from '@theme/tokens'
@@ -157,14 +170,18 @@ const BatchReviewScreen = () => {
         description: t.description ?? '',
         date: t.date ?? '',
         category,
-        // From the chat: the draft's id and account (accountPick: a local one picked here), whether
-        // it's a card's payment, and the check when the user set it by hand
-        ...(fromChat ? { draftId: String(d.id), accountRef: t.accountId ?? null, accountPick: null, payment: isCardPayment(d), picked: null } : {}),
+        // The check when the user set it by hand. From the chat: the draft's id and account
+        // (accountPick: a local one picked here), and whether it's a card's payment
+        picked: null,
+        ...(fromChat ? { draftId: String(d.id), accountRef: t.accountId ?? null, accountPick: null, payment: isCardPayment(d) } : {}),
       }
     })
   )
 
-  // Chat: what looks already recorded (the server's flag, then this phone's rows) and what is saved
+  // What looks already recorded, by each row's key: the chat's draft id, or the IA import's localKey.
+  // Chat: the server's flag, then this phone's rows. IA import: this phone's rows in the batch's
+  // account, again whenever the batch moves. And the chat's drafts already saved.
+  const dupKey = (row) => (fromChat ? row.draftId : row.localKey)
   const drafts = fromChat ? handoff.drafts ?? NO_DRAFTS : null
   const [dupes, setDupes] = useState(() => new Set((drafts ?? []).filter((d) => d.possibleDuplicate).map((d) => String(d.id))))
   const [saved, setSaved] = useState(() => new Set())
@@ -174,6 +191,21 @@ const BatchReviewScreen = () => {
   const dupesNow = useRef(dupes)
   dupesNow.current = dupes
   const recheck = useRef(0)
+  const rowsNow = useRef(rows)
+  rowsNow.current = rows
+  useEffect(() => {
+    if (fromChat || !batchAccount) return
+    const token = ++recheck.current
+    localDuplicates(importItems(rowsNow.current, batchAccount.id))
+      .then((found) => {
+        if (token !== recheck.current) return
+        setRows((prev) => keepPicks(prev, dupesNow.current, found, dupKey))
+        setDupes(found)
+      })
+      .catch(() => {})
+    // Once the accounts are there, and on every move of the batch
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fromChat, batchAccount?.id])
   useEffect(() => {
     if (!drafts || !accounts.length || moved.current) return
     let live = true
@@ -198,7 +230,7 @@ const BatchReviewScreen = () => {
   const accountOf = (row) =>
     row.accountPick != null ? accounts.find((a) => a.id === row.accountPick) ?? null : accounts.find((a) => matchesId(a, row.accountRef)) ?? null
   const isSaved = (row) => fromChat && saved.has(row.draftId)
-  const isOn = (row) => !fromChat || (!row.payment && !saved.has(row.draftId) && (row.picked ?? !dupes.has(row.draftId)))
+  const isOn = (row) => (fromChat ? !row.payment && !saved.has(row.draftId) && isChecked(row, dupes, row.draftId) : isChecked(row, dupes, row.localKey))
   // Chat: duplicates again once rows change account, against the rows' new accounts, on this
   // phone only. A check set by hand stays, unless that row's duplicate state changed.
   const recheckDupes = (next) => {
@@ -210,8 +242,7 @@ const BatchReviewScreen = () => {
     localDuplicates(items, drafts.map((d) => d.id))
       .then((found) => {
         if (token !== recheck.current) return
-        const before = dupesNow.current
-        setRows((prev) => prev.map((r) => (r.draftId && before.has(r.draftId) !== found.has(r.draftId) ? { ...r, picked: null } : r)))
+        setRows((prev) => keepPicks(prev, dupesNow.current, found, dupKey))
         setDupes(found)
       })
       .catch(() => {})
@@ -243,11 +274,6 @@ const BatchReviewScreen = () => {
   const editingRow = rows.find((r) => r.localKey === editingRowKey) ?? null
   const updateRow = (key, patch) => setRows((prev) => prev.map((r) => (r.localKey === key ? { ...r, ...patch } : r)))
 
-  const removeRow = (key) => {
-    haptics.warning()
-    setRows((prev) => prev.filter((r) => r.localKey !== key))
-  }
-
   const handleAmountChange = (key, inputText) => {
     const numericValue = inputText.replace(/[^0-9.]/g, '')
     const parts = numericValue.split('.')
@@ -273,7 +299,7 @@ const BatchReviewScreen = () => {
     const n = parseFloat(text)
     return !Number.isNaN(n) && n > 0
   }
-  // What gets saved: every row, or the chat's checked ones (each needs its date and account too)
+  // What gets saved: the checked rows (the chat's need their date and account too)
   const chosen = rows.filter(isOn)
   const rowValid = (r) => isValidAmount(r.amountText) && (!fromChat || (!!r.date && !!accountOf(r)))
   const allValid = chosen.length > 0 && chosen.every(rowValid)
@@ -336,7 +362,7 @@ const BatchReviewScreen = () => {
     setConfirmVisible(false)
     setIsSaving(true)
     try {
-      const items = rows.map((r) => ({
+      const items = chosen.map((r) => ({
         type: r.type,
         amount: parseFloat(r.amountText),
         date: r.date,
@@ -404,7 +430,7 @@ const BatchReviewScreen = () => {
           </Text>
           <Money amount={netTotal} variant="display" tone="auto" signed style={{ fontSize: 44 }} />
           <Text variant="caption2" color="tertiaryLabel" style={{ textTransform: 'uppercase', letterSpacing: 1.6 }}>
-            {fromChat ? chatStrings.checkedLabel(chosen.length) : strings.totalLabel.replace(':', '')}
+            {chatStrings.checkedLabel(chosen.length)}
           </Text>
         </View>
 
@@ -450,7 +476,7 @@ const BatchReviewScreen = () => {
 
         {rows.map((row, index) => {
           const on = isOn(row)
-          const valid = fromChat ? !on || rowValid(row) : isValidAmount(row.amountText)
+          const valid = !on || rowValid(row)
           const tone = row.type === 'i' ? colors.income : colors.expense
           const fill = row.type === 'i' ? colors.incomeFill : colors.expenseFill
           const entering = FadeInDown.delay(Math.min(index, 8) * 40).duration(260).easing(Easing.out(Easing.cubic))
@@ -502,24 +528,18 @@ const BatchReviewScreen = () => {
                       style={{ flex: 1, ...font('600'), fontSize: 26, lineHeight: 37, letterSpacing: -0.5, fontVariant: ['tabular-nums'], color: valid ? colors.label : colors.danger, paddingVertical: 2 }}
                     />
                   </View>
-                  {fromChat ? (
-                    <HapticPressable
-                      haptic="none"
-                      hitSlop={10}
-                      onPress={() => togglePick(row.localKey)}
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked: on }}
-                      accessibilityLabel={row.description || row.amountText}
-                    >
-                      <Icon name={on ? 'checkmark.circle.fill' : 'circle'} md={on ? 'check_circle' : 'radio_button_unchecked'} size={24} color={on ? colors.tint : colors.tertiaryLabel} />
-                    </HapticPressable>
-                  ) : (
-                    <HapticPressable haptic="none" hitSlop={10} onPress={() => removeRow(row.localKey)} accessibilityLabel="Delete">
-                      <Icon name="trash" md="delete" size={18} color={colors.danger} />
-                    </HapticPressable>
-                  )}
+                  <HapticPressable
+                    haptic="none"
+                    hitSlop={10}
+                    onPress={() => togglePick(row.localKey)}
+                    accessibilityRole="checkbox"
+                    accessibilityState={{ checked: on }}
+                    accessibilityLabel={row.description || row.amountText}
+                  >
+                    <Icon name={on ? 'checkmark.circle.fill' : 'circle'} md={on ? 'check_circle' : 'radio_button_unchecked'} size={24} color={on ? colors.tint : colors.tertiaryLabel} />
+                  </HapticPressable>
                 </View>
-                {fromChat && dupes.has(row.draftId) ? (
+                {dupes.has(dupKey(row)) ? (
                   <Text variant="caption" weight="bold" style={{ color: colors.warning, marginTop: -space.s }}>{chatStrings.duplicate}</Text>
                 ) : null}
 
@@ -575,13 +595,13 @@ const BatchReviewScreen = () => {
           right: 0,
           bottom: 0,
           paddingHorizontal: gutter,
-          paddingTop: space.m,
+          paddingTop: space.xxl,
           paddingBottom: Math.max(insets.bottom, space.l),
-          ...(fromChat ? { paddingTop: space.xxl, experimental_backgroundImage: colors.footerFade } : {}),
+          experimental_backgroundImage: colors.footerFade,
         }}
       >
         <Button
-          title={fromChat ? (chosen.length ? chatStrings.saveBtn(chosen.length) : chatStrings.saveNone) : strings.confirmBtn(rows.length)}
+          title={chosen.length ? (fromChat ? chatStrings.saveBtn(chosen.length) : strings.confirmBtn(chosen.length)) : chatStrings.saveNone}
           icon="checkmark"
           iconMd="check"
           loading={isSaving}
@@ -623,7 +643,7 @@ const BatchReviewScreen = () => {
         setModalVisible={setConfirmVisible}
         onPressConfirm={handleConfirm}
         title={strings.confirmModalTitle}
-        description={strings.confirmModalBody(rows.length, batchAccountName)}
+        description={strings.confirmModalBody(chosen.length, batchAccountName)}
         confirmButtonLabel={strings.confirmModalBtn}
       />
     </View>
