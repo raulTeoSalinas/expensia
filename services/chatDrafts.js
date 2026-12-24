@@ -1,0 +1,152 @@
+import { queryOneSQL, querySQL } from './db'
+import { matchesId } from './aiContext'
+import Category from '@utils/category'
+
+// The chat's drafts (contract: side-session notes, contrato-chat-borradores.md). The server only
+// proposes a transaction; the app shows it, the user confirms, and the app saves it its usual way.
+// Every id in a draft is the server's: an account's or custom category's backendId, a
+// transaction's backendId. Global categories use the same id on both sides.
+
+/** What the request tells the server: this app shows drafts */
+export const CHAT_FEATURES = ['drafts']
+
+/** The id of the newest message carrying a draft: only its card can still be answered */
+export function latestDraftId(messages) {
+  for (let i = messages.length - 1; i >= 0; i--) if (messages[i].draft) return messages[i].id
+  return null
+}
+
+/**
+ * What the next request says about a draft. A newer draft replaced an older unanswered one,
+ * which was never saved and can't be anymore: "cancelled".
+ */
+export function draftStatusOf(message, latestId) {
+  if (message.draftStatus) return message.draftStatus
+  return message.id === latestId ? 'pending' : 'cancelled'
+}
+
+/** A message as the API takes it: a draft goes back as it came, with its status */
+export function toApiMessage(message, latestId) {
+  const base = { role: message.role, content: message.content }
+  if (message.role !== 'assistant' || !message.draft) return base
+  return { ...base, draft: message.draft, draftStatus: draftStatusOf(message, latestId) }
+}
+
+/**
+ * The local rows for a draft transaction's server ids. `complete` is false when its account or
+ * category isn't on this phone (deleted, or the sync is behind): the form opens to pick it.
+ */
+export function localRefs(tx, accounts, customCats) {
+  const account = accounts.find((a) => matchesId(a, tx.accountId)) ?? null
+  const custom = tx.customCategoryId ? customCats.find((c) => matchesId(c, tx.customCategoryId)) ?? null : null
+  const categoryOk = tx.customCategoryId ? !!custom : Category.some((c) => c.id === tx.globalCategoryId)
+  return { account, custom, complete: !!account && categoryOk }
+}
+
+/** The values addTransaction / editTransaction take, with local ids (refs from localRefs) */
+export function localValues(tx, refs) {
+  return {
+    type: tx.type,
+    amount: String(tx.amount),
+    accountId: refs.account.id,
+    date: tx.date,
+    globalCategoryId: tx.customCategoryId ? null : tx.globalCategoryId,
+    customCategoryId: refs.custom?.id ?? null,
+    description: tx.description ?? '',
+  }
+}
+
+/** The accounts and custom categories as they are on this phone now, e.g. right after a sync */
+export async function freshLists() {
+  const [accounts, customCats] = await Promise.all([
+    querySQL('SELECT * FROM accounts'),
+    querySQL('SELECT * FROM custom_categories'),
+  ])
+  return { accounts, customCats }
+}
+
+/** The local transaction the server calls `backendId`, or null when it isn't on this phone */
+export function findByBackendId(backendId) {
+  return queryOneSQL('SELECT * FROM transactions WHERE backendId = ?', [backendId])
+}
+
+/** Whether a draft for a new transaction was already saved: its id is the row's id */
+export async function createdAlready(draftId) {
+  return !!(await queryOneSQL('SELECT id FROM transactions WHERE id = ?', [draftId]))
+}
+
+const cents = (n) => Math.round(Number(n) * 100)
+const serverId = (row) => row?.backendId ?? (row ? String(row.id) : null)
+
+// A local row in the draft's terms: server ids for its account and custom category
+function asServer(row, accounts, customCats) {
+  const account = accounts.find((a) => String(a.id) === String(row.accountId))
+  const custom = row.customCategoryId ? customCats.find((c) => String(c.id) === String(row.customCategoryId)) : null
+  return {
+    type: row.type,
+    amount: row.amount,
+    date: row.date,
+    description: row.description ?? '',
+    accountId: serverId(account),
+    globalCategoryId: row.globalCategoryId ?? null,
+    customCategoryId: row.customCategoryId ? serverId(custom) : null,
+  }
+}
+
+const FIELDS = ['type', 'amount', 'date', 'description', 'accountId', 'globalCategoryId', 'customCategoryId']
+const same = (key, a, b) =>
+  key === 'amount' ? cents(a) === cents(b) : key === 'description' ? (a ?? '').trim() === (b ?? '').trim() : (a ?? null) === (b ?? null)
+
+/**
+ * Whether a local row has `expected`'s values (a draft's `before`, or its `changes`), in server
+ * ids. `only` limits the check to some fields.
+ */
+export function rowMatches(row, expected, accounts, customCats, only = FIELDS) {
+  if (!row || !expected) return false
+  const mine = asServer(row, accounts, customCats)
+  return only.every((key) => same(key, mine[key], expected[key]))
+}
+
+/** Whether an edit draft's changes are in the row now (saved from its card or from the form) */
+export function changesApplied(row, changes, accounts, customCats) {
+  const keys = Object.keys(changes ?? {}).filter((k) => FIELDS.includes(k))
+  return keys.length > 0 && rowMatches(row, changes, accounts, customCats, keys)
+}
+
+/** The form's route params for a draft transaction: the ones the voice flow uses, in server ids */
+export function formParams(tx) {
+  const params = {
+    typeTrans: tx.type,
+    prefillAmount: String(tx.amount),
+    prefillAccountId: tx.accountId ?? undefined,
+    prefillGlobalCategoryId: tx.customCategoryId ? undefined : tx.globalCategoryId ?? undefined,
+    prefillCustomCategoryId: tx.customCategoryId ?? undefined,
+    prefillDate: tx.date ?? undefined,
+    prefillDescription: tx.description ?? '',
+  }
+  Object.keys(params).forEach((k) => params[k] === undefined && delete params[k])
+  return params
+}
+
+const CHANGE_PARAMS = {
+  type: 'typeTrans',
+  amount: 'prefillAmount',
+  accountId: 'prefillAccountId',
+  globalCategoryId: 'prefillGlobalCategoryId',
+  customCategoryId: 'prefillCustomCategoryId',
+  date: 'prefillDate',
+  description: 'prefillDescription',
+}
+
+/**
+ * The edit form's params for only what an edit draft changes. Its row changed since the draft, so
+ * the form keeps the row as it is now and lays the proposed change on top, never older values.
+ */
+export function changeParams(changes = {}) {
+  const params = {}
+  for (const [key, param] of Object.entries(CHANGE_PARAMS)) {
+    if (key in changes && changes[key] != null) params[param] = String(changes[key])
+  }
+  if ('description' in changes) params.prefillDescription = changes.description ?? ''
+  return params
+}
