@@ -56,3 +56,8 @@ export async function guestNoticeHidden() {
 export async function hideGuestNotice() {
   await AsyncStorage.setItem(HIDE_KEY, String(Date.now() + HIDE_MS)).catch(() => {})
 }
+
+/** The invisible account is gone (deleted): no more reminders or Home card for it */
+export async function forgetSaveAccount() {
+  await AsyncStorage.multiRemove([KEY, HIDE_KEY])
+}

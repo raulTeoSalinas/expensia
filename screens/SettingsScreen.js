@@ -59,7 +59,7 @@ const SettingsScreen = () => {
   const colors = useColors()
   const { preference, setPreference } = useTheme()
   const { user, editUserLanguage, updateUserName, togglePrivacy, deleteUser } = use(ExpensiaContext)
-  const { isLoggedIn, backendUser, logout } = useAuth()
+  const { isLoggedIn, backendUser, logout, guest, endGuestSession } = useAuth()
   const syncing = useSyncing() && isLoggedIn
   const needsVerification = isLoggedIn && backendUser?.emailVerified === false
   const strings = useTranslation()
@@ -250,6 +250,34 @@ const SettingsScreen = () => {
     }
     haptics.success()
     await resetDevice()
+  }
+
+  // Deleting the invisible account (pay first, account later; App Store rule 5.1.1(v)). Apple keeps
+  // charging the subscription, so the confirmation says so and offers to manage it. Once the server
+  // has deleted it the session and the purchase token go; the data on this iPhone stays.
+  const deleteGuestNow = async () => {
+    if (deletingAccount || !guest?.id) return
+    setDeletingAccount(true)
+    const { errorType } = await deleteAccount(guest.id)
+    if (errorType) {
+      setDeletingAccount(false)
+      haptics.error()
+      const reason = errorType === ErrorType.NETWORK || errorType === ErrorType.SERVER ? t.deleteAccountFailedNetwork : t.deleteAccountFailed
+      showAlert(t.deleteAccountFailedTitle, reason)
+      return
+    }
+    await endGuestSession()
+    setDeletingAccount(false)
+    haptics.success()
+  }
+  const confirmGuestDelete = () => {
+    if (deletingAccount) return
+    haptics.warning()
+    showAlert(t.deleteAccountModalTitle, tGuest.deleteBody, [
+      { text: strings.modalDelete.cancelBtn, style: 'cancel' },
+      { text: tPro.manage, onPress: () => manage().catch(() => {}) },
+      { text: t.deleteAccount, style: 'destructive', onPress: () => void deleteGuestNow() },
+    ])
   }
 
   // Who is using the app and where their data lives (this phone, or the account's email)
@@ -524,6 +552,20 @@ const SettingsScreen = () => {
           />
         ) : null}
       </Group>
+
+      {isGuest ? (
+        <Group>
+          <ListRow
+            leading={<Badge icon="person.crop.circle.badge.xmark" md="person_remove" color={colors.danger} />}
+            title={t.deleteAccount}
+            subtitle={tGuest.deleteSub}
+            destructive
+            trailing={deletingAccount ? checkingSpinner : null}
+            haptic="none"
+            onPress={confirmGuestDelete}
+          />
+        </Group>
+      ) : null}
 
       {isLoggedIn ? (
         <Group>

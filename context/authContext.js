@@ -7,6 +7,7 @@ import { fetchSubscription, hasPro, subscriptionKey } from '../services/subscrip
 import Toast from 'react-native-toast-message'
 import { es, en } from '../utils/languages'
 import { onForeground } from '../utils/foreground'
+import { forgetSaveAccount } from '@utils/saveAccount'
 import { showAlert } from '../utils/keyboard'
 
 // How long signing in waits for the plan before syncing anyway (a slow /me must not hold the sync)
@@ -212,6 +213,16 @@ export function AuthContextProvider({ children }) {
     setGuest(user)
   }
 
+  // The invisible account was deleted on the server: forget its session and its purchase token.
+  // The data on this iPhone stays, as data without an account (no data owner was ever set).
+  async function endGuestSession() {
+    await authService.clearAuth()
+    await authService.forgetPurchaseToken().catch(() => {})
+    await forgetSaveAccount().catch(() => {})
+    setGuest(null)
+    qc.invalidateQueries()
+  }
+
   // Upload what this device made without a session, then pull the account. What could not go
   // up stays marked and is tried again on the next foreground, as with any sync. The plan comes
   // first: an account without Pro (plans enforced) has no sync, so nothing says "syncing" and
@@ -251,7 +262,7 @@ export function AuthContextProvider({ children }) {
 
   return (
     <AuthContext.Provider
-      value={{ isLoggedIn, backendUser, guest, loading, startSession, startGuestSession, refreshUser, logout, needsOnboarding, onboardingPending, finishOnboarding }}
+      value={{ isLoggedIn, backendUser, guest, loading, startSession, startGuestSession, endGuestSession, refreshUser, logout, needsOnboarding, onboardingPending, finishOnboarding }}
     >
       {children}
     </AuthContext.Provider>

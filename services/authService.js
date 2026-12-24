@@ -39,6 +39,11 @@ export async function retirePurchaseToken(userId) {
   if (stored && userId && stored.toLowerCase() === String(userId).toLowerCase()) await SecureStore.deleteItemAsync(KEYS.PURCHASE_TOKEN)
 }
 
+/** The invisible account was deleted: the next purchase without an account gets a new UUID */
+export async function forgetPurchaseToken() {
+  await SecureStore.deleteItemAsync(KEYS.PURCHASE_TOKEN)
+}
+
 /** After a claim: the invisible account's id is the token from then on (a restore may bring another) */
 export async function setPurchaseToken(token) {
   if (token) await SecureStore.setItemAsync(KEYS.PURCHASE_TOKEN, String(token))
