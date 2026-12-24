@@ -1,10 +1,9 @@
 import { querySQL } from './db'
-import { localRefs, localValues } from './chatDrafts'
 import { matchesId } from './aiContext'
 
 // A batch of drafts from the chat: a ticket with several purchases, a bank screenshot or a PDF
 // statement (proposal: propuesta-chat-voz-fotos-lotes.md, section 3). Every draft is a `create`
-// with the usual shape; the user checks the ones to keep in the review sheet, and each is saved with
+// with the usual shape; the user checks the ones to keep in the batch review (screens/BatchReviewScreen), and each is saved with
 // its draft's id as the row's id (the server's clientId), so a second save adds nothing.
 
 const cents = (n) => Math.round(Number(n) * 100)
@@ -83,22 +82,6 @@ export async function duplicateIds(drafts, accounts) {
     }
   }
   return dupes
-}
-
-/**
- * The rows to save for these drafts, with local ids, and the drafts whose account or category isn't
- * on this phone, or whose amount or date doesn't work (those open the form instead)
- */
-export function batchRows(drafts, accounts, customCats) {
-  const rows = []
-  const incomplete = new Set()
-  for (const d of drafts) {
-    const tx = d.transaction ?? {}
-    const refs = localRefs(tx, accounts, customCats)
-    if (!refs.complete || !(Number(tx.amount) > 0) || dayOf(tx.date) == null) incomplete.add(d.id)
-    else rows.push({ id: d.id, ...localValues(tx, refs) })
-  }
-  return { rows, incomplete }
 }
 
 /**

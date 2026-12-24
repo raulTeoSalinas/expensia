@@ -148,8 +148,8 @@ function stripMarkdown(text) {
 }
 
 // What the API's code says about a file it refused (contrato-chat-imagenes-lotes-pdf.md, errors);
-// null when it isn't about the file
-function attachmentProblem(code, t) {
+// null when it isn't about the file. A statement's problems read as the IA screen's (`pdfText`).
+function attachmentProblem(code, t, pdfText) {
   switch (code) {
     case 'attachment_unsupported':
       return t.unsupported
@@ -158,11 +158,11 @@ function attachmentProblem(code, t) {
     case 'pdf_too_many_pages':
       return t.pdfTooLong(20)
     case 'pdf_password':
-      return t.pdfLocked
+      return pdfText.bankPdfLocked
     case 'pdf_unreadable':
-      return t.pdfUnreadable
+      return pdfText.bankPdfUnreadable
     case 'statement_too_long':
-      return t.statementTooLong
+      return pdfText.bankPdfTooLong
     default:
       return null
   }
@@ -459,7 +459,7 @@ const ChatScreen = () => {
   }
 
   // ─── Attach: Cámara / Fotos / Archivo (PDF) ─────────────────────────────────
-  const pickers = useChatAttachment(t.attach)
+  const pickers = useChatAttachment(t.attach, strings.iaTransactionsScreen)
   const pick = async (source) => {
     setAttaching(true)
     try {
@@ -824,7 +824,7 @@ const ChatScreen = () => {
   }
 
   // ─── Batches ─────────────────────────────────────────────────────────────────
-  // Revisar opens the review sheet (screens/ChatBatchScreen); what it saved comes back here, and
+  // Revisar opens the batch review (screens/BatchReviewScreen); what it saved comes back here, and
   // the card says "Guardados N de M". The next request echoes the status and the saved ids.
   const reviewBatch = (message) => {
     Keyboard.dismiss()
@@ -836,7 +836,7 @@ const ChatScreen = () => {
           prev.map((m) => (m.id === message.id ? { ...m, savedIds: ids, ...(ids.length ? { draftStatus: 'confirmed' } : {}) } : m)),
         ),
     })
-    router.push({ pathname: '/chat-batch', params: { batchKey: key } })
+    router.push({ pathname: '/batch-review', params: { batchKey: key } })
   }
 
   const renderBatch = (message) => (
@@ -999,7 +999,7 @@ const ChatScreen = () => {
       haptics.error()
       setMessages((prev) => prev.filter((m) => m.id !== userMsg.id))
       // A file the server can't take (too big, locked, too many pages) stays out; the text comes back
-      const fileProblem = attachmentProblem(errorCode, t.attach)
+      const fileProblem = attachmentProblem(errorCode, t.attach, strings.iaTransactionsScreen)
       if (!fileProblem) reopen()
       if (!resend) {
         setInputText((current) => current || content)

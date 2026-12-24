@@ -1,15 +1,9 @@
 import { useState } from 'react'
-import * as ImagePicker from 'expo-image-picker'
-import * as DocumentPicker from 'expo-document-picker'
-import * as FileSystem from 'expo-file-system/legacy'
 import { callAPI } from '../services/apiService'
 import { aiContextBody } from '../services/aiContext'
 import { throwIfPlanError } from '../services/subscriptionService'
 import { formatLocalDate } from '@utils/dates'
-
-async function readAsBase64(uri) {
-  return FileSystem.readAsStringAsync(uri, { encoding: FileSystem.EncodingType.Base64 })
-}
+import { imageBase64, pickImage, pickPdf, readAsBase64 } from '../services/mediaPicker'
 
 // The API takes request bodies up to 25 MB on its AI routes (expensia-api README) and base64 adds a
 // third, so a file over ~18 MB can only come back as 413. Refuse it before reading it into memory.
@@ -56,28 +50,13 @@ export function useBankScreenshot() {
   // source: 'camera' | 'gallery' (a screenshot) | 'pdf' (an account statement)
   const pickAndParse = async (source, negativeSign) => {
     if (source === 'pdf') {
-      const doc = await DocumentPicker.getDocumentAsync({ type: 'application/pdf', copyToCacheDirectory: true })
-      if (doc.canceled) return null
-      const file = doc.assets[0]
-      if (file.size != null && file.size > MAX_PDF_BYTES) throw new Error('pdf_too_big')
+      const file = await pickPdf({ maxBytes: MAX_PDF_BYTES })
+      if (!file) return null
       return parse(await readAsBase64(file.uri), 'application/pdf', negativeSign, file.name ?? 'statement.pdf')
     }
-
-    let result
-    if (source === 'camera') {
-      const { granted } = await ImagePicker.requestCameraPermissionsAsync()
-      if (!granted) throw new Error('camera_permission_denied')
-      result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.7, base64: true })
-    } else {
-      const { granted } = await ImagePicker.requestMediaLibraryPermissionsAsync()
-      if (!granted) throw new Error('gallery_permission_denied')
-      result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7, base64: true })
-    }
-    if (result.canceled) return null
-
-    const asset = result.assets[0]
-    const b64 = asset.base64 ?? (await readAsBase64(asset.uri))
-    return parse(b64, asset.mimeType ?? 'image/jpeg', negativeSign)
+    const asset = await pickImage(source === 'camera' ? 'camera' : 'gallery')
+    if (!asset) return null
+    return parse(await imageBase64(asset), asset.mimeType ?? 'image/jpeg', negativeSign)
   }
 
   return { isLoading, pickAndParse }
