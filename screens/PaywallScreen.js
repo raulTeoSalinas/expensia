@@ -33,10 +33,10 @@ const BENEFIT_ICONS = {
   mcp: { name: 'bubble.left.and.text.bubble.right.fill', md: 'forum' },
 }
 // With Expensia in AI assistants on (constants/features), voice and photo share a line
-// ("Dicta o tómale foto a tu ticket") and the MCP takes the freed one: still five lines. They go
-// in the demo's order, so the lit line walks down the list: the app's scenes first (capture,
-// statement, chat with its credits), the MCP's last
-const BENEFITS = MCP_ENABLED ? ['capture', 'pdf', 'sync', 'credits', 'mcp'] : ['voice', 'photo', 'pdf', 'sync', 'credits']
+// ("Dicta o tómale foto a tu ticket") and the MCP takes the freed one: still five lines. The demo
+// plays them in this order (backup has no scene), so the lit line walks down the list, ending on
+// the orb's credits with the chat
+const BENEFITS = MCP_ENABLED ? ['capture', 'pdf', 'sync', 'mcp', 'credits'] : ['voice', 'photo', 'pdf', 'sync', 'credits']
 // The benefits each entry leads with: its own, and for the AI features the credits right after
 const LEADS = MCP_ENABLED
   ? { voice: ['capture', 'credits'], photo: ['capture', 'credits'], pdf: ['pdf', 'credits'], chat: ['credits'], sync: ['sync'], mcp: [] }

@@ -19,10 +19,12 @@ import { easeOutFn } from './motion'
 //   1. Said: the microphone pulses, a voice wave plays, "Café 85" types itself.
 //   2. Photographed: a receipt is framed, a flash takes it and a scan line reads it.
 //   3. Imported: a bank statement is read and several expenses land in the list at once.
-//   4. Asked: a question types itself, the orb thinks and answers with an amount.
-//   5. Elsewhere (only with the MCP switch on): in a neutral chat frame labeled "In ChatGPT,
+//   4. Elsewhere (only with the MCP switch on): in a neutral chat frame labeled "In ChatGPT,
 //      Claude and more", a question gets Expensia's summary card as the answer; every other loop, a
 //      request to record an expense gets Expensia's "Registrado" line instead.
+//   5. Asked (4th with the switch off): a question types itself, the orb thinks and answers with
+//      an amount. Last, like its line ("300 créditos de IA al mes") at the bottom of the list.
+// The scenes go in the order of the paywall's benefits, so the lit line walks down the list.
 // One clock (0 → 1) drives every part on the UI thread; each scene reads its own share of it,
 // and each part its own window of that share. The paywall shares the clock to light the
 // benefit the scene shows. Below FULL_MIN there is no room for the list: one row, where each
@@ -30,9 +32,10 @@ import { easeOutFn } from './motion'
 const VOICE = 0
 const PHOTO = 1
 const STATEMENT = 2
-const CHAT = 3
-const MCP = 4
-// The fifth scene plays only with the MCP switch on; off, the loop is the four of today
+// The MCP's scene plays only with the switch on, before the chat; off, the loop is the four of
+// today (its index then points past the loop, where nothing plays)
+const MCP = MCP_ENABLED ? 3 : 99
+const CHAT = MCP_ENABLED ? 4 : 3
 const SCENES = MCP_ENABLED ? 5 : 4
 const SCENE_MS = 4500
 const LOOP_MS = SCENE_MS * SCENES
@@ -794,7 +797,7 @@ export default function ProDemo({ height, clock, running }) {
     const cards = full
       ? Math.max(under(local(t, VOICE), 0.6, 0.72), under(local(t, PHOTO), 0.6, 0.72), under(local(t, STATEMENT), 0.42, 0.72))
       : Math.max(under(local(t, VOICE), 0.6, 0.92), under(local(t, PHOTO), 0.6, 0.92), under(local(t, STATEMENT), 0.42, 0.92), under(local(t, CHAT), 0.6, 0.92))
-    // The fifth scene has its own label where the badge is, all the way through
+    // The MCP's scene has its own label where the badge is, all the way through
     const elsewhere = MCP_ENABLED ? under(local(t, MCP), 0, 0.94) : 0
     return { opacity: 1 - Math.max(cards, elsewhere) }
   })
