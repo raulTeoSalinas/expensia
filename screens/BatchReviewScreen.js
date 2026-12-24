@@ -1,4 +1,4 @@
-import { use, useEffect, useState } from 'react'
+import { use, useEffect, useRef, useState } from 'react'
 import { ScrollView, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Animated, { Easing, FadeInDown, FadeOut, LinearTransition } from 'react-native-reanimated'
@@ -8,6 +8,7 @@ import ModalDate from '@components/ModalDate'
 import ModalSelectCategory from '@components/ModalSelectCategory'
 import ModalConfirm from '@components/ModalConfirm'
 import ModalSelect from '@components/ModalSelect'
+import AccountTile from '@components/AccountTile'
 import { signedAmount } from '@components/AccountSheet'
 import { Button, ColorTile, Glass, HapticPressable, Icon, Money, formatMoney, screenBackground, useKeyboardDone } from '@components/ui'
 import Category from '@utils/category'
@@ -20,12 +21,14 @@ import { formatDayHeader, formatLocalDate } from '@utils/dates'
 import { showAlert } from '@utils/keyboard'
 import { matchesId } from '../services/aiContext'
 import { adjustmentDelta, freshLists } from '../services/chatDrafts'
-import { duplicateIds, isCardPayment, savedIds, statementCheck, statementTarget } from '../services/chatBatch'
-import { categoryColor, categoryInk, inkOn } from '@theme/colors'
+import { closingFor, duplicateIds, isCardPayment, localDuplicates, savedIds, statementCheck, statementTarget } from '../services/chatBatch'
+import { accountColorMap, accountInk, categoryColor, categoryInk, inkOn } from '@theme/colors'
 import { useColors } from '@context/themeContext'
 import { font, gutter, radius, space } from '@theme/tokens'
 
 const NO_DRAFTS = []
+// The account picker's target when it moves the whole batch (otherwise a row's localKey)
+const WHOLE_BATCH = 'whole-batch'
 
 function MetaChip({ icon, md, children, onPress, tone }) {
   const colors = useColors()
@@ -99,6 +102,10 @@ async function offerStatementAdjustment(statement, statementAccount, addTransact
 // server's clientId), so a second save adds nothing. What looks already recorded comes unchecked
 // ("Ya registrado"); a card's payment is listed, to be recorded as a transfer, and can't be checked;
 // a statement's closing balance is compared with the account's. onSaved gets the ids saved.
+//
+// Either way the account row at the top moves the whole batch to another account. From the chat that
+// checks duplicates again against it, on this phone only (the server's flag was for the first
+// account), and compares the statement with its balance.
 const BatchReviewScreen = () => {
   const colors = useColors()
   const insets = useSafeAreaInsets()
@@ -118,6 +125,10 @@ const BatchReviewScreen = () => {
   const [handoff] = useState(() => peek(handoffKey) ?? (fromChat ? {} : []))
   useEffect(() => () => release(handoffKey), [handoffKey])
   const accountId = accountIdParam != null && /^\d+$/.test(String(accountIdParam)) ? Number(accountIdParam) : accountIdParam
+  // The IA import's account, until the user moves the batch to another
+  const [batchAccountId, setBatchAccountId] = useState(accountId)
+  const batchAccount = fromChat ? null : accounts.find((a) => String(a.id) === String(batchAccountId)) ?? null
+  const batchAccountName = batchAccount?.name ?? accountName
 
   // Resolve backend category ids to local objects once on mount
   const [rows, setRows] = useState(() =>
@@ -150,8 +161,13 @@ const BatchReviewScreen = () => {
   const [dupes, setDupes] = useState(() => new Set((drafts ?? []).filter((d) => d.possibleDuplicate).map((d) => String(d.id))))
   const [saved, setSaved] = useState(() => new Set())
   const [accountRowKey, setAccountRowKey] = useState(null)
+  // Once the batch is moved, its duplicates are this phone's against the new account only
+  const moved = useRef(false)
+  const dupesNow = useRef(dupes)
+  dupesNow.current = dupes
+  const recheck = useRef(0)
   useEffect(() => {
-    if (!drafts || !accounts.length) return
+    if (!drafts || !accounts.length || moved.current) return
     let live = true
     duplicateIds(drafts, accounts)
       .then((ids) => live && setDupes(new Set([...ids].map(String))))
@@ -175,6 +191,36 @@ const BatchReviewScreen = () => {
     row.accountPick != null ? accounts.find((a) => a.id === row.accountPick) ?? null : accounts.find((a) => matchesId(a, row.accountRef)) ?? null
   const isSaved = (row) => fromChat && saved.has(row.draftId)
   const isOn = (row) => !fromChat || (!row.payment && !saved.has(row.draftId) && (row.picked ?? !dupes.has(row.draftId)))
+  // Chat: duplicates again once rows change account, against the rows' new accounts, on this
+  // phone only. A check set by hand stays, unless that row's duplicate state changed.
+  const recheckDupes = (next) => {
+    moved.current = true
+    const items = next
+      .filter((r) => !r.payment)
+      .map((r) => ({ id: r.draftId, type: r.type, amount: parseFloat(r.amountText), date: r.date, accountId: accountOf(r)?.id ?? null }))
+    const token = ++recheck.current
+    localDuplicates(items, drafts.map((d) => d.id))
+      .then((found) => {
+        if (token !== recheck.current) return
+        const before = dupesNow.current
+        setRows((prev) => prev.map((r) => (r.draftId && before.has(r.draftId) !== found.has(r.draftId) ? { ...r, picked: null } : r)))
+        setDupes(found)
+      })
+      .catch(() => {})
+  }
+
+  // The whole batch to another account (the IA import's, or every chat row's), or one chat row
+  const moveRows = (account, key) => {
+    haptics.selection()
+    if (!fromChat) {
+      setBatchAccountId(account.id)
+      return
+    }
+    const next = rows.map((r) => (key == null || r.localKey === key ? { ...r, accountPick: account.id } : r))
+    setRows(next)
+    recheckDupes(next)
+  }
+
   const togglePick = (key) => {
     haptics.selection()
     setRows((prev) => prev.map((r) => (r.localKey === key ? { ...r, picked: !isOn(r) } : r)))
@@ -235,13 +281,23 @@ const BatchReviewScreen = () => {
   const sharedAccount = rowAccountIds.length === 1 && rowAccountIds[0] != null ? accounts.find((a) => a.id === rowAccountIds[0]) : null
   // Chat: the statement's closing balance against the account once the checked rows are saved
   const statement = fromChat ? handoff.statement ?? null : null
-  const statementAccount = statement ? accounts.find((a) => matchesId(a, statement.accountId)) ?? null : null
+  const statementHome = statement ? accounts.find((a) => matchesId(a, statement.accountId)) ?? null : null
+  const statementAccount = statement ? sharedAccount ?? statementHome : null
+  // Its closing balance as the batch's account reads it (a card's debt negative)
+  const statementHere =
+    statement && statementAccount
+      ? { ...statement, closingBalance: closingFor(statement, statementAccount, statementHome?.isCC), isCreditCard: !!statementAccount.isCC }
+      : statement
   const check = statementCheck(
-    statement,
+    statementHere,
     statementAccount,
     statementAccount?.amount,
     chosen.map((r) => ({ transaction: { type: r.type, amount: parseFloat(r.amountText) } })),
   )
+
+  // The account row: the batch's account, or what to say when the chat's rows go to several (or none)
+  const headerAccount = fromChat ? sharedAccount : batchAccount
+  const headerFallback = !fromChat ? accountName : rowAccountIds.every((id) => id == null) ? chatStrings.pickAccount : strings.severalAccounts
 
   const categoryLabel = (row) => (row.category ? (lang === 'en' ? row.category.nameEN : row.category.nameES) : strings.noCategory)
 
@@ -257,7 +313,7 @@ const BatchReviewScreen = () => {
         globalCategoryId: r.category && !r.category.isCustom ? r.category.id : null,
         customCategoryId: r.category?.isCustom ? r.category.id : null,
       }))
-      await addTransactionsBulk(items, accountId)
+      await addTransactionsBulk(items, batchAccountId)
       haptics.success()
       router.dismissAll()
     } catch {
@@ -284,7 +340,7 @@ const BatchReviewScreen = () => {
         })),
       )
       haptics.success()
-      await offerStatementAdjustment(statement, statementAccount, addTransaction, translation.walletScreen)
+      await offerStatementAdjustment(statementHere, statementAccount, addTransaction, translation.walletScreen)
       handoff.onSaved?.([...new Set([...saved, ...result.saved.map(String), ...result.existing.map(String)])])
       router.back()
     } catch {
@@ -313,13 +369,37 @@ const BatchReviewScreen = () => {
         {/* Summary */}
         <View style={{ alignItems: 'center', gap: 4, paddingBottom: space.s }}>
           <Text variant="caption2" color="secondaryLabel" style={{ textTransform: 'uppercase', letterSpacing: 1.6, textAlign: 'center' }}>
-            {fromChat ? chatStrings.subtitle(savableRows.length, sharedAccount?.name) : strings.subtitle(rows.length, accountName)}
+            {fromChat ? chatStrings.subtitle(savableRows.length, sharedAccount?.name) : strings.subtitle(rows.length, batchAccountName)}
           </Text>
           <Money amount={netTotal} variant="display" tone="auto" signed style={{ fontSize: 44 }} />
           <Text variant="caption2" color="tertiaryLabel" style={{ textTransform: 'uppercase', letterSpacing: 1.6 }}>
             {fromChat ? chatStrings.checkedLabel(chosen.length) : strings.totalLabel.replace(':', '')}
           </Text>
         </View>
+
+        {/* The batch's account: moves every row to another */}
+        <Glass radius={radius.xxl} style={{ paddingHorizontal: space.xl }}>
+          <HapticPressable
+            haptic="light"
+            pressScale={0.98}
+            onPress={() => setAccountRowKey(WHOLE_BATCH)}
+            accessibilityRole="button"
+            style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, paddingVertical: space.m }}
+          >
+            {headerAccount ? (
+              <AccountTile color={accountColorMap(accounts).get(headerAccount.id) ?? colors.surfaceStrong} size={36} icon={headerAccount.icon} iconSize={17} ink={accountInk(headerAccount)} />
+            ) : (
+              <ColorTile color={colors.surfaceStrong} size={36}>
+                <Icon name="building.columns" md="account_balance" size={17} color={colors.secondaryLabel} />
+              </ColorTile>
+            )}
+            <View style={{ flex: 1, gap: 1 }}>
+              <Text variant="caption" color="secondaryLabel">{strings.accountLabel}</Text>
+              <Text variant="body" weight="medium" numberOfLines={1}>{headerAccount?.name ?? headerFallback}</Text>
+            </View>
+            <Icon name="chevron.up.chevron.down" md="unfold_more" size={14} color={colors.tertiaryLabel} />
+          </HapticPressable>
+        </Glass>
 
         {check ? (
           <Glass radius={radius.xxl} style={{ padding: space.xl, gap: space.s }}>
@@ -496,25 +576,23 @@ const BatchReviewScreen = () => {
         }}
         type={editingRow?.type ?? 'e'}
       />
-      {fromChat ? (
-        <ModalSelect
-          modalVisible={accountRowKey != null}
-          setModalVisible={(v) => {
-            if (!v) setAccountRowKey(null)
-          }}
-          data={accounts}
-          selectedValue={accountRowKey ? accountOf(rows.find((r) => r.localKey === accountRowKey) ?? {}) : null}
-          handleSelectedModal={(a) => {
-            if (accountRowKey) updateRow(accountRowKey, { accountPick: a.id })
-          }}
-        />
-      ) : null}
+      <ModalSelect
+        modalVisible={accountRowKey != null}
+        setModalVisible={(v) => {
+          if (!v) setAccountRowKey(null)
+        }}
+        data={accounts}
+        selectedValue={accountRowKey === WHOLE_BATCH ? headerAccount ?? {} : accountRowKey ? accountOf(rows.find((r) => r.localKey === accountRowKey) ?? {}) ?? {} : {}}
+        handleSelectedModal={(a) => {
+          if (accountRowKey) moveRows(a, accountRowKey === WHOLE_BATCH ? null : accountRowKey)
+        }}
+      />
       <ModalConfirm
         modalVisible={confirmVisible}
         setModalVisible={setConfirmVisible}
         onPressConfirm={handleConfirm}
         title={strings.confirmModalTitle}
-        description={strings.confirmModalBody(rows.length, accountName)}
+        description={strings.confirmModalBody(rows.length, batchAccountName)}
         confirmButtonLabel={strings.confirmModalBtn}
       />
     </View>

@@ -44,44 +44,73 @@ export async function savedIds(ids) {
 }
 
 /**
- * The drafts that look already recorded on this phone: the same amount in the same account, two
- * days or less apart. Each existing row answers for one draft only, so two equal purchases on a
- * ticket against one recorded purchase leave the second one checked. The server's own
- * `possibleDuplicate` counts too: it may see rows this phone hasn't pulled yet.
+ * Which of these rows look already recorded on this phone: the same type and amount in the same
+ * account, two days or less apart. Each existing row answers for one only, so two equal purchases
+ * on a ticket against one recorded purchase leave the second one checked. A row is
+ * `{ id, type, amount, date, accountId }` with a local account id; `ignore` are ids that are no
+ * match (the batch's own drafts, once saved).
  */
-export async function duplicateIds(drafts, accounts) {
-  const dupes = new Set(drafts.filter((d) => d.possibleDuplicate).map((d) => d.id))
-  const withAccount = savable(drafts)
-    .map((d) => ({ d, account: accounts.find((a) => matchesId(a, d.transaction?.accountId)), day: dayOf(d.transaction?.date) }))
-    .filter((x) => x.account && x.day != null)
-  if (!withAccount.length) return dupes
+export async function localDuplicates(items, ignore = []) {
+  const dupes = new Set()
+  const ready = items.map((x) => ({ ...x, day: dayOf(x.date) })).filter((x) => x.accountId != null && x.day != null)
+  if (!ready.length) return dupes
 
-  const days = withAccount.map((x) => x.day)
-  const accountIds = [...new Set(withAccount.map((x) => String(x.account.id)))]
-  const draftIds = new Set(drafts.map((d) => String(d.id)))
+  const days = ready.map((x) => x.day)
+  const accountIds = [...new Set(ready.map((x) => String(x.accountId)))]
+  const skip = new Set(ignore.map(String))
   const rows = await querySQL(
     `SELECT id, accountId, amount, date, type FROM transactions
      WHERE accountId IN (${accountIds.map(() => '?').join(',')}) AND date >= ? AND date <= ?`,
     [...accountIds, isoOf(Math.min(...days) - 2 * DAY), `${isoOf(Math.max(...days) + 2 * DAY)}\uffff`],
   )
   const used = new Set()
-  for (const { d, account, day } of withAccount) {
-    if (dupes.has(d.id)) continue
+  for (const x of ready) {
     const match = rows.find(
       (r) =>
         !used.has(r.id) &&
-        !draftIds.has(String(r.id)) &&
-        String(r.accountId) === String(account.id) &&
-        r.type === d.transaction.type &&
-        cents(r.amount) === cents(d.transaction.amount) &&
-        Math.abs(dayOf(r.date) - day) <= 2 * DAY,
+        !skip.has(String(r.id)) &&
+        String(r.accountId) === String(x.accountId) &&
+        r.type === x.type &&
+        cents(r.amount) === cents(x.amount) &&
+        Math.abs(dayOf(r.date) - x.day) <= 2 * DAY,
     )
     if (match) {
       used.add(match.id)
-      dupes.add(d.id)
+      dupes.add(String(x.id))
     }
   }
   return dupes
+}
+
+/**
+ * The drafts that look already recorded, in the accounts the server gave them: the server's own
+ * `possibleDuplicate` (it may see rows this phone hasn't pulled yet) and this phone's rows
+ */
+export async function duplicateIds(drafts, accounts) {
+  const flagged = drafts.filter((d) => d.possibleDuplicate).map((d) => String(d.id))
+  const items = savable(drafts)
+    .filter((d) => !d.possibleDuplicate)
+    .map((d) => ({
+      id: d.id,
+      type: d.transaction?.type,
+      amount: d.transaction?.amount,
+      date: d.transaction?.date,
+      accountId: accounts.find((a) => matchesId(a, d.transaction?.accountId))?.id ?? null,
+    }))
+  const local = await localDuplicates(items, drafts.map((d) => d.id))
+  return new Set([...flagged, ...local])
+}
+
+/**
+ * The statement's closing balance for the account the batch goes to. `closingBalance` follows
+ * account.amount for the account the server read it for (a card's debt negative, `isCreditCard`),
+ * so moving the batch between a card and a liquid account turns the printed figure around.
+ */
+export function closingFor(statement, account, readAsCard) {
+  if (statement?.closingBalance == null || !account) return null
+  const wasCard = typeof statement.isCreditCard === 'boolean' ? statement.isCreditCard : !!readAsCard
+  const printed = wasCard ? -Number(statement.closingBalance) : Number(statement.closingBalance)
+  return account.isCC ? -printed : printed
 }
 
 /**

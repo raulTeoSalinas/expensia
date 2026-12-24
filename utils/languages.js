@@ -393,6 +393,8 @@ export const es = {
         noCategory: "Sin categoría",
         typeExpense: "Gasto",
         typeIncome: "Ingreso",
+        accountLabel: "Cuenta",
+        severalAccounts: "Varias cuentas",
     },
     transactionScreen: {
         adjustment: {
@@ -1553,6 +1555,8 @@ export const en = {
         noCategory: "No category",
         typeExpense: "Expense",
         typeIncome: "Income",
+        accountLabel: "Account",
+        severalAccounts: "Several accounts",
     },
     transactionScreen: {
         adjustment: {

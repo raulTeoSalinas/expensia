@@ -826,15 +826,48 @@ const ChatScreen = () => {
   // ─── Batches ─────────────────────────────────────────────────────────────────
   // Revisar opens the batch review (screens/BatchReviewScreen); what it saved comes back here, and
   // the card says "Guardados N de M". The next request echoes the status and the saved ids.
+  // The saved drafts as they were saved (the sheet may have moved the batch to another account, or
+  // the user changed an amount or a date): the card and the next request's echo say what was saved
+  const echoSaved = async (messageId, ids) => {
+    try {
+      const lists = await freshLists()
+      const rows = new Map()
+      for (const id of new Set(ids.map(String))) {
+        const row = await createdRow(id)
+        if (row) rows.set(id, row)
+      }
+      if (!rows.size) return
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === messageId && m.batch
+            ? {
+                ...m,
+                batch: {
+                  ...m.batch,
+                  drafts: m.batch.drafts.map((d) =>
+                    rows.has(String(d.id)) ? savedDraft(d, rows.get(String(d.id)), lists.accounts, lists.customCats, lang) : d,
+                  ),
+                },
+              }
+            : m,
+        ),
+      )
+    } catch {
+      // The ids are already marked saved; the echo keeps the drafts as they came
+    }
+  }
+
   const reviewBatch = (message) => {
     Keyboard.dismiss()
     const key = stash({
       drafts: message.batch.drafts,
       statement: message.batch.statement ?? null,
-      onSaved: (ids) =>
+      onSaved: (ids) => {
         setMessages((prev) =>
           prev.map((m) => (m.id === message.id ? { ...m, savedIds: ids, ...(ids.length ? { draftStatus: 'confirmed' } : {}) } : m)),
-        ),
+        )
+        if (ids.length) void echoSaved(message.id, ids)
+      },
     })
     router.push({ pathname: '/batch-review', params: { batchKey: key } })
   }
