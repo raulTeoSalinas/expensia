@@ -977,6 +977,7 @@ export const es = {
     // Pay first, account later: Pro bought without an account (an invisible one) and saving it
     guest: {
         saveStep: 'Ya eres Pro',
+        welcomeAction: { title: 'Guarda tu cuenta', body: 'Para respaldar tus datos' },
         saveStepLater: 'Expensia Pro',
         saveTitle: 'Guarda tu ',
         saveAccent: 'cuenta',
@@ -1971,6 +1972,7 @@ export const en = {
     },
     guest: {
         saveStep: "You're Pro",
+        welcomeAction: { title: 'Save your account', body: 'To back up your data' },
         saveStepLater: 'Expensia Pro',
         saveTitle: 'Save your ',
         saveAccent: 'account',
