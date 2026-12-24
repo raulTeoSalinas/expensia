@@ -27,17 +27,19 @@ import { MCP_ENABLED } from '../constants/features'
 const BENEFIT_ICONS = {
   voice: { name: 'mic.fill', md: 'mic' },
   photo: { name: 'camera.fill', md: 'photo_camera' },
-  capture: { name: 'mic.fill', md: 'mic' },
+  capture: { name: 'camera.fill', md: 'photo_camera' },
   pdf: { name: 'doc.text.fill', md: 'description' },
   sync: { name: 'icloud.fill', md: 'cloud' },
   mcp: { name: 'bubble.left.and.text.bubble.right.fill', md: 'forum' },
 }
-// With Expensia in Claude and ChatGPT on (constants/features), voice and photo share a line
-// ("Dicta o tómale foto a tu ticket") and the MCP takes the freed one: still five lines
-const BENEFITS = MCP_ENABLED ? ['capture', 'pdf', 'sync', 'mcp', 'credits'] : ['voice', 'photo', 'pdf', 'sync', 'credits']
+// With Expensia in AI assistants on (constants/features), voice and photo share a line
+// ("Dicta o tómale foto a tu ticket") and the MCP takes the freed one: still five lines. They go
+// in the demo's order, so the lit line walks down the list: the app's scenes first (capture,
+// statement, chat with its credits), the MCP's last
+const BENEFITS = MCP_ENABLED ? ['capture', 'pdf', 'sync', 'credits', 'mcp'] : ['voice', 'photo', 'pdf', 'sync', 'credits']
 // The benefits each entry leads with: its own, and for the AI features the credits right after
 const LEADS = MCP_ENABLED
-  ? { voice: ['capture', 'credits'], photo: ['capture', 'credits'], pdf: ['pdf', 'credits'], chat: ['credits'], sync: ['sync'], mcp: ['mcp'] }
+  ? { voice: ['capture', 'credits'], photo: ['capture', 'credits'], pdf: ['pdf', 'credits'], chat: ['credits'], sync: ['sync'], mcp: [] }
   : { voice: ['voice', 'credits'], photo: ['photo', 'credits'], pdf: ['pdf', 'credits'], chat: ['credits'], sync: ['sync'] }
 // Below this height (iPhone SE, 667 pt) the spacing tightens so the trial timeline shows whole
 // above the button without scrolling; taller iPhones keep the regular spacing

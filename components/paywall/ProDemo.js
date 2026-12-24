@@ -20,8 +20,8 @@ import { easeOutFn } from './motion'
 //   2. Photographed: a receipt is framed, a flash takes it and a scan line reads it.
 //   3. Imported: a bank statement is read and several expenses land in the list at once.
 //   4. Asked: a question types itself, the orb thinks and answers with an amount.
-//   5. Elsewhere (only with the MCP switch on): in a neutral chat frame labeled "In your AI
-//      assistant", a question gets Expensia's summary card as the answer; every other loop, a
+//   5. Elsewhere (only with the MCP switch on): in a neutral chat frame labeled "In ChatGPT,
+//      Claude and more", a question gets Expensia's summary card as the answer; every other loop, a
 //      request to record an expense gets Expensia's "Registrado" line instead.
 // One clock (0 → 1) drives every part on the UI thread; each scene reads its own share of it,
 // and each part its own window of that share. The paywall shares the clock to light the
@@ -626,7 +626,7 @@ function SummaryCard({ clock, colors, w, tall }) {
 
 // Room the full summary card needs; below it the card is one compact row
 const CARD_TALL = 92
-// The frame's header with "In your AI assistant", and the question's bubble
+// The frame's header with "In ChatGPT, Claude and more", and the question's bubble
 const FRAME_HEAD = 24
 const ASK_H = 32
 
@@ -657,7 +657,14 @@ function Elsewhere({ clock, full, height, inputY, colors, t, write }) {
     return { opacity: on * (1 - (full ? seg(s, 0.86, 0.92) : 0)), transform: [{ translateY: (1 - on) * 6 }, { scale: 0.96 + 0.04 * on }] }
   })
   const label = (
-    <Text variant="caption" weight="bold" color="tertiaryLabel" numberOfLines={1} style={{ letterSpacing: 1, textTransform: 'uppercase' }}>
+    // Never cut: on the frame it fits one line (two at most); in one row it wraps in the badge's corner
+    <Text
+      variant="caption"
+      weight="bold"
+      color="tertiaryLabel"
+      numberOfLines={full ? 2 : 3}
+      style={{ letterSpacing: 1, textTransform: 'uppercase', textAlign: full ? 'left' : 'right' }}
+    >
       {t.label}
     </Text>
   )
@@ -679,12 +686,12 @@ function Elsewhere({ clock, full, height, inputY, colors, t, write }) {
             backgroundColor: colors.background,
           }}
         >
-          <View style={{ height: FRAME_HEAD, justifyContent: 'center', paddingHorizontal: space.m, borderBottomWidth: 1, borderBottomColor: colors.separator }}>
+          <View style={{ minHeight: FRAME_HEAD, justifyContent: 'center', paddingHorizontal: space.m, borderBottomWidth: 1, borderBottomColor: colors.separator }}>
             {label}
           </View>
         </View>
       ) : (
-        <View style={{ position: 'absolute', right: PAD + 2, top: 0, bottom: 0, justifyContent: 'center' }}>{label}</View>
+        <View style={{ position: 'absolute', right: PAD + 2, top: 0, bottom: 0, width: BADGE_ROOM + space.l, justifyContent: 'center' }}>{label}</View>
       )}
       <Animated.View
         style={[

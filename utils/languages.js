@@ -1063,7 +1063,7 @@ export const es = {
             a11yMcp: 'Ejemplo: dictas «Café 85», le tomas foto a un ticket, importas tu estado de cuenta o le preguntas a la IA, y tus gastos quedan registrados. También en ChatGPT, Claude y otros asistentes de IA: preguntas cuánto gastaste este mes en comida y Expensia contesta $5,890, 6.2% menos que noviembre, o pides que anote 250 de Uber en tu Nu y queda registrado.',
             // Expensia answering in an AI assistant (only with the MCP switch on)
             mcp: {
-                label: 'En tu asistente de IA',
+                label: 'En ChatGPT, Claude y más',
                 question: '¿Cuánto gasté este mes en comida?',
                 // Every other loop, a request that records instead of a question
                 write: { question: 'Anota 250 de Uber en mi Nu', kind: 'Gasto', text: 'Registrado: Uber · $250.00 · Nu' },
@@ -2374,7 +2374,7 @@ export const en = {
             a11y: 'Example: you say "Coffee 85", take a photo of a receipt, import your bank statement or ask the AI, and your expenses are recorded.',
             a11yMcp: 'Example: you say "Coffee 85", take a photo of a receipt, import your bank statement or ask the AI, and your expenses are recorded. Also in ChatGPT, Claude and other AI assistants: you ask how much you spent on food this month and Expensia answers $5,890, 6.2% less than November, or you ask it to add 250 for Uber on your Nu and it is recorded.',
             mcp: {
-                label: 'In your AI assistant',
+                label: 'In ChatGPT, Claude and more',
                 question: 'How much did I spend on food this month?',
                 write: { question: 'Add 250 for Uber on my Nu', kind: 'Expense', text: 'Recorded: Uber · $250.00 · Nu' },
                 widget: { kind: 'Food', total: '$5,890.00', change: '6.2% vs Nov', bars: [['Groceries', 0.53], ['Restaurants', 0.33], ['Coffee', 0.14]] },
