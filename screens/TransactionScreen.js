@@ -1,6 +1,7 @@
 import { use, useEffect, useMemo, useRef, useState } from 'react'
 import { Keyboard, StyleSheet, TextInput, View } from 'react-native'
 import { router, Stack, useIsFocused, useLocalSearchParams } from 'expo-router'
+import { useHeaderHeight } from 'expo-router/react-navigation'
 import Animated, { FadeIn, FadeOut, useReducedMotion } from 'react-native-reanimated'
 import * as SecureStore from 'expo-secure-store'
 import { useQueryClient } from '@tanstack/react-query'
@@ -165,6 +166,39 @@ const TransactionScreen = () => {
     const { needsPro, canBuy, planReady, isGuest, subscription, lapsed } = useSubscription()
     const reduceMotion = useReducedMotion()
     const focused = useIsFocused()
+    const headerHeight = useHeaderHeight()
+
+    // The description, kept clear of the keyboard. The scroll view only brings its caret line right
+    // to the keyboard's edge (automaticallyAdjustKeyboardInsets below); this lifts the whole field,
+    // its padding included, once the keyboard is up and again as the text grows a line. Everything
+    // is measured in the scroll content (the sheet's place on screen doesn't matter): the field's
+    // bottom against the scroll offset plus the view's height, less the keyboard.
+    const scrollRef = useRef(null)
+    const noteInputRef = useRef(null)
+    const box = useRef({ y: 0, view: 0, content: 0, fields: 0, note: 0, keyboard: 0 })
+    const liftNote = () => {
+        const { y, view, fields, note, keyboard } = box.current
+        if (!keyboard || !noteInputRef.current?.isFocused()) return
+        const overlap = fields + note + space.l - (y + view - keyboard)
+        if (overlap > 0) scrollRef.current?.scrollTo({ y: y + overlap, animated: true })
+    }
+    useEffect(() => {
+        const show = Keyboard.addListener('keyboardDidShow', (e) => {
+            box.current.keyboard = e.endCoordinates.height
+            liftNote()
+        })
+        // Without the keyboard's room a short form can't stay scrolled that far: back to its end
+        const hide = Keyboard.addListener('keyboardDidHide', () => {
+            box.current.keyboard = 0
+            const { y, view, content } = box.current
+            const end = Math.max(0, content - view)
+            if (y > end) scrollRef.current?.scrollTo({ y: end, animated: true })
+        })
+        return () => {
+            show.remove()
+            hide.remove()
+        }
+    }, []) // liftNote reads only refs
     const keyboardRow = useKeyboardDoneVisible()
 
     // Route params for AI prefill
@@ -535,7 +569,21 @@ const TransactionScreen = () => {
     }
 
     return (
-        <Screen contentStyle={{ gap: space.xxl, paddingTop: space.l }}>
+        // The scroll view makes room for the keyboard and brings the focused field above it (the
+        // description, on a small phone too). The header's height goes in as padding rather than an
+        // automatic inset: the keyboard's scroll clamps at offset 0, and with an automatic inset the
+        // resting offset is negative, so every keyboard change pushed the form up under the header.
+        <Screen
+            ref={scrollRef}
+            onScroll={(e) => { box.current.y = e.nativeEvent.contentOffset.y }}
+            scrollEventThrottle={16}
+            onLayout={(e) => { box.current.view = e.nativeEvent.layout.height }}
+            onContentSizeChange={(_w, h) => { box.current.content = h }}
+            automaticallyAdjustKeyboardInsets
+            contentInsetAdjustmentBehavior="never"
+            scrollIndicatorInsets={{ top: headerHeight }}
+            contentStyle={{ gap: space.xxl, paddingTop: headerHeight + space.l }}
+        >
             <Stack.Screen options={{ title: '' }} />
             <Stack.Toolbar placement="left">
                 <Stack.Toolbar.Button icon="xmark" accessibilityLabel="Close" onPress={() => { haptics.light(); leave() }} />
@@ -593,7 +641,7 @@ const TransactionScreen = () => {
                 </View>
             ) : null}
 
-            <View>
+            <View onLayout={(e) => { box.current.fields = e.nativeEvent.layout.y }}>
                 <Field
                     index={1}
                     label={t.accountLabel}
@@ -616,9 +664,17 @@ const TransactionScreen = () => {
                 <Rule />
                 <Field index={3} label={t.dateLabel} value={formatDayHeader(selectedDate, lang)} onPress={() => setModalDateVisible(true)} />
                 <Rule />
-                <View style={{ gap: space.s, paddingTop: space.l, paddingBottom: space.l }}>
+                <View
+                    onLayout={(e) => {
+                        const { y, height } = e.nativeEvent.layout
+                        box.current.note = y + height
+                        liftNote()
+                    }}
+                    style={{ gap: space.s, paddingTop: space.l, paddingBottom: space.l }}
+                >
                     <FieldLabel index={4} label={t.noteLabel} />
                     <TextInput
+                        ref={noteInputRef}
                         value={txtDescription}
                         onChangeText={setTxtDescription}
                         placeholder={t.descriptionPlaceholder}

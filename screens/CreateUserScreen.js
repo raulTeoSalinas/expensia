@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Keyboard, KeyboardAvoidingView, ScrollView, TextInput, View } from 'react-native'
+import { useEffect, useRef, useState } from 'react'
+import { Keyboard, KeyboardAvoidingView, ScrollView, TextInput, View, useWindowDimensions } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated'
 import { router } from 'expo-router'
@@ -59,16 +59,24 @@ const CreateUserScreen = () => {
   const [language, setLanguage] = useState(deviceLanguage)
   const [showLanguages, setShowLanguages] = useState(false)
   const insets = useSafeAreaInsets()
-  // With the keyboard up the actions sit right on it, without the home indicator's inset
+  // A short phone (iPhone SE): a smaller headline and art, so the name field fits above the
+  // actions without scrolling
+  const compact = useWindowDimensions().height < 700
+  // With the keyboard up the actions sit right on it, without the home indicator's inset, and the
+  // name (the content's last row) comes up with them: the scroll view goes to its end
   const [keyboardUp, setKeyboardUp] = useState(false)
+  const scrollRef = useRef(null)
   useEffect(() => {
     const show = Keyboard.addListener('keyboardWillShow', () => setKeyboardUp(true))
+    const shown = Keyboard.addListener('keyboardDidShow', () => scrollRef.current?.scrollToEnd({ animated: true }))
     const hide = Keyboard.addListener('keyboardWillHide', () => setKeyboardUp(false))
     return () => {
       show.remove()
+      shown.remove()
       hide.remove()
     }
   }, [])
+  const headline = compact ? { fontSize: 36, lineHeight: 40, letterSpacing: -1.2 } : { fontSize: 44, lineHeight: 48, letterSpacing: -1.6 }
 
   const strings = language === 'en' ? en : es
   const t = strings.createUserScreen
@@ -93,6 +101,7 @@ const CreateUserScreen = () => {
         {/* The actions stay out of the scroll view, under it, so the keyboard pushes them up with it */}
         <SafeAreaView edges={['top']} style={{ flex: 1 }}>
           <ScrollView
+            ref={scrollRef}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="interactive"
             showsVerticalScrollIndicator={false}
@@ -113,17 +122,17 @@ const CreateUserScreen = () => {
             </View>
 
             {/* Headline */}
-            <Animated.View entering={FadeInDown.duration(420)} style={{ marginTop: space.xxxl, gap: space.m }}>
-              <Text style={{ ...font('600'), fontSize: 44, lineHeight: 48, letterSpacing: -1.6, color: colors.label }} accessibilityRole="header">
+            <Animated.View entering={FadeInDown.duration(420)} style={{ marginTop: compact ? space.xl : space.xxxl, gap: compact ? space.s : space.m }}>
+              <Text style={{ ...font('600'), ...headline, color: colors.label }} accessibilityRole="header">
                 {t.headline}
-                <Text style={{ ...font('600'), fontSize: 44, lineHeight: 48, letterSpacing: -1.6, color: colors.tint }}>{t.headlineAccent}</Text>
+                <Text style={{ ...font('600'), ...headline, color: colors.tint }}>{t.headlineAccent}</Text>
               </Text>
               <Text variant="callout" color="secondaryLabel" style={{ lineHeight: 22, maxWidth: 300 }}>
                 {t.subhead}
               </Text>
             </Animated.View>
 
-            <WelcomeArt key={language} chips={t.artChips} style={{ flex: 1, minHeight: 190, marginHorizontal: -gutter, marginVertical: space.l }} />
+            <WelcomeArt key={language} chips={t.artChips} style={{ flex: 1, minHeight: compact ? 130 : 190, marginHorizontal: -gutter, marginVertical: compact ? space.m : space.l }} />
 
             {/* Single question */}
             <Animated.View entering={FadeIn.delay(160).duration(420)} style={{ gap: space.xs }}>

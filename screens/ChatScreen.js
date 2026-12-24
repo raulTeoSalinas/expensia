@@ -17,11 +17,13 @@ import { callAPI } from '../services/apiService'
 import { syncAll } from '../services/syncService'
 import {
   CHAT_FEATURES,
-  createdAlready,
+  createdRow,
   findByBackendId,
   freshLists,
   changeParams,
   changesApplied,
+  rowChanged,
+  savedDraft,
   formParams,
   latestDraftId,
   localRefs,
@@ -285,14 +287,26 @@ const ChatScreen = () => {
     setTimeout(() => listRef.current?.scrollToEnd({ animated }), 60)
   }, [])
 
-  useEffect(() => {
-    if (messages.length > 0 || isLoading) scrollToBottom()
-  }, [messages.length, isLoading, scrollToBottom])
+  // Whether the chat sits at its end. Then whatever grows at the bottom (a message, the thinking
+  // bubble, a draft card) or makes the list shorter (the keyboard, the composer growing) keeps the
+  // end in sight. Only the user's own drag moves it away; sending or opening the keyboard comes back.
+  const atEnd = useRef(true)
+  // The native scroll view's own end: the list's measurements may not have the new row yet
+  const followEnd = (animated) => {
+    if (atEnd.current) listRef.current?.getNativeScrollRef()?.scrollToEnd({ animated })
+  }
+  // A drag, and the glide after it (not this screen's own scrolls), decides whether it's at the end
+  const dragging = useRef(false)
+  const settleDrag = (e) => {
+    if (!dragging.current) return
+    const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent
+    atEnd.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - 48
+  }
 
   useEffect(() => {
     const show = Keyboard.addListener('keyboardWillShow', () => {
       setKeyboardVisible(true)
-      scrollToBottom(false)
+      atEnd.current = true
     })
     const hide = Keyboard.addListener('keyboardWillHide', () => setKeyboardVisible(false))
     return () => {
@@ -326,8 +340,12 @@ const ChatScreen = () => {
   const setDraftStatus = (id, draftStatus) => setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, draftStatus } : m)))
 
   // Back from the form (Editar, or a row to check): saved there means confirmed. A new one is
-  // saved with the draft's id; an edit, when its row now has the changes the draft proposed.
+  // saved with the draft's id; an edit, when its row now has the changes the draft proposed or
+  // differs from how it was when its form opened (the user changed the proposal itself). The user
+  // may have changed anything there, so the card and the next request's echo take the values that
+  // were saved, not the ones proposed.
   const pendingDraft = messages.find((m) => m.id === latestId && !m.draftStatus) ?? null
+  const editOpened = useRef(null) // { id: the draft's message, row: as it was when its form opened }
   useFocusEffect(
     useCallback(() => {
       if (!pendingDraft) return
@@ -335,13 +353,22 @@ const ChatScreen = () => {
       const { draft } = pendingDraft
       const saved =
         draft.kind === 'edit'
-          ? findByBackendId(draft.transactionId).then((row) => changesApplied(row, draft.changes, accounts, customCats))
-          : createdAlready(draft.id)
-      saved.then((yes) => live && yes && setDraftStatus(pendingDraft.id, 'confirmed')).catch(() => {})
+          ? findByBackendId(draft.transactionId).then((row) => {
+              const opened = editOpened.current?.id === pendingDraft.id ? editOpened.current.row : null
+              return changesApplied(row, draft.changes, accounts, customCats) || rowChanged(opened, row) ? row : null
+            })
+          : createdRow(draft.id)
+      saved
+        .then((row) => {
+          if (!live || !row) return
+          const asSaved = savedDraft(draft, row, accounts, customCats, lang)
+          setMessages((prev) => prev.map((m) => (m.id === pendingDraft.id ? { ...m, draft: asSaved, draftStatus: 'confirmed' } : m)))
+        })
+        .catch(() => {})
       return () => {
         live = false
       }
-    }, [pendingDraft, accounts, customCats]),
+    }, [pendingDraft, accounts, customCats, lang]),
   )
 
   const openForm = (params) => {
@@ -375,7 +402,10 @@ const ChatScreen = () => {
         showAlert(t.draft.missingTitle, t.draft.missingBody)
         return
       }
-      const editForm = () => openForm({ id: String(row.id), ...changeParams(draft.changes) })
+      const editForm = () => {
+        editOpened.current = { id: message.id, row }
+        openForm({ id: String(row.id), ...changeParams(draft.changes) })
+      }
       // Changed since the draft (edited here and not uploaded yet, or elsewhere): never saved blindly
       if (!rowMatches(row, draft.before, lists.accounts, lists.customCats)) {
         haptics.warning()
@@ -452,6 +482,7 @@ const ChatScreen = () => {
 
     const userMsg = { id: Date.now().toString(), role: 'user', content }
     const nextMessages = [...messages, userMsg]
+    atEnd.current = true
     setMessages(nextMessages)
     setInputText('')
     setIsLoading(true)
@@ -520,6 +551,14 @@ const ChatScreen = () => {
           keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
+          onScrollBeginDrag={() => { dragging.current = true }}
+          onScrollEndDrag={settleDrag}
+          onMomentumScrollEnd={(e) => {
+            settleDrag(e)
+            dragging.current = false
+          }}
+          onContentSizeChange={() => followEnd(true)}
+          onLayout={() => followEnd(false)}
           contentContainerStyle={{ flexGrow: 1, paddingHorizontal: gutter, paddingTop: headerHeight + space.m, paddingBottom: space.l, gap: space.l }}
           ListEmptyComponent={
             <EmptyState
@@ -562,7 +601,10 @@ const ChatScreen = () => {
               multiline
               maxLength={500}
               autoCapitalize="sentences"
-              onFocus={() => scrollToBottom(true)}
+              onFocus={() => {
+                atEnd.current = true
+                scrollToBottom(true)
+              }}
               style={{ flex: 1, color: colors.label, fontSize: 16, lineHeight: 22, ...font('400'), paddingTop: 9, paddingBottom: 9, maxHeight: 120 }}
             />
             <HapticPressable

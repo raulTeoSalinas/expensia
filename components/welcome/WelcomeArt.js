@@ -198,7 +198,8 @@ export default function WelcomeArt({ chips = [], style }) {
   const [box, setBox] = useState(null)
   const W = box?.width ?? 0
   const H = box?.height ?? 0
-  const pieSize = W * 0.6
+  // As wide as the art allows, but never taller than its box (a short phone's art is short)
+  const pieSize = Math.min(W * 0.6, H * 1.05)
 
   return (
     <View
