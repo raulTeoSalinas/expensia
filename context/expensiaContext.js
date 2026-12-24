@@ -52,11 +52,13 @@ const ExpensiaContextProvider = ({ children }) => {
   const { isLoggedIn, backendUser, loading: authLoading, logout, needsOnboarding, finishOnboarding } = useAuth()
   const qc = useQueryClient()
   const [user, setUser] = useState(null)
-  // Set by createUser when the onboarding ends where Apple Pay can be captured: the app opens on its
-  // setup step (app/apple-pay-setup) instead of Summary, once. In memory only, so a relaunch skips it.
+  // Set by createUser when the onboarding ends where Apple Pay can be captured: once the Pro offer (if
+  // any) closes, the app opens on its setup step (app/apple-pay-setup) instead of Summary, once. In
+  // memory only, so a relaunch skips it.
   const [applePayOffer, setApplePayOffer] = useState(false)
-  // Expensia Pro's paywall as the onboarding's very last step (app/pro-offer), once, in memory only.
-  // `proOfferNext`: where to go once it closes (a first action from "Ya eres Pro"), opened over the tabs.
+  // Expensia Pro's paywall right after the onboarding creates the user (app/pro-offer), before the
+  // Apple Pay step, once, in memory only. `proOfferNext`: a first action picked on "Ya eres Pro",
+  // opened over the tabs once both steps have closed.
   const [proOffer, setProOffer] = useState(false)
   const [proOfferNext, setProOfferNext] = useState(null)
   const [dbReady, setDbReady] = useState(false)

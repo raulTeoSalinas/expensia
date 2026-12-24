@@ -14,9 +14,9 @@ const toAmount = (value) => {
 /**
  * The onboarding's last step (the reminder): create the user with the accounts and cards the
  * earlier steps handed along. Creating it swaps the onboarding stack for the app, so anything to ask
- * first goes in `before`. Where Apple Pay payments can be captured, the app then opens on its
- * optional setup step (app/apple-pay-setup) before Summary; and when the server enforces plans,
- * Expensia Pro's paywall comes last (app/pro-offer). `saving` names the button that is finishing,
+ * first goes in `before`. When the server enforces plans, the app then opens on Expensia Pro's
+ * paywall (app/pro-offer); after it, where Apple Pay payments can be captured, on the optional
+ * setup step (app/apple-pay-setup); then Summary. `saving` names the button that is finishing,
  * for its spinner.
  */
 export default function useFinishOnboarding() {
