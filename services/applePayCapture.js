@@ -55,7 +55,7 @@ async function topCategories(lang) {
   const rows = await querySQL(
     `SELECT globalCategoryId, customCategoryId, COUNT(*) AS n FROM transactions
      WHERE type = 'e' AND date >= ?
-       AND (globalCategoryId IS NULL OR globalCategoryId NOT IN ('transfer_out', 'transfer_in'))
+       AND (globalCategoryId IS NULL OR globalCategoryId NOT IN ('transfer_out', 'transfer_in', 'adjustment_out', 'adjustment_in'))
      GROUP BY globalCategoryId, customCategoryId ORDER BY n DESC LIMIT 12`,
     [isoDaysAgo(WINDOW_DAYS)]
   )
@@ -69,7 +69,7 @@ async function topCategories(lang) {
       const row = customs.find((c) => c.id === r.customCategoryId)
       add(row ? customOption(row) : null)
     } else if (r.globalCategoryId) {
-      const cat = Category.find((c) => c.id === r.globalCategoryId && c.type === 'e' && !c.isTransfer)
+      const cat = Category.find((c) => c.id === r.globalCategoryId && c.type === 'e' && !c.isTransfer && !c.isAdjustment)
       add(cat ? globalOption(cat, lang) : null)
     }
   }
@@ -155,7 +155,7 @@ export async function linkCategory(cat, kind) {
     const row = await queryOneSQL("SELECT id FROM custom_categories WHERE id = ? AND type = 'e'", [String(cat)]).catch(() => null)
     return row ? { customCategoryId: row.id } : {}
   }
-  return Category.some((c) => c.id === cat && c.type === 'e' && !c.isTransfer) ? { globalCategoryId: String(cat) } : {}
+  return Category.some((c) => c.id === cat && c.type === 'e' && !c.isTransfer && !c.isAdjustment) ? { globalCategoryId: String(cat) } : {}
 }
 
 // The inbox payments whose form is open right now: a second tap on the same activity (or its link

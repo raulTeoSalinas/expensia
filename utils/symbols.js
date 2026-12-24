@@ -15,6 +15,7 @@ const MAP = {
   'bank-transfer': ['arrow.left.arrow.right', 'swap_horiz'],
   'bank-transfer-out': ['arrow.up.right', 'north_east'],
   'bank-transfer-in': ['arrow.down.left', 'south_west'],
+  'plus-minus-variant': ['plusminus', 'exposure'],
   'heart-pulse': ['heart.text.square.fill', 'cardiology'],
   paw: ['pawprint.fill', 'pets'],
   briefcase: ['briefcase.fill', 'work'],

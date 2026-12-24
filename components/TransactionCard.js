@@ -6,7 +6,7 @@ import SyncStatusIcon from './SyncStatusIcon'
 import AccountTile from './AccountTile'
 import { ColorTile, HapticPressable, Money } from '@components/ui'
 import { useColors } from '@context/themeContext'
-import Category from '@utils/category'
+import Category, { isAdjustmentCategory } from '@utils/category'
 import { isTransferCategory } from '@utils/transfers'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import { useAccounts } from '@hooks/queries'
@@ -89,6 +89,9 @@ const TransactionCard = ({
   // A half of a transfer or card payment is neither spent nor earned: neutral arrows, the amount in
   // the text color with no sign, and what it is ("Pago de tarjeta · Nu") instead of its category
   const isTransfer = isTransferCategory(globalCategoryId)
+  // A balance adjustment isn't spent or earned either, but it does raise or lower the balance:
+  // neutral tile and color, with its sign
+  const isAdjustment = isAdjustmentCategory(globalCategoryId)
   const label = isTransfer ? (transferIsCard ? strings.payments.cardPaymentLabel : strings.payments.transferLabel) : categoryName
   const title = description && String(description).trim() ? description : label || strings.transactionCard.noDescription
   const subtitle = [label && title !== label ? label : null, accountName].filter(Boolean).join(' · ')
@@ -103,8 +106,8 @@ const TransactionCard = ({
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, paddingHorizontal: space.l, paddingVertical: space.m }}>
         <View>
-          {isTransfer ? (
-            <ColorTile color={colors.surfaceStrong} size={TILE} icon="bank-transfer" iconSize={19} ink={colors.label} />
+          {isTransfer || isAdjustment ? (
+            <ColorTile color={colors.surfaceStrong} size={TILE} icon={isTransfer ? 'bank-transfer' : categoryIcon} iconSize={19} ink={colors.label} />
           ) : (
             <ColorTile color={categoryFill} size={TILE} icon={categoryIcon} iconSize={19} ink={pickedColor(customCategoryId ? customCategoryColor : null, isIncome ? 'income' : 'expense') ? undefined : isIncome ? colors.onTint : palette.white} />
           )}
@@ -150,7 +153,7 @@ const TransactionCard = ({
           {subtitle ? <Text variant="footnote" color="secondaryLabel" numberOfLines={1}>{subtitle}</Text> : null}
         </View>
         <View style={{ alignItems: 'flex-end', gap: 4 }}>
-          <Money amount={signedAmount} variant="amount" tone={isTransfer ? 'label' : isIncome ? 'income' : 'expense'} signed={!isTransfer} />
+          <Money amount={signedAmount} variant="amount" tone={isTransfer || isAdjustment ? 'label' : isIncome ? 'income' : 'expense'} signed={!isTransfer} />
           <SyncStatusIcon syncStatus={syncStatus} size={10} showSynced />
         </View>
       </View>

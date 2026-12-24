@@ -14,6 +14,8 @@ import {
   MappedIcon,
   Sheet,
   TextField,
+  formatAmountInput,
+  formatMoney,
   parseAmountInput,
 } from '@components/ui'
 import ColorSwatches from '@components/ColorSwatches'
@@ -26,8 +28,32 @@ import { useAccounts } from '@hooks/queries'
 import { ACCOUNT_ICON_OPTIONS } from '@constants/accountIcons'
 import { accountFallbackIcon } from '@utils/banks'
 import haptics from '@utils/haptics'
+import { formatLocalDate } from '@utils/dates'
+import { showAlert } from '@utils/keyboard'
 import { accountColorMap, accountInk, accountPalette, colorInPalette, pickedColor } from '@theme/colors'
 import { radius, space } from '@theme/tokens'
+
+// What the balance field shows when editing: the balance, or a card's debt as a positive number.
+// The field takes no minus, so a balance on the other side (a liquid account below zero, a card in
+// credit) starts empty: empty means "as it is".
+function balanceText(account) {
+  const shown = account.isCC ? -Number(account.amount || 0) : Number(account.amount || 0)
+  if (!(shown >= 0)) return ''
+  const cents = Math.round(shown * 100)
+  return formatAmountInput(cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2)) ?? ''
+}
+
+// "+$330.00" / "−$330.00", with a real minus sign, and a word joiner so a line never breaks after it
+const signedAmount = (n) => `${n > 0 ? '+' : '\u2212'}\u2060${formatMoney(Math.abs(n))}`
+
+// The adjustment a typed balance asks for, to the cent: real balance − balance in Expensia (a card's
+// real balance is minus its debt). 0 when the field is empty or matches.
+export function adjustmentFor(account, current, typed) {
+  if (!String(typed ?? '').trim()) return 0
+  const value = parseAmountInput(typed)
+  const real = account.isCC ? -Math.abs(value) : value
+  return Math.round((real - current) * 100) / 100
+}
 
 /**
  * The sheet that adds or edits an account (or a card), with its bank picker and delete prompt.
@@ -35,10 +61,13 @@ import { radius, space } from '@theme/tokens'
  *   const sheet = useAccountSheet({ onCreated: (id) => ... })
  *   sheet.openAdd(asCard) / sheet.openEdit(account), and render {sheet.element}
  * `onCreated` gets the new account's local id once it is saved.
+ * Editing shows the balance (a card's debt): a different value records a balance adjustment, an
+ * income or expense in the adjustment categories, so the balance moves the usual way and the
+ * transactions stay as they are. The account's amount is never overwritten.
  */
 export function useAccountSheet({ onCreated } = {}) {
   const colors = useColors()
-  const { editAccount, addAccount, deleteAccount } = use(ExpensiaContext)
+  const { editAccount, addAccount, deleteAccount, addTransaction } = use(ExpensiaContext)
   const strings = useTranslation()
   const t = strings.walletScreen
   const { data: accounts = [] } = useAccounts()
@@ -71,6 +100,7 @@ export function useAccountSheet({ onCreated } = {}) {
     setName(account.name)
     setIcon(account.icon)
     setColor(colorInPalette(account.color, accountPalette(account)))
+    setBalance(balanceText(account))
     setNameError(false)
     setSheetVisible(true)
   }
@@ -108,7 +138,44 @@ export function useAccountSheet({ onCreated } = {}) {
       return
     }
     if (editing) {
-      editAccount(editing.id, name.trim(), icon, bankChoice.colorToSave)
+      // From the live list: a sync or a save since the sheet opened may have moved it
+      const current = Number((accounts.find((a) => a.id === editing.id) ?? editing).amount) || 0
+      const delta = adjustmentFor(editing, current, balance)
+      const saveDetails = () => editAccount(editing.id, name.trim(), icon, bankChoice.colorToSave).catch(() => {})
+      if (!delta) {
+        saveDetails()
+        haptics.success()
+        setSheetVisible(false)
+        return
+      }
+      // Cancel leaves the sheet open, to fix the number
+      haptics.warning()
+      showAlert(
+        t.adjustTitle,
+        t.adjustBody(editing.isCC, formatMoney(editing.isCC ? -current : current), signedAmount(delta)),
+        [
+          { text: t.adjustCancel, style: 'cancel' },
+          {
+            text: t.adjustConfirm,
+            onPress: () => {
+              saveDetails()
+              // A failed save already said so in a toast
+              addTransaction({
+                type: delta > 0 ? 'i' : 'e',
+                amount: String(Math.abs(delta)),
+                accountId: editing.id,
+                date: formatLocalDate(),
+                globalCategoryId: delta > 0 ? 'adjustment_in' : 'adjustment_out',
+                customCategoryId: null,
+                description: t.adjustmentDescription,
+              }).catch(() => {})
+              haptics.success()
+              setSheetVisible(false)
+            },
+          },
+        ],
+      )
+      return
     } else {
       const raw = parseAmountInput(balance)
       // A failed save already said so in a toast
@@ -147,6 +214,14 @@ export function useAccountSheet({ onCreated } = {}) {
             returnKeyType="done"
             leading={<AccountTile color={pickedColor(bankChoice.colorToSave, kind) ?? autoColor} size={28} icon={icon} iconSize={16} ink={accountInk({ color: bankChoice.colorToSave, isCC: kind === 'credit' })} />}
           />
+
+          {editing ? (
+            <View style={{ gap: space.s }}>
+              <FieldLabel>{editing.isCC ? t.currentDebt : t.currentBalance}</FieldLabel>
+              <AmountInput inSheet value={balance} onChangeText={setBalance} size={36} align="left" prefix={editing.isCC ? '-$' : '$'} color={editing.isCC ? colors.expense : colors.label} />
+              <Text variant="footnote" color="secondaryLabel">{editing.isCC ? t.debtHint : t.balanceHint}</Text>
+            </View>
+          ) : null}
 
           {!editing ? (
             <>

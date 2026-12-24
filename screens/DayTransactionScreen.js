@@ -2,7 +2,7 @@ import { Platform, ScrollView, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import Text from '@components/Text'
 import TransactionCard, { useAccountBadges } from '@components/TransactionCard'
-import { isTransferCategory } from '@utils/transfers'
+import { isUncountedCategory } from '@utils/category'
 import { Figure, GlassIconButton, Icon, Money, Panel } from '@components/ui'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import { useDayTransactions } from '@hooks/queries'
@@ -29,8 +29,8 @@ const DayTransactionScreen = () => {
   const { data: transactions = [] } = useDayTransactions(date)
   const accountBadge = useAccountBadges()
 
-  // Transfers and card payments are neither income nor expense (as in the month summary)
-  const counted = transactions.filter((t) => !isTransferCategory(t.globalCategoryId))
+  // Transfers, card payments and balance adjustments are neither income nor expense (as in the month summary)
+  const counted = transactions.filter((t) => !isUncountedCategory(t.globalCategoryId))
   const income = counted.filter((t) => t.type === 'i').reduce((s, t) => s + Math.abs(t.amount), 0)
   const expenses = counted.filter((t) => t.type === 'e').reduce((s, t) => s + Math.abs(t.amount), 0)
 
