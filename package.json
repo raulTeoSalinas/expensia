@@ -9,7 +9,8 @@
     "web": "expo start --web",
     "check:apple-pay": "node scripts/check-apple-pay.mjs",
     "check:pro-nudges": "node scripts/check-pro-nudges.mjs",
-    "check:account-switch": "node scripts/check-account-switch.mjs"
+    "check:account-switch": "node scripts/check-account-switch.mjs",
+    "check:statement-balance": "node scripts/check-statement-balance.mjs"
   },
   "dependencies": {
     "@bacons/apple-targets": "^5.0.0",

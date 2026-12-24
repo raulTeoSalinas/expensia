@@ -21,7 +21,7 @@ import { formatDayHeader, formatLocalDate } from '@utils/dates'
 import { showAlert } from '@utils/keyboard'
 import { matchesId } from '../services/aiContext'
 import { adjustmentDelta, freshLists } from '../services/chatDrafts'
-import { closingFor, duplicateIds, isCardPayment, localDuplicates, savedIds, statementCheck, statementTarget } from '../services/chatBatch'
+import { closingFor, duplicateIds, hasPeriodEnd, isCardPayment, localDuplicates, netAfter, savedIds, statementCheck, statementTarget } from '../services/chatBatch'
 import { accountColorMap, accountInk, categoryColor, categoryInk, inkOn } from '@theme/colors'
 import { useColors } from '@context/themeContext'
 import { font, gutter, radius, space } from '@theme/tokens'
@@ -57,14 +57,22 @@ function MetaChip({ icon, md, children, onPress, tone }) {
 }
 
 // After the chat's batch is saved: when the statement's closing balance still doesn't match the
-// account, the same adjustment as Editar cuenta (#30). Resolves once the user answers.
-async function offerStatementAdjustment(statement, statementAccount, addTransaction, ta) {
-  if (!statement || !statementAccount || statement.closingBalance == null) return
+// account's balance at the period's end, the same adjustment as Editar cuenta (#30), dated today.
+// Rows after the period (other than the batch's) don't count, so it never undoes them. Resolves
+// once the user answers.
+async function offerStatementAdjustment(statement, statementAccount, draftIds, addTransaction, ta) {
+  if (!statement || !statementAccount || statement.closingBalance == null || !hasPeriodEnd(statement)) return
   const fresh = await freshLists().catch(() => null)
   const account = fresh?.accounts.find((a) => String(a.id) === String(statementAccount.id)) ?? statementAccount
   const current = Number(account.amount) || 0
+  let later
+  try {
+    later = await netAfter(account.id, statement.periodEnd, draftIds)
+  } catch {
+    return
+  }
   const isCC = !!account.isCC
-  const delta = adjustmentDelta(statementTarget(statement, isCC), current)
+  const delta = adjustmentDelta(statementTarget(statement, isCC), current - later)
   if (!delta) return
   await new Promise((resolve) => {
     showAlert(ta.adjustTitle, ta.adjustBody(isCC, formatMoney(isCC ? -current : current), signedAmount(delta)), [
@@ -288,12 +296,35 @@ const BatchReviewScreen = () => {
     statement && statementAccount
       ? { ...statement, closingBalance: closingFor(statement, statementAccount, statementHome?.isCC), isCreditCard: !!statementAccount.isCC }
       : statement
-  const check = statementCheck(
-    statementHere,
-    statementAccount,
-    statementAccount?.amount,
-    chosen.map((r) => ({ transaction: { type: r.type, amount: parseFloat(r.amountText) } })),
-  )
+  // The net of the account's rows after the statement's period (not the batch's own), so the
+  // closing balance is compared with the balance the account had then, not today's
+  const [later, setLater] = useState(null)
+  const laterKey =
+    statementHere?.closingBalance != null && statementAccount && hasPeriodEnd(statement)
+      ? `${statementAccount.id}|${statement.periodEnd}|${statementAccount.amount}`
+      : null
+  useEffect(() => {
+    if (!laterKey) return
+    let stale = false
+    netAfter(statementAccount.id, statement.periodEnd, (drafts ?? []).map((d) => d.id))
+      .then((net) => !stale && setLater({ key: laterKey, net }))
+      .catch(() => {})
+    return () => {
+      stale = true
+    }
+    // laterKey holds the account, the period's end and the balance it depends on
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [laterKey])
+  const check =
+    laterKey && later?.key === laterKey
+      ? statementCheck(
+          statementHere,
+          statementAccount,
+          statementAccount?.amount,
+          later.net,
+          chosen.map((r) => ({ transaction: { type: r.type, amount: parseFloat(r.amountText) } })),
+        )
+      : null
 
   // The account row: the batch's account, or what to say when the chat's rows go to several (or none)
   const headerAccount = fromChat ? sharedAccount : batchAccount
@@ -340,7 +371,7 @@ const BatchReviewScreen = () => {
         })),
       )
       haptics.success()
-      await offerStatementAdjustment(statementHere, statementAccount, addTransaction, translation.walletScreen)
+      await offerStatementAdjustment(statementHere, statementAccount, (drafts ?? []).map((d) => d.id), addTransaction, translation.walletScreen)
       handoff.onSaved?.([...new Set([...saved, ...result.saved.map(String), ...result.existing.map(String)])])
       router.back()
     } catch {

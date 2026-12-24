@@ -113,19 +113,50 @@ export function closingFor(statement, account, readAsCard) {
   return account.isCC ? -printed : printed
 }
 
+/** Whether a statement says when its period ends: without it there is nothing to compare */
+export const hasPeriodEnd = (statement) => dayOf(statement?.periodEnd) != null
+
 /**
- * The statement's closing balance against what the account would have once the checked drafts are
- * saved. `closingBalance` follows account.amount (a card's debt is negative), and so does `delta`;
- * `end` and `after` are as the user reads them (a card's as its debt). null without a statement,
- * its account, or a closing balance. `balance` is the account's amount on this phone now;
- * `pending` the drafts still to be saved.
+ * The net of an account's rows dated after the statement's period (incomes add, expenses take
+ * away), leaving out the batch's own drafts (`ignore`): what to take from the account's balance now
+ * to get its balance at the period's end. A November statement imported on December 24 must not
+ * count December's rows against November's closing balance. 0 without a valid `periodEnd`.
  */
-export function statementCheck(statement, account, balance, pending) {
+export async function netAfter(accountId, periodEnd, ignore = []) {
+  const day = String(periodEnd ?? '').slice(0, 10)
+  if (accountId == null || dayOf(day) == null) return 0
+  const skip = new Set(ignore.map(String))
+  const rows = await querySQL('SELECT id, type, amount FROM transactions WHERE accountId = ? AND date > ?', [
+    String(accountId),
+    // A row's date may carry a time after the day
+    `${day}\uffff`,
+  ])
+  const net = rows.reduce((sum, r) => {
+    if (skip.has(String(r.id))) return sum
+    const n = Number(r.amount)
+    if (!Number.isFinite(n)) return sum
+    return sum + (r.type === 'i' ? n : -n)
+  }, 0)
+  return Math.round(net * 100) / 100
+}
+
+/**
+ * The statement's closing balance against what the account would have at the period's end once
+ * the checked drafts are saved. `closingBalance` follows account.amount (a card's debt is
+ * negative), and so does `delta`; `end` and `after` are as the user reads them (a card's as its
+ * debt). null without a statement, its account, a closing balance (the server leaves it out of a
+ * card's statement with months without interest) or the period's end. `balance` is the account's
+ * amount on this phone now; `later` the net of its rows after the period (netAfter); `pending` the
+ * drafts still to be saved.
+ */
+export function statementCheck(statement, account, balance, later, pending) {
   if (!statement || !account || statement.closingBalance == null) return null
+  if (!hasPeriodEnd(statement)) return null
   const closing = Number(statement.closingBalance)
   if (!Number.isFinite(closing)) return null
   const isCC = !!account.isCC
-  const projected = Math.round(((Number(balance) || 0) + netTotal(pending)) * 100) / 100
+  const atPeriodEnd = (Number(balance) || 0) - (Number(later) || 0)
+  const projected = Math.round((atPeriodEnd + netTotal(pending)) * 100) / 100
   const delta = Math.round((closing - projected) * 100) / 100
   return { end: isCC ? -closing : closing, after: isCC ? -projected : projected, isCC, delta }
 }

@@ -881,8 +881,8 @@ export const es = {
             saveNone: 'Nada que guardar',
             statementLine: (isCC, end, after) =>
                 isCC
-                    ? `El estado dice deuda final ${end}; con esto tu tarjeta quedaría en ${after}.`
-                    : `El estado dice saldo final ${end}; con esto tu cuenta quedaría en ${after}.`,
+                    ? `El estado dice deuda final ${end}; con esto tu tarjeta quedaría en ${after} al cierre del periodo.`
+                    : `El estado dice saldo final ${end}; con esto tu cuenta quedaría en ${after} al cierre del periodo.`,
             statementOff: (isCC, money) => `No cuadra por ${money}. Al guardar te ofrezco un ajuste${isCC ? ' de la deuda' : ''}.`,
             statementMatches: 'Cuadra con el estado.',
         },
@@ -2034,8 +2034,8 @@ export const en = {
             saveNone: 'Nothing to save',
             statementLine: (isCC, end, after) =>
                 isCC
-                    ? `The statement says the final debt is ${end}; with these, your card would be at ${after}.`
-                    : `The statement says the final balance is ${end}; with these, your account would be at ${after}.`,
+                    ? `The statement says the final debt is ${end}; with these, your card would be at ${after} at the end of the period.`
+                    : `The statement says the final balance is ${end}; with these, your account would be at ${after} at the end of the period.`,
             statementOff: (isCC, money) => `It's off by ${money}. When you save, I'll offer an adjustment${isCC ? ' to the debt' : ''}.`,
             statementMatches: 'It matches the statement.',
         },
