@@ -22,7 +22,7 @@
           "es"
         ],
         "NSSupportsLiveActivities": true,
-        "NSSpeechRecognitionUsageDescription": "Expensia turns what you dictate into text on your iPhone, so you can check a chat message before you send it. Your voice isn't sent anywhere."
+        "NSSpeechRecognitionUsageDescription": "Expensia turns what you dictate into text so you can check a chat message before you send it. Your iPhone does it when it can; otherwise Apple may process the audio to turn it into text. Your voice isn't sent to Expensia or OpenAI: only the text you send."
       },
       "entitlements": {
         "com.apple.security.application-groups": [

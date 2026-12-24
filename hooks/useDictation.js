@@ -10,9 +10,11 @@ const LOCALES = { es: 'es-MX', en: 'en-US' }
 // A dictation ends by itself after this long, so a forgotten mic doesn't stay on
 const MAX_MS = 60_000
 
-// What the recognizer says when it can't listen on this phone (with requiresOnDeviceRecognition
-// iOS answers not-allowed rather than use the network; permissions are checked before starting)
-const UNAVAILABLE = ['not-allowed', 'language-not-supported', 'service-not-allowed']
+// What the recognizer says when there is no recognition at all: no service for the language, or no
+// connection for Apple's (permissions are checked before starting)
+const UNAVAILABLE = ['not-allowed', 'language-not-supported', 'service-not-allowed', 'network']
+// iOS's answer when on-device recognition was asked for a language this phone has no model for
+const NO_LOCAL_MODEL = /on-device/i
 // Nothing heard, or the user stopped before anything was: just the end
 const SILENT = ['aborted', 'no-speech']
 
@@ -21,10 +23,10 @@ export const addDictationLevelListener = (listener) =>
   Speech.addListener('volumechange', (e) => listener(Math.max(0, Math.min(1, (e.value ?? 0) / 10))))
 
 /**
- * Dictation into the chat's composer, on the phone only (expo-speech-recognition with
- * requiresOnDeviceRecognition): no audio leaves it. What is heard is added after the text already
- * there, for the user to check before sending. The user typing meanwhile ends it and keeps what
- * they typed.
+ * Dictation into the chat's composer (expo-speech-recognition). It runs on the phone when the phone
+ * has a model for the language; otherwise Apple's speech service turns the audio into text. The
+ * audio never goes to Expensia or OpenAI. What is heard is added after the text already there, for
+ * the user to check before sending. The user typing meanwhile ends it and keeps what they typed.
  *
  * `getText` / `setText` read and write the composer; `t` is chatScreen.voice.
  */
@@ -34,6 +36,9 @@ export function useDictation({ lang, getText, setText, t }) {
   // Off once the user types, or the dictation is cancelled: results still on their way are dropped
   const live = useRef(false)
   const timer = useRef(null)
+  // Whether this dictation runs on the phone, and whether it is restarting with Apple's service
+  const onDevice = useRef(false)
+  const fallingBack = useRef(false)
   const setTextRef = useRef(setText)
   setTextRef.current = setText
   const tRef = useRef(t)
@@ -53,6 +58,11 @@ export function useDictation({ lang, getText, setText, t }) {
         if (heard) setTextRef.current(base.current ? `${base.current} ${heard}` : heard)
       }),
       Speech.addListener('error', (e) => {
+        // No model for this language on the phone: Apple's service takes over once the end arrives
+        if (live.current && onDevice.current && e.error === 'not-allowed' && NO_LOCAL_MODEL.test(e.message ?? '')) {
+          fallingBack.current = true
+          return
+        }
         const wasLive = live.current
         finish()
         if (!wasLive || SILENT.includes(e.error)) return
@@ -61,7 +71,13 @@ export function useDictation({ lang, getText, setText, t }) {
         haptics.error()
         showAlert(text.failedTitle, e.error === 'audio-capture' ? text.noMicrophoneBody : text.failedBody)
       }),
-      Speech.addListener('end', finish),
+      Speech.addListener('end', () => {
+        if (fallingBack.current) {
+          fallingBack.current = false
+          if (live.current) return listen(false)
+        }
+        finish()
+      }),
     ]
     return () => subs.forEach((s) => s.remove())
   }, [finish])
@@ -81,6 +97,21 @@ export function useDictation({ lang, getText, setText, t }) {
       { text: t.openSettings, onPress: () => Linking.openSettings() },
     ])
 
+  // Starts the recognizer, on the phone or with Apple's service
+  const listenRef = useRef(null)
+  listenRef.current = (local) => {
+    onDevice.current = local
+    Speech.start({
+      lang: LOCALES[lang] ?? LOCALES.es,
+      interimResults: true,
+      continuous: true,
+      requiresOnDeviceRecognition: local,
+      addsPunctuation: true,
+      volumeChangeEventOptions: { enabled: true, intervalMillis: 100 },
+    })
+  }
+  const listen = (local) => listenRef.current(local)
+
   const start = async () => {
     // Microphone and speech recognition, asked together the first time
     let perms = await Speech.getPermissionsAsync()
@@ -93,17 +124,12 @@ export function useDictation({ lang, getText, setText, t }) {
 
     base.current = (getText() ?? '').trimEnd()
     live.current = true
+    fallingBack.current = false
     setListening(true)
     haptics.light()
-    Speech.start({
-      lang: LOCALES[lang] ?? LOCALES.es,
-      interimResults: true,
-      continuous: true,
-      // Never the network: no audio leaves the phone
-      requiresOnDeviceRecognition: true,
-      addsPunctuation: true,
-      volumeChangeEventOptions: { enabled: true, intervalMillis: 100 },
-    })
+    // On the phone first; iOS says so if it has no model for this language, and then Apple's
+    // service is used (the 'error' and 'end' listeners above)
+    listen(Speech.supportsOnDeviceRecognition())
     timer.current = setTimeout(() => stop(), MAX_MS)
   }
 

@@ -24,13 +24,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Expensia turns what you dictate into text on your iPhone, so you can check a chat message before you send it. Your voice isn't sent anywhere."
+            "value": "Expensia turns what you dictate into text so you can check a chat message before you send it. Your iPhone does it when it can; otherwise Apple may process the audio to turn it into text. Your voice isn't sent to Expensia or OpenAI: only the text you send."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Expensia convierte en texto lo que dictas, en tu iPhone, para que revises el mensaje del chat antes de enviarlo. Tu voz no se manda a ningún lado."
+            "value": "Expensia convierte en texto lo que dictas para que revises el mensaje del chat antes de enviarlo. Lo hace tu iPhone cuando puede; si no, Apple puede procesar el audio para convertirlo en texto. Tu voz no se manda a Expensia ni a OpenAI: solo el texto que envías."
           }
         }
       }

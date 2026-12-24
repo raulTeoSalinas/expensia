@@ -442,7 +442,7 @@ const ChatScreen = () => {
   const listRef = useRef(null)
   const inputRef = useRef(null)
 
-  // Dictation into the composer, on the phone only: what is heard lands after what's typed
+  // Dictation into the composer: what is heard lands after what's typed
   const inputValue = useRef('')
   inputValue.current = inputText
   const dictation = useDictation({ lang, getText: () => inputValue.current, setText: setInputText, t: t.voice })
