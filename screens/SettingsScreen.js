@@ -473,6 +473,14 @@ const SettingsScreen = () => {
           chevron
           onPress={() => router.push('/settings/custom-categories')}
         />
+        <Separator inset={44} />
+        <ListRow
+          leading={<Badge icon="square.and.arrow.up.fill" md="ios_share" color={colors.highlight} />}
+          title={t.exportData}
+          subtitle={t.exportDataSub}
+          chevron
+          onPress={() => router.push('/settings/export')}
+        />
         {/* The Shortcuts action exists only in iOS builds that include it */}
         {captureSupported() ? (
           <>
