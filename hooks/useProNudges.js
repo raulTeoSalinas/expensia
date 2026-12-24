@@ -4,7 +4,8 @@ import { useAuth } from '@context/authContext'
 import { useSubscription } from '@context/subscriptionContext'
 import { onForeground } from '@utils/foreground'
 import { hasDueReminder, takeDueReminder } from '@utils/saveAccount'
-import { capOpen, GRACE, inviteDue, inviteVariant, isActive, nextReminder, pickNudge } from '@utils/proNudgeRules'
+import { capOpen, GRACE, inviteDue, inviteVariant, isActive, nextReminder, pickNudge, tenthCardBlocks } from '@utils/proNudgeRules'
+import { readTenthExpense } from '@utils/tenthExpense'
 import { firstSummaryAt, markShown, noteInviteShown, noteOpen, nudgeNow, readCap, readInvite, readLapse, writeLapse } from '@utils/proNudges'
 import { querySQL } from '../services/db'
 import { hasCloudCopies } from '../services/syncService'
@@ -69,7 +70,12 @@ export default function useProNudges() {
 
     const lapseNext = s.billing || s.lapsed ? nextReminder(await readLapse(), s.lapse, now) : null
     const saveDue = s.guestId ? await hasDueReminder(s.guestId, now) : false
-    const inviteOk = s.invitable && now - first >= GRACE && isActive(activity, now) && inviteDue(await readInvite(), now)
+    const inviteOk =
+      s.invitable &&
+      now - first >= GRACE &&
+      isActive(activity, now) &&
+      inviteDue(await readInvite(), now) &&
+      !tenthCardBlocks(await readTenthExpense(), now)
     const pick = pickNudge({
       capOpen: capOpen(await readCap(), now),
       billing: s.billing && !!lapseNext,

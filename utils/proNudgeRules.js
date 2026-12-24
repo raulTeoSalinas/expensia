@@ -40,10 +40,10 @@ export function nextReminder(stored, lapse, now = Date.now()) {
 const ACTIVE_WINDOW = 7 * DAY
 const ACTIVE_DAYS = 3
 const ACTIVE_SAVES = 5
-// Never in the first day after the onboarding
-export const GRACE = DAY
-// Closed 3 times in a row in under 2 s: 60 days without it
-const QUICK_CLOSE_MS = 2000
+// Never in the first 3 days after installing (counted from the first Summary, after the onboarding)
+export const GRACE = 3 * DAY
+// Closed 3 times in a row in under 3 s: 60 days without it
+const QUICK_CLOSE_MS = 3000
 const QUICK_CLOSES = 3
 const PAUSE = 60 * DAY
 // What the activity log keeps (a little more than the window)
@@ -75,20 +75,26 @@ export function isActive(activity, now) {
   return days >= ACTIVE_DAYS || saves >= ACTIVE_SAVES
 }
 
-/**
- * The wait between invitations, which drops on its own: every 7 days in the first 30 since the
- * first showing, every 14 until day 90, then every 30
- */
-export function inviteInterval(first, now) {
-  const age = now - first
-  return age < 30 * DAY ? 7 * DAY : age < 90 * DAY ? 14 * DAY : 30 * DAY
+/** The wait after the n-th showing: 7 days after the first, 14 after the second, then every 30 */
+export function inviteInterval(count) {
+  return count <= 1 ? 7 * DAY : count === 2 ? 14 * DAY : 30 * DAY
 }
 
 /** Whether the invitation's own rhythm (not the weekly cap) lets it come up now */
 export function inviteDue(state, now) {
   if (Number.isFinite(state?.pausedUntil) && now < state.pausedUntil) return false
   if (!Number.isFinite(state?.last)) return true
-  return now - state.last >= inviteInterval(state.first ?? state.last, now)
+  return now - state.last >= inviteInterval(state.count ?? 1)
+}
+
+/**
+ * The 10th-expense card has the day to itself: no invitation while it is on Home, nor on a day
+ * it came up or was closed. `tenth`: { state, dueAt, doneAt } (utils/tenthExpense).
+ */
+export function tenthCardBlocks(tenth, now) {
+  if (tenth?.state === 'due') return true
+  const today = dayOf(now)
+  return [tenth?.dueAt, tenth?.doneAt].some((t) => Number.isFinite(t) && dayOf(t) === today)
 }
 
 /** The state after showing the invitation now */
