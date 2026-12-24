@@ -7,6 +7,7 @@ import { hasDueReminder, takeDueReminder } from '@utils/saveAccount'
 import { capOpen, GRACE, inviteDue, inviteVariant, isActive, nextReminder, pickNudge } from '@utils/proNudgeRules'
 import { firstSummaryAt, markShown, noteInviteShown, noteOpen, nudgeNow, readCap, readInvite, readLapse, writeLapse } from '@utils/proNudges'
 import { querySQL } from '../services/db'
+import { hasCloudCopies } from '../services/syncService'
 import { hasPro } from '../services/subscriptionService'
 
 // Set when the app opens (launch, back from the background) and spent the first moment the plan
@@ -40,7 +41,7 @@ async function expenseCounts(now) {
  */
 export default function useProNudges() {
   const { isLoggedIn, guest } = useAuth()
-  const { subscription, backup, lapsed, canBuy, canManage, planReady, isGuest, hasCloudData } = useSubscription()
+  const { subscription, backup, lapsed, canBuy, canManage, planReady, isGuest } = useSubscription()
   const focused = useIsFocused()
   const state = useRef({})
   state.current = {
@@ -53,7 +54,8 @@ export default function useProNudges() {
     lapse: subscription?.expiresAt ?? 'unknown',
     guestId: isGuest ? guest?.id ?? null : null,
     invitable: canBuy && !hasPro(subscription) && !lapsed,
-    backedUp: isLoggedIn && hasCloudData,
+    isLoggedIn,
+    cloudFlag: subscription?.backup?.hasCloudData,
   }
 
   const evaluate = async () => {
@@ -86,7 +88,10 @@ export default function useProNudges() {
     } else {
       const invite = await readInvite()
       const counts = await expenseCounts(now)
-      const variant = inviteVariant(invite?.count, { ...counts, backedUp: s.backedUp })
+      // "Only on this iPhone" is said only when nothing is in the cloud: no account, or an account
+      // whose rows never reached it (asked now: the context's own check may not have answered yet)
+      const backedUp = s.isLoggedIn && (typeof s.cloudFlag === 'boolean' ? s.cloudFlag : await hasCloudCopies().catch(() => true))
+      const variant = inviteVariant(invite?.count, { ...counts, backedUp })
       await noteInviteShown(now)
       const n = variant === 'month' ? counts.monthExpenses : variant === 'local' ? counts.localExpenses : 0
       router.push({ pathname: '/pro-invite', params: { variant, n: String(n) } })

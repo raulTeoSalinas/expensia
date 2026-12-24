@@ -977,7 +977,7 @@ export const es = {
     // The weekly invitation to Pro (screens/ProInviteScreen)
     proInvite: {
         month: (n) => `Llevas ${n} ${n === 1 ? 'gasto' : 'gastos'} este mes. Dicta el siguiente en 3 segundos.`,
-        local: (n) => `Tus ${n} ${n === 1 ? 'gasto solo está' : 'gastos solo están'} en este iPhone.`,
+        local: (n) => (n === 1 ? 'Tu gasto solo está en este iPhone.' : `Tus ${n} gastos solo están en este iPhone.`),
         photo: 'Toma foto al ticket y listo.',
         body: 'Con Expensia Pro dictas, tomas foto o importas tu estado de cuenta, y todo se respalda.',
         trial: (days) => `Pruébalo ${days} días gratis`,
@@ -1994,7 +1994,7 @@ export const en = {
     // The weekly invitation to Pro (screens/ProInviteScreen)
     proInvite: {
         month: (n) => `That's ${n} ${n === 1 ? 'expense' : 'expenses'} this month. Dictate the next one in 3 seconds.`,
-        local: (n) => `Your ${n} ${n === 1 ? 'expense is' : 'expenses are'} only on this iPhone.`,
+        local: (n) => (n === 1 ? 'Your expense is only on this iPhone.' : `Your ${n} expenses are only on this iPhone.`),
         photo: 'Snap the receipt and you are done.',
         body: 'With Expensia Pro you dictate, snap a photo or import your statement, and everything is backed up.',
         trial: (days) => `Try it free for ${days} days`,
