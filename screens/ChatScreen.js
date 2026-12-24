@@ -42,6 +42,7 @@ import { signedAmount } from '@components/AccountSheet'
 import { formatMoney } from '@components/ui/Money'
 import DraftCard from '@components/chat/DraftCard'
 import BatchCard from '@components/chat/BatchCard'
+import AttachmentPreview from '@components/chat/AttachmentPreview'
 import { addDictationLevelListener, useDictation } from '@hooks/useDictation'
 import { useChatAttachment } from '@hooks/useChatAttachment'
 import { stash } from '@utils/routeHandoff'
@@ -215,24 +216,30 @@ function PdfLabel({ attachment, t, onTint }) {
   )
 }
 
-// What a sent message carried: the photo, or the PDF's name
+// What a sent message carried: the photo, or the PDF's name. A tap opens it full screen, to look
+// at it or download it.
 function SentAttachment({ attachment }) {
   const t = useTranslation().chatScreen.attach
-  if (attachment.type === 'image') {
-    const ratio = attachment.width && attachment.height ? attachment.width / attachment.height : 0.75
-    return (
-      <Image
-        source={{ uri: attachment.uri }}
-        accessibilityLabel={t.imageLabel}
-        contentFit="cover"
-        style={{ width: 168, aspectRatio: Math.min(Math.max(ratio, 0.5), 1.6), borderRadius: radius.l, borderCurve: 'continuous' }}
-      />
-    )
-  }
+  const [open, setOpen] = useState(false)
+  const ratio = attachment.width && attachment.height ? attachment.width / attachment.height : 0.75
   return (
-    <View style={{ borderRadius: radius.l, borderBottomRightRadius: 6, borderCurve: 'continuous', paddingVertical: 10, paddingHorizontal: 14, experimental_backgroundImage: brandGradient }}>
-      <PdfLabel attachment={attachment} t={t} onTint />
-    </View>
+    <>
+      <HapticPressable onPress={() => setOpen(true)} pressScale={0.97} accessibilityRole="button" accessibilityLabel={attachment.type === 'image' ? t.imageLabel : attachment.name} accessibilityHint={t.preview.openHint}>
+        {attachment.type === 'image' ? (
+          <Image
+            source={{ uri: attachment.uri }}
+            accessibilityIgnoresInvertColors
+            contentFit="cover"
+            style={{ width: 168, aspectRatio: Math.min(Math.max(ratio, 0.5), 1.6), borderRadius: radius.l, borderCurve: 'continuous' }}
+          />
+        ) : (
+          <View style={{ borderRadius: radius.l, borderBottomRightRadius: 6, borderCurve: 'continuous', paddingVertical: 10, paddingHorizontal: 14, experimental_backgroundImage: brandGradient }}>
+            <PdfLabel attachment={attachment} t={t} onTint />
+          </View>
+        )}
+      </HapticPressable>
+      <AttachmentPreview attachment={open ? attachment : null} onClose={() => setOpen(false)} />
+    </>
   )
 }
 

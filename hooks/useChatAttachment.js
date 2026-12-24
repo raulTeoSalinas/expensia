@@ -97,7 +97,8 @@ export function useChatAttachment(t, pdfText) {
     }
     const bytes = file.size ?? decodedBytes(data)
     if (bytes > PDF_MAX_BYTES) return fail(t.failedTitle, pdfText.bankPdfTooBig)
-    return { type: 'pdf', mime: 'application/pdf', data, bytes, name: file.name ?? 'statement.pdf' }
+    // `uri`: the picker's copy in the cache, for the chat's preview
+    return { type: 'pdf', mime: 'application/pdf', data, bytes, name: file.name ?? 'statement.pdf', uri: file.uri }
   }
 
   return { camera, photos, pdf }

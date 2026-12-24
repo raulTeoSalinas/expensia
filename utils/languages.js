@@ -993,6 +993,19 @@ export const es = {
             cameraDeniedBody: 'Para tomar la foto del ticket, permite la cámara en Ajustes > Expensia.',
             openSettings: 'Abrir Ajustes',
             notNow: 'Ahora no',
+            // A sent photo or PDF, full screen (components/chat/AttachmentPreview)
+            preview: {
+                openHint: 'Abre la vista previa',
+                photo: 'Foto',
+                close: 'Cerrar',
+                download: 'Descargar',
+                downloadFailedTitle: 'No se pudo descargar',
+                downloadFailedBody: 'Algo salió mal al abrir el archivo. Intenta de nuevo.',
+                missingTitle: 'Este archivo ya no está en el teléfono',
+                missingBody: 'Expensia no guarda una copia de lo que mandas al chat, y iOS lo borró para liberar espacio. Vuelve a adjuntarlo si lo necesitas.',
+                pdfNoPreview: 'No se puede mostrar este PDF aquí. Descárgalo para verlo completo.',
+                pdfFirstPage: 'Vista previa de la primera página. Descárgalo para verlo completo.',
+            },
         },
         // Several drafts at once (services/chatBatch): a card in the chat, reviewed in a sheet
         batch: {
@@ -2308,6 +2321,18 @@ export const en = {
             cameraDeniedBody: 'To take a photo of the receipt, allow the camera in Settings > Expensia.',
             openSettings: 'Open Settings',
             notNow: 'Not now',
+            preview: {
+                openHint: 'Opens the preview',
+                photo: 'Photo',
+                close: 'Close',
+                download: 'Download',
+                downloadFailedTitle: "Couldn't download",
+                downloadFailedBody: 'Something went wrong opening the file. Try again.',
+                missingTitle: "This file isn't on your phone anymore",
+                missingBody: "Expensia doesn't keep a copy of what you send in the chat, and iOS deleted it to free up space. Attach it again if you need it.",
+                pdfNoPreview: "This PDF can't be shown here. Download it to see all of it.",
+                pdfFirstPage: 'A preview of the first page. Download it to see all of it.',
+            },
         },
         batch: {
             summary: (n, money) => `Found ${n} ${n === 1 ? 'transaction' : 'transactions'} · ${money}`,
