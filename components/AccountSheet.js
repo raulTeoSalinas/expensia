@@ -44,7 +44,8 @@ function balanceText(account) {
 }
 
 // "+$330.00" / "−$330.00", with a real minus sign, and a word joiner so a line never breaks after it
-const signedAmount = (n) => `${n > 0 ? '+' : '\u2212'}\u2060${formatMoney(Math.abs(n))}`
+/** "+$500.00" / "−$120.00": an adjustment as the alert says it (also the chat's adjust drafts) */
+export const signedAmount = (n) => `${n > 0 ? '+' : '\u2212'}\u2060${formatMoney(Math.abs(n))}`
 
 // The adjustment a typed balance asks for, to the cent: real balance − balance in Expensia (a card's
 // real balance is minus its debt). 0 when the field is empty or matches.

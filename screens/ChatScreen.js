@@ -17,6 +17,8 @@ import { callAPI } from '../services/apiService'
 import { syncAll } from '../services/syncService'
 import {
   CHAT_FEATURES,
+  DRAFT_KINDS,
+  adjustmentDelta,
   createdRow,
   findByBackendId,
   freshLists,
@@ -29,8 +31,14 @@ import {
   localRefs,
   localValues,
   rowMatches,
+  savedTransfer,
   toApiMessage,
+  transferRefs,
+  transferRows,
 } from '../services/chatDrafts'
+import { matchesId } from '../services/aiContext'
+import { signedAmount } from '@components/AccountSheet'
+import { formatMoney } from '@components/ui/Money'
 import DraftCard from '@components/chat/DraftCard'
 import { useAccounts, useCustomCategories } from '@hooks/queries'
 import { planErrorOf } from '../services/subscriptionService'
@@ -261,7 +269,7 @@ function EmptyState({ t, onPick }) {
 
 const ChatScreen = () => {
   const colors = useColors()
-  const { user, addTransaction, editTransaction } = use(ExpensiaContext)
+  const { user, addTransaction, editTransaction, addTransfer } = use(ExpensiaContext)
   const { data: accounts = [] } = useAccounts()
   const { data: customCats = [] } = useCustomCategories()
   const qc = useQueryClient()
@@ -351,6 +359,19 @@ const ChatScreen = () => {
       if (!pendingDraft) return
       let live = true
       const { draft } = pendingDraft
+      // An adjustment has no form: its Confirmar saves it or says it already matches
+      if (draft.kind === 'adjust') return
+      if (draft.kind === 'transfer') {
+        transferRows(draft.id)
+          .then((rows) => {
+            const asSaved = live ? savedTransfer(draft, rows, accounts) : null
+            if (asSaved) setMessages((prev) => prev.map((m) => (m.id === pendingDraft.id ? { ...m, draft: asSaved, draftStatus: 'confirmed' } : m)))
+          })
+          .catch(() => {})
+        return () => {
+          live = false
+        }
+      }
       const saved =
         draft.kind === 'edit'
           ? findByBackendId(draft.transactionId).then((row) => {
@@ -444,8 +465,146 @@ const ChatScreen = () => {
     }
   }
 
+  // ─── Transfers and card payments ─────────────────────────────────────────────
+  // Confirmar saves it through the app's own transfer (both halves, the usual descriptions), with
+  // the draft's id as its transferId: a second tap, or a save from the form, is seen as saved.
+  // Editar, and an account not on this phone, open the transfer form with what is known.
+  const tp = strings.payments
+  const openPay = (draft, refs) => {
+    const tr = draft.transfer ?? {}
+    const amount = Number(tr.amount)
+    Keyboard.dismiss()
+    router.push({
+      pathname: '/pay',
+      params: {
+        ...(refs.from ? { fromId: String(refs.from.id) } : {}),
+        ...(refs.to ? { toId: String(refs.to.id) } : {}),
+        ...(amount > 0 ? { amount: String(amount) } : {}),
+        ...(/^\d{4}-\d{2}-\d{2}$/.test(tr.date ?? '') ? { date: tr.date } : {}),
+        draftId: draft.id,
+      },
+    })
+  }
+
+  // One sync, for an account made on another device since the last pull; then the phone's accounts
+  const syncedAccounts = async (id) => {
+    setBusyDraft(id)
+    try {
+      await syncAll().catch(() => false)
+      void qc.invalidateQueries()
+      return (await freshLists()).accounts
+    } catch {
+      return accounts
+    } finally {
+      setBusyDraft(null)
+    }
+  }
+
+  const confirmTransfer = async (message) => {
+    const { draft } = message
+    const tr = draft.transfer ?? {}
+    if ((await transferRows(draft.id).catch(() => [])).length) return setDraftStatus(message.id, 'confirmed')
+    let refs = transferRefs(tr, accounts)
+    if (isLoggedIn && !refs.complete) refs = transferRefs(tr, await syncedAccounts(message.id))
+    const amount = Number(tr.amount)
+    if (!refs.complete || !(amount > 0)) return openPay(draft, refs)
+    setBusyDraft(message.id)
+    try {
+      // As the transfer form says it: a destination card makes it a payment
+      const isPayment = !!refs.to.isCC
+      await addTransfer({
+        fromAccountId: refs.from.id,
+        toAccountId: refs.to.id,
+        amount: String(amount),
+        outDescription: isPayment ? tp.outPay(refs.to.name) : tp.outTransfer(refs.to.name),
+        inDescription: isPayment ? tp.inPay(refs.from.name) : tp.inTransfer(refs.from.name),
+        date: /^\d{4}-\d{2}-\d{2}$/.test(tr.date ?? '') ? tr.date : undefined,
+        transferId: draft.id,
+      })
+      haptics.success()
+      setDraftStatus(message.id, 'confirmed')
+    } catch (e) {
+      // Saved already (a second tap): confirmed. Else the toast said it failed; the card stays
+      if (e?.message === ID_ALREADY_SAVED) setDraftStatus(message.id, 'confirmed')
+      else haptics.error()
+    } finally {
+      setBusyDraft(null)
+    }
+  }
+
+  // ─── Balance adjustments ─────────────────────────────────────────────────────
+  // The difference comes from the balance on this phone at Confirmar (it may have rows the server
+  // hasn't seen), and is recorded as in Editar cuenta: the same alert, the same adjustment row,
+  // with the draft's id as the row's. Already matching: it says so and records nothing.
+  const ta = strings.walletScreen
+  const confirmAdjust = async (message) => {
+    const { draft } = message
+    const adj = draft.adjust ?? {}
+    if (await createdRow(draft.id).catch(() => null)) return setDraftStatus(message.id, 'confirmed')
+    // The balances as they are in the database now, not as the list last read them
+    let list = await freshLists().then((l) => l.accounts).catch(() => accounts)
+    let account = list.find((a) => matchesId(a, adj.accountId)) ?? null
+    if (!account && isLoggedIn) {
+      list = await syncedAccounts(message.id)
+      account = list.find((a) => matchesId(a, adj.accountId)) ?? null
+    }
+    if (!account) {
+      haptics.warning()
+      showAlert(t.draft.missingAccountTitle, t.draft.missingAccountBody)
+      return
+    }
+    const current = Number(account.amount) || 0
+    const delta = adjustmentDelta(adj, current)
+    if (delta == null) return haptics.error()
+    const isCC = !!account.isCC
+    const shown = formatMoney(isCC ? -current : current)
+    if (!delta) {
+      haptics.light()
+      showAlert(t.draft.matchedTitle, t.draft.matchedBody(isCC, shown))
+      setMessages((prev) => prev.map((m) => (m.id === message.id ? { ...m, draftStatus: 'confirmed', matched: true } : m)))
+      return
+    }
+    // Cancelar leaves the card as it was, to answer later
+    haptics.warning()
+    showAlert(ta.adjustTitle, ta.adjustBody(isCC, shown, signedAmount(delta)), [
+      { text: ta.adjustCancel, style: 'cancel' },
+      {
+        text: ta.adjustConfirm,
+        onPress: async () => {
+          setBusyDraft(message.id)
+          try {
+            await addTransaction({
+              id: draft.id,
+              type: delta > 0 ? 'i' : 'e',
+              amount: String(Math.abs(delta)),
+              accountId: account.id,
+              date: formatLocalDate(),
+              globalCategoryId: delta > 0 ? 'adjustment_in' : 'adjustment_out',
+              customCategoryId: null,
+              description: ta.adjustmentDescription,
+            })
+            haptics.success()
+            setDraftStatus(message.id, 'confirmed')
+          } catch (e) {
+            if (e?.message === ID_ALREADY_SAVED) setDraftStatus(message.id, 'confirmed')
+            else haptics.error()
+          } finally {
+            setBusyDraft(null)
+          }
+        },
+      },
+    ])
+  }
+
+  const onConfirmDraft = (message) => {
+    if (message.draft.kind === 'transfer') return void confirmTransfer(message)
+    if (message.draft.kind === 'adjust') return void confirmAdjust(message)
+    void confirmDraft(message)
+  }
+
   const editDraft = (message) => {
     haptics.light()
+    if (message.draft.kind === 'transfer') return openPay(message.draft, transferRefs(message.draft.transfer, accounts))
     openForm({ ...formParams(message.draft.transaction), draftId: message.draft.id })
   }
 
@@ -455,15 +614,16 @@ const ChatScreen = () => {
   }
 
   const renderDraft = (message) =>
-    message.draft ? (
+    message.draft && DRAFT_KINDS.includes(message.draft.kind) ? (
       <DraftCard
         draft={message.draft}
         status={message.draftStatus ?? (message.id === latestId ? 'pending' : 'replaced')}
+        matched={!!message.matched}
         busy={busyDraft === message.id}
         accounts={accounts}
         t={t.draft}
         lang={lang}
-        onConfirm={() => void confirmDraft(message)}
+        onConfirm={() => onConfirmDraft(message)}
         onEdit={() => editDraft(message)}
         onCancel={() => cancelDraft(message)}
       />
@@ -511,9 +671,13 @@ const ChatScreen = () => {
       return
     }
 
+    // Not answered (no connection, a server error): the same, so sending it again adds it once and
+    // the next request's history never carries it twice
     const { data, errorType } = res
     if (errorType || !data?.reply) {
       haptics.error()
+      setMessages((prev) => prev.filter((m) => m.id !== userMsg.id))
+      setInputText((current) => current || content)
       setError(t.errorGeneric)
       return
     }

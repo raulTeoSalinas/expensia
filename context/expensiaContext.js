@@ -338,18 +338,24 @@ const ExpensiaContextProvider = ({ children }) => {
   // A transfer between two accounts, or the payment of a card from a liquid account: an expense
   // in the origin (transfer_out) and an income in the destination (transfer_in), tied by one
   // transferId so they are shown, deleted and synced as a pair. The descriptions come from the
-  // caller, in the user's language ("Pago a BBVA Oro" / "Pago desde Nu").
-  async function addTransfer({ fromAccountId, toAccountId, amount, outDescription, inDescription, date }) {
+  // caller, in the user's language ("Pago a BBVA Oro" / "Pago desde Nu"). `transferId` (a UUID) is
+  // optional: the chat passes its draft's id, to know the transfer was saved. A pair with that
+  // transferId already there (a double tap, or saved from the card and the form): nothing is added
+  // and this throws ID_ALREADY_SAVED.
+  async function addTransfer({ fromAccountId, toAccountId, amount, outDescription, inDescription, date, transferId: givenTransferId }) {
     const now = new Date()
     const day = date ?? `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
     const parsed = parseFloat(amount)
     const expenseId = generateId()
     const incomeId = generateId()
-    const transferId = generateId()
+    const transferId = givenTransferId ?? generateId()
     try {
       // Rows and balances in one transaction: a sync working out the balances meanwhile sees
       // both or neither (see withBalance)
       await withBalance(async (tx) => {
+        if (givenTransferId && (await tx.queryOne('SELECT id FROM transactions WHERE transferId = ?', [transferId]))) {
+          throw new Error(ID_ALREADY_SAVED)
+        }
         await tx.run(
           `INSERT INTO transactions (id, type, amount, date, description, accountId, globalCategoryId, customCategoryId, transferId, syncStatus)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -378,6 +384,7 @@ const ExpensiaContextProvider = ({ children }) => {
         showToast(null, false, logout, toastT())
       }
     } catch (e) {
+      if (e?.message === ID_ALREADY_SAVED) throw e
       showToast('LOCAL_ERROR', isLoggedIn, logout, toastT())
       throw new Error('Failed to save transfer')
     }
