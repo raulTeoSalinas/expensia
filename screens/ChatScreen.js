@@ -22,6 +22,7 @@ import haptics from '@utils/haptics'
 import { brandGradient, colors } from '@theme/colors'
 import { font, gutter, radius, space } from '@theme/tokens'
 import { showAlert } from '@utils/keyboard'
+import { formatLocalDate } from '@utils/dates'
 
 const MONO = process.env.EXPO_OS === 'ios' ? 'Menlo' : 'monospace'
 // Ease-out entrances only: no spring overshoot anywhere in the chat.
@@ -316,7 +317,7 @@ const ChatScreen = () => {
         messages: nextMessages.slice(-30).map((m) => ({ role: m.role, content: m.content })),
         language: user?.language ?? 'es',
         userName: user?.name ?? 'User',
-        clientDate: new Date().toISOString().split('T')[0],
+        clientDate: formatLocalDate(),
       }),
     })
 
