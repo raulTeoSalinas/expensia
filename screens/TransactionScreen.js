@@ -27,7 +27,7 @@ import getCurrentDate from '@utils/getCurrentDay'
 import { es, en } from '@utils/languages'
 import { formatDayHeader } from '@utils/dates'
 import haptics from '@utils/haptics'
-import { ExpensiaContext, PENDING_ALREADY_SAVED } from '@context/expensiaContext'
+import { ExpensiaContext, ID_ALREADY_SAVED, PENDING_ALREADY_SAVED } from '@context/expensiaContext'
 import { QK, useAccounts, useTransaction, useCustomCategories } from '@hooks/queries'
 import { pendingFormOpened } from '../services/applePayCapture'
 import { matchesId } from '../services/aiContext'
@@ -181,9 +181,14 @@ const TransactionScreen = () => {
     const prefillLocalCustomCategoryId = route.params?.prefillLocalCustomCategoryId ?? null
     // Its currency when Wallet showed another one than pesos ("USD"): the amount came as it was
     const pendingCurrency        = route.params?.pendingCurrency        ?? null
+    // A chat draft opened here (Editar): its id becomes the new row's, so saving it here and from
+    // its card can't make two (services/chatDrafts)
+    const draftId                = route.params?.draftId                ?? null
     const isFromIA               = prefillTranscript != null
     // True for both voice (has transcript) and image/PDF (no transcript but has other prefill data)
     const hasAIPrefill           = isFromIA || pendingId != null || prefillAmount != null || prefillGlobalCategoryId != null || prefillCustomCategoryId != null
+    // Editing with values to lay on top of the row (a chat draft's changes): any of them counts
+    const hasEditPrefill         = !!idTransactionClicked && (hasAIPrefill || prefillAccountId != null || prefillDate != null || prefillDescription != null || route.params?.typeTrans != null)
     // While this form shows an inbox payment, a second link to it comes back here (applePayCapture)
     useEffect(() => (pendingId ? pendingFormOpened(pendingId) : undefined), [pendingId])
 
@@ -233,14 +238,23 @@ const TransactionScreen = () => {
     // AI prefill — fires exactly once when all required data is ready.
     // Using a ref guard prevents re-applying if queries refresh in the background
     // (which used to reset the amount field mid-editing and cause category race conditions).
+    // Editing with a prefill (a chat draft whose row changed since): it goes on top of the row,
+    // once the row has filled the form
     useEffect(() => {
-        if (!hasAIPrefill || idTransactionClicked) return
+        if (!hasAIPrefill && !hasEditPrefill) return
+        if (idTransactionClicked && !prefilled) return
         if (prefillAppliedRef.current) return
         if (!accounts.length) return  // wait for accounts
         // If the AI suggested a custom category, wait until customCats has finished loading
         if ((prefillCustomCategoryId || prefillLocalCustomCategoryId) && !customCatsReady) return
 
         prefillAppliedRef.current = true
+
+        if (idTransactionClicked) {
+            if (route.params?.typeTrans) setTypeTrans(route.params.typeTrans)
+            if (prefillDate) setSelectedDate(prefillDate)
+            if (prefillDescription != null) setTxtDescription(prefillDescription)
+        }
 
         if (prefillAmount != null) {
             const formatted = String(prefillAmount).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
@@ -261,7 +275,7 @@ const TransactionScreen = () => {
             const acc = accounts.find((a) => (prefillLocalAccountId ? a.id === prefillLocalAccountId : matchesId(a, prefillAccountId)))
             if (acc) setSelectedValue(acc)
         }
-    }, [accounts, customCats, customCatsReady, hasAIPrefill, idTransactionClicked,
+    }, [accounts, customCats, customCatsReady, hasAIPrefill, hasEditPrefill, idTransactionClicked, prefilled,
         prefillAmount, prefillGlobalCategoryId, prefillCustomCategoryId, prefillAccountId,
         prefillLocalAccountId, prefillLocalCustomCategoryId])
 
@@ -399,6 +413,7 @@ const TransactionScreen = () => {
                 try {
                     // An inbox payment leaves the inbox in the same SQLite transaction
                     await addTransaction({
+                        id: draftId ?? undefined,
                         type: typeTrans,
                         amount,
                         accountId: selectedValue.id,
@@ -409,6 +424,11 @@ const TransactionScreen = () => {
                         pendingId,
                     })
                 } catch (e) {
+                    // The chat draft was already saved from its card: nothing to add
+                    if (e?.message === ID_ALREADY_SAVED) {
+                        leave()
+                        return
+                    }
                     // Already saved from another form for the same payment: nothing to add
                     if (e?.message !== PENDING_ALREADY_SAVED) throw e
                     qc.invalidateQueries({ queryKey: QK.pendingPayments })

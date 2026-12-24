@@ -17,6 +17,9 @@ export const ExpensiaContext = createContext(null)
 
 // addTransaction's error when its Apple Pay payment was already saved as an expense
 export const PENDING_ALREADY_SAVED = 'PENDING_ALREADY_SAVED'
+// addTransaction's error when a row with the id it was given already exists (a chat draft saved
+// from its card and from the form, or a double tap)
+export const ID_ALREADY_SAVED = 'ID_ALREADY_SAVED'
 
 export function generateId() {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
@@ -446,11 +449,17 @@ const ExpensiaContextProvider = ({ children }) => {
   // pendingId: an Apple Pay payment of the "por completar" inbox becoming this expense. It leaves
   // the inbox in the same SQLite transaction, so it can't become two expenses (two forms, a double
   // tap): if it's already gone, nothing is added and this throws PENDING_ALREADY_SAVED.
-  async function addTransaction({ type, amount, accountId, date, globalCategoryId, customCategoryId, description, pendingId }) {
-    const id = generateId()
+  // id: the new row's id when the caller has one (a chat draft's, which the server then gets as
+  // its clientId). A row with that id already there: nothing is added and this throws
+  // ID_ALREADY_SAVED.
+  async function addTransaction({ id: givenId, type, amount, accountId, date, globalCategoryId, customCategoryId, description, pendingId }) {
+    const id = givenId ?? generateId()
     try {
       const delta = type === 'i' ? parseFloat(amount) : -parseFloat(amount)
       await withBalance(async (tx) => {
+        if (givenId && (await tx.queryOne('SELECT id FROM transactions WHERE id = ?', [id]))) {
+          throw new Error(ID_ALREADY_SAVED)
+        }
         if (pendingId) {
           const taken = await tx.run('DELETE FROM pending_payments WHERE id = ?', [String(pendingId)])
           if (!taken?.changes) throw new Error(PENDING_ALREADY_SAVED)
@@ -476,7 +485,7 @@ const ExpensiaContextProvider = ({ children }) => {
       }
       return id
     } catch (e) {
-      if (e?.message === PENDING_ALREADY_SAVED) throw e
+      if (e?.message === PENDING_ALREADY_SAVED || e?.message === ID_ALREADY_SAVED) throw e
       showToast('LOCAL_ERROR', isLoggedIn, logout, toastT())
       throw new Error('Failed to save transaction')
     }

@@ -2,17 +2,32 @@ import { use, useCallback, useEffect, useRef, useState } from 'react'
 import { FlatList, Keyboard, KeyboardAvoidingView, Text as RNText, TextInput, View } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import Animated, { Easing, FadeIn, FadeInDown, FadeOut, LinearTransition } from 'react-native-reanimated'
-import { router, Stack } from 'expo-router'
+import { router, Stack, useFocusEffect } from 'expo-router'
 import { useHeaderHeight } from 'expo-router/react-navigation'
 import * as Clipboard from 'expo-clipboard'
 import Text from '@components/Text'
 import SettingsButton from '@components/SettingsButton'
 import Wordmark from '@components/Wordmark'
 import { Glass, HapticPressable, Icon, LiquidOrb, screenBackground } from '@components/ui'
-import { ExpensiaContext } from '@context/expensiaContext'
+import { ExpensiaContext, ID_ALREADY_SAVED } from '@context/expensiaContext'
 import { useColors } from '@context/themeContext'
 import { useTranslation } from '@hooks/useTranslation'
 import { callAPI } from '../services/apiService'
+import {
+  CHAT_FEATURES,
+  createdAlready,
+  findByBackendId,
+  changeParams,
+  changesApplied,
+  formParams,
+  latestDraftId,
+  localRefs,
+  localValues,
+  rowMatches,
+  toApiMessage,
+} from '../services/chatDrafts'
+import DraftCard from '@components/chat/DraftCard'
+import { useAccounts, useCustomCategories } from '@hooks/queries'
 import { planErrorOf } from '../services/subscriptionService'
 import { handlePlanError } from '@utils/plan'
 import CreditMeter from '@components/CreditMeter'
@@ -143,7 +158,7 @@ function CopyButton({ text }) {
   )
 }
 
-function MessageBubble({ message }) {
+function MessageBubble({ message, draftCard }) {
   const colors = useColors()
   if (message.role === 'user') {
     return (
@@ -171,6 +186,8 @@ function MessageBubble({ message }) {
         <Glass radius={radius.l} style={{ paddingVertical: 10, paddingHorizontal: 14, borderTopLeftRadius: 6 }}>
           <MarkdownMessage content={message.content} />
         </Glass>
+        {/* A transaction it proposes: confirmed here, saved the app's usual way */}
+        {draftCard ? <View style={{ marginTop: space.s }}>{draftCard}</View> : null}
         <CopyButton text={message.content} />
       </View>
     </Animated.View>
@@ -239,7 +256,9 @@ function EmptyState({ t, onPick }) {
 
 const ChatScreen = () => {
   const colors = useColors()
-  const { user } = use(ExpensiaContext)
+  const { user, addTransaction, editTransaction } = use(ExpensiaContext)
+  const { data: accounts = [] } = useAccounts()
+  const { data: customCats = [] } = useCustomCategories()
   // With plans enforced and no Pro, the chat's sheet opens before sending, and the text stays
   const { gate } = useSubscription()
   const { isLoggedIn, backendUser } = useAuth()
@@ -251,6 +270,8 @@ const ChatScreen = () => {
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState(null)
   const [keyboardVisible, setKeyboardVisible] = useState(false)
+  // The draft whose Confirmar is saving, so a second tap does nothing
+  const [busyDraft, setBusyDraft] = useState(null)
 
   const headerHeight = useHeaderHeight()
   const listRef = useRef(null)
@@ -293,6 +314,111 @@ const ChatScreen = () => {
     ])
   }
 
+  // ─── Drafts ──────────────────────────────────────────────────────────────────
+  // A draft and its answer live on its message, with the rest of the chat. Only the newest one can
+  // still be answered; the next request tells the server what became of it (services/chatDrafts).
+  const lang = user?.language === 'en' ? 'en' : 'es'
+  const latestId = latestDraftId(messages)
+  const setDraftStatus = (id, draftStatus) => setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, draftStatus } : m)))
+
+  // Back from the form (Editar, or a row to check): saved there means confirmed. A new one is
+  // saved with the draft's id; an edit, when its row now has the changes the draft proposed.
+  const pendingDraft = messages.find((m) => m.id === latestId && !m.draftStatus) ?? null
+  useFocusEffect(
+    useCallback(() => {
+      if (!pendingDraft) return
+      let live = true
+      const { draft } = pendingDraft
+      const saved =
+        draft.kind === 'edit'
+          ? findByBackendId(draft.transactionId).then((row) => changesApplied(row, draft.changes, accounts, customCats))
+          : createdAlready(draft.id)
+      saved.then((yes) => live && yes && setDraftStatus(pendingDraft.id, 'confirmed')).catch(() => {})
+      return () => {
+        live = false
+      }
+    }, [pendingDraft, accounts, customCats]),
+  )
+
+  const openForm = (params) => {
+    Keyboard.dismiss()
+    router.push({ pathname: '/transaction', params })
+  }
+
+  const confirmDraft = async (message) => {
+    const { draft } = message
+    const refs = localRefs(draft.transaction, accounts, customCats)
+    if (draft.kind === 'edit') {
+      const row = await findByBackendId(draft.transactionId)
+      if (!row) {
+        haptics.warning()
+        showAlert(t.draft.missingTitle, t.draft.missingBody)
+        return
+      }
+      const editForm = () => openForm({ id: String(row.id), ...changeParams(draft.changes) })
+      // Changed since the draft (edited here and not uploaded yet, or elsewhere): never saved blindly
+      if (!rowMatches(row, draft.before, accounts, customCats)) {
+        haptics.warning()
+        showAlert(t.draft.changedTitle, t.draft.changedBody, [
+          { text: t.draft.cancel, style: 'cancel' },
+          { text: t.draft.review, onPress: editForm },
+        ])
+        return
+      }
+      // Its account or category isn't on this phone: the form, to pick it
+      if (!refs.complete) return editForm()
+      setBusyDraft(message.id)
+      try {
+        await editTransaction(row.id, localValues(draft.transaction, refs))
+        haptics.success()
+        setDraftStatus(message.id, 'confirmed')
+      } catch {
+        haptics.error()
+      } finally {
+        setBusyDraft(null)
+      }
+      return
+    }
+    if (!refs.complete) return openForm({ ...formParams(draft.transaction), draftId: draft.id })
+    setBusyDraft(message.id)
+    try {
+      // The draft's id is the row's (and the server's clientId): a second save adds nothing
+      await addTransaction({ id: draft.id, ...localValues(draft.transaction, refs) })
+      haptics.success()
+      setDraftStatus(message.id, 'confirmed')
+    } catch (e) {
+      if (e?.message === ID_ALREADY_SAVED) setDraftStatus(message.id, 'confirmed')
+      else haptics.error()
+    } finally {
+      setBusyDraft(null)
+    }
+  }
+
+  const editDraft = (message) => {
+    haptics.light()
+    openForm({ ...formParams(message.draft.transaction), draftId: message.draft.id })
+  }
+
+  const cancelDraft = (message) => {
+    haptics.light()
+    setDraftStatus(message.id, 'cancelled')
+  }
+
+  const renderDraft = (message) =>
+    message.draft ? (
+      <DraftCard
+        draft={message.draft}
+        status={message.draftStatus ?? (message.id === latestId ? 'pending' : 'replaced')}
+        busy={busyDraft === message.id}
+        accounts={accounts}
+        t={t.draft}
+        lang={lang}
+        onConfirm={() => void confirmDraft(message)}
+        onEdit={() => editDraft(message)}
+        onCancel={() => cancelDraft(message)}
+      />
+    ) : null
+
   const sendMessage = async () => {
     const content = inputText.trim()
     if (!content || isLoading) return
@@ -314,10 +440,11 @@ const ChatScreen = () => {
     const res = await callAPI('/api/chat', {
       method: 'POST',
       body: JSON.stringify({
-        messages: nextMessages.slice(-30).map((m) => ({ role: m.role, content: m.content })),
+        messages: nextMessages.slice(-30).map((m) => toApiMessage(m, latestId)),
         language: user?.language ?? 'es',
         userName: user?.name ?? 'User',
         clientDate: formatLocalDate(),
+        features: CHAT_FEATURES,
       }),
     })
 
@@ -341,7 +468,8 @@ const ChatScreen = () => {
     }
 
     haptics.success()
-    setMessages((prev) => [...prev, { id: (Date.now() + 1).toString(), role: 'assistant', content: data.reply }])
+    const reply = { id: (Date.now() + 1).toString(), role: 'assistant', content: data.reply }
+    setMessages((prev) => [...prev, data.draft ? { ...reply, draft: data.draft } : reply])
   }
 
   const canSend = !!inputText.trim() && !isLoading
@@ -361,9 +489,9 @@ const ChatScreen = () => {
         <FlatList
           ref={listRef}
           data={messages}
-          extraData={colors.scheme}
+          extraData={`${colors.scheme}:${busyDraft}:${accounts.length}`}
           keyExtractor={(item) => item.id}
-          renderItem={({ item }) => <MessageBubble message={item} />}
+          renderItem={({ item }) => <MessageBubble message={item} draftCard={renderDraft(item)} />}
           // The header is transparent and floats over the list. Its height goes in as padding rather
           // than an automatic inset: scrollToEnd clamps at offset 0, and with an automatic inset the
           // resting offset is negative, so a short chat used to jump up and hide under the header.
