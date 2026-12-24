@@ -1838,7 +1838,7 @@ export const en = {
     appLock: {
         row: (name) => `Lock with ${name}`,
         when: "When to lock",
-        delays: { 0: "When I leave", 60: "After 1 min", 300: "After 5 min" },
+        delays: { 0: "On exit", 60: "After 1 min", 300: "After 5 min" },
         methodsIOS: { face: "Face ID", fingerprint: "Touch ID", iris: "Optic ID", biometric: "Face ID", passcode: "passcode" },
         methodsAndroid: { face: "face unlock", fingerprint: "fingerprint", iris: "iris", biometric: "biometrics", passcode: "PIN or pattern" },
         prompt: "Unlock Expensia",
