@@ -778,10 +778,13 @@ export const es = {
         inputPlaceholder: '¿En qué te puedo ayudar?',
         emptyTitle: 'Hola, soy ExpensIA',
         emptySubtitle: 'Pregúntame sobre tus finanzas. Puedo analizar tus gastos, sugerirte planes de ahorro y ayudarte a alcanzar tus metas financieras.',
+        // The empty chat's examples: what it can do. `kind` picks the icon; "pdf" opens the PDF
+        // picker instead of filling the input
         suggestions: [
-            '¿En qué categoría estoy gastando de más y cómo lo reduzco?',
-            'Analiza mi tendencia de gastos de los últimos 3 meses',
-            'Dime mis gastos hormiga y cuánto suman al año',
+            { kind: 'record', text: 'Gasté 250 en comida con mi tarjeta' },
+            { kind: 'pay', text: 'Pagué mi tarjeta de crédito' },
+            { kind: 'pdf', text: 'Importa mi estado de cuenta en PDF' },
+            { kind: 'ask', text: '¿En qué categoría estoy gastando de más?' },
         ],
         errorGeneric: 'Algo salió mal. Intenta de nuevo.',
         typingLabel: 'ExpensIA está pensando...',
@@ -1936,9 +1939,10 @@ export const en = {
         emptyTitle: "Hi, I'm ExpensAI",
         emptySubtitle: 'Ask me about your finances. I can analyze your spending, suggest savings plans, and help you reach your financial goals.',
         suggestions: [
-            'Which category am I overspending on and how do I fix it?',
-            'Analyze my spending trend over the last 3 months',
-            'Find my micro-expenses and show me what they add up to yearly',
+            { kind: 'record', text: 'I spent 250 on food with my card' },
+            { kind: 'pay', text: 'I paid my credit card' },
+            { kind: 'pdf', text: 'Import my bank statement PDF' },
+            { kind: 'ask', text: 'Which category am I overspending on?' },
         ],
         errorGeneric: 'Something went wrong. Please try again.',
         typingLabel: 'ExpensIA is thinking...',

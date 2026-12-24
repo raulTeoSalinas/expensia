@@ -380,6 +380,14 @@ function LoadingBubble() {
   )
 }
 
+// The empty chat's examples, by what they show: record a movement, pay a card, import a PDF, ask
+const SUGGESTION_ICONS = {
+  record: { sf: 'plus.circle', md: 'add_circle_outline' },
+  pay: { sf: 'creditcard', md: 'credit_card' },
+  pdf: { sf: 'doc.text', md: 'description' },
+  ask: { sf: 'text.bubble', md: 'chat_bubble_outline' },
+}
+
 function EmptyState({ t, onPick }) {
   const colors = useColors()
   return (
@@ -394,12 +402,12 @@ function EmptyState({ t, onPick }) {
       </View>
       <View style={{ gap: space.s }}>
         {t.suggestions.map((s, i) => (
-          <Animated.View key={s} entering={rise(60 * i)}>
+          <Animated.View key={s.text} entering={rise(60 * i)}>
             <HapticPressable haptic="selection" pressScale={0.97} onPress={() => onPick(s)}>
               <Glass radius={radius.l} interactive style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, paddingVertical: 14, paddingHorizontal: space.l }}>
-                <Icon name="text.bubble" md="chat_bubble_outline" size={17} color={colors.highlight} />
-                <Text variant="subhead" style={{ flex: 1 }}>{s}</Text>
-                <Icon name="arrow.up.left" md="north_west" size={13} color={colors.tertiaryLabel} />
+                <Icon name={SUGGESTION_ICONS[s.kind]?.sf ?? 'text.bubble'} md={SUGGESTION_ICONS[s.kind]?.md ?? 'chat_bubble_outline'} size={17} color={colors.highlight} />
+                <Text variant="subhead" style={{ flex: 1 }}>{s.text}</Text>
+                <Icon name={s.kind === 'pdf' ? 'paperclip' : 'arrow.up.left'} md={s.kind === 'pdf' ? 'attach_file' : 'north_west'} size={13} color={colors.tertiaryLabel} />
               </Glass>
             </HapticPressable>
           </Animated.View>
@@ -1099,7 +1107,9 @@ const ChatScreen = () => {
             <EmptyState
               t={t}
               onPick={(s) => {
-                setInputText(s)
+                // The PDF example opens the picker; the others go into the input to send or edit
+                if (s.kind === 'pdf') return openSource('pdf')
+                setInputText(s.text)
                 inputRef.current?.focus()
               }}
             />
