@@ -8,6 +8,7 @@ import { useColors } from '@context/themeContext'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import { hasPro } from '../services/subscriptionService'
 import { formatShortDate } from '@utils/plan'
+import { McpCreditsNotice, useCreditsNotice } from './McpNotices'
 import { radius, space } from '@theme/tokens'
 
 // The calm notice comes at a tenth of the period's credits or less
@@ -29,6 +30,7 @@ export default function CreditMeter({ hidden = false, compact = false, style }) 
   const [open, setOpen] = useState(false)
 
   const credits = subscription?.credits
+  const mcp = useCreditsNotice()
   if (hidden || !subscription?.enforced || !hasPro(subscription) || !credits?.limit) return null
 
   const { limit, resetsAt } = credits
@@ -45,7 +47,8 @@ export default function CreditMeter({ hidden = false, compact = false, style }) 
 
   return (
     <Animated.View entering={reduce ? undefined : FadeIn.duration(200)} exiting={reduce ? undefined : FadeOut.duration(120)} style={[{ gap: space.s }, style]}>
-      {empty || low ? (
+      {/* Few credits left and no connection yet: Claude or ChatGPT answer without spending them */}
+      {mcp.due ? <McpCreditsNotice remaining={remaining} cycle={mcp.cycle} /> : empty || low ? (
         <View
           style={{
             flexDirection: 'row',

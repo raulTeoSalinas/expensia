@@ -131,6 +131,8 @@ export async function callAPI(endpoint, options = {}) {
       return { data: null, errorType: ErrorType.CLIENT, status: res.status, errorMessage: body?.error ?? null, errorCode: body?.code ?? null, errorBody: body, retryAfter: res.headers?.get?.('Retry-After') ?? null }
     }
 
+    // 204 (a DELETE that went through) has no body to parse
+    if (res.status === 204) return { data: null, errorType: null, status: res.status }
     const data = await res.json()
     return { data, errorType: null, status: res.status }
 

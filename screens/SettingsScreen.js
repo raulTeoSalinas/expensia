@@ -30,6 +30,8 @@ import { captureSupported } from '../services/applePayCapture'
 import { hasPro, planState, showCredits } from '../services/subscriptionService'
 import { openProSheet, planLabel, showStoreOutcome } from '@utils/plan'
 import { LOCK_DELAYS, lockMethod, methodName, setLockDelay, setLockEnabled, useAppLock } from '../services/appLock'
+import { MCP_ENABLED } from '../constants/features'
+import { useOpenConnections } from '@hooks/useMcp'
 
 function Badge({ icon, md, color }) {
   return (
@@ -65,6 +67,8 @@ const SettingsScreen = () => {
   const needsVerification = isLoggedIn && backendUser?.emailVerified === false
   const strings = useTranslation()
   const t = strings.settingsScreen
+  // Ajustes > Conexiones (the MCP): Pro and a saved account first
+  const openConnections = useOpenConnections({ fromSettings: true })
   const tPro = strings.subscription
   const lang = user?.language === 'en' ? 'en' : 'es'
   const { subscription, loading: planLoading, canBuy, canManage, phase, restore, manage, syncPaused: syncPausedNow, hasCloudData, endsAt, isGuest } = useSubscription()
@@ -548,6 +552,19 @@ const SettingsScreen = () => {
               subtitle={strings.applePay.settingsRowSub}
               chevron
               onPress={() => router.push('/settings/apple-pay')}
+            />
+          </>
+        ) : null}
+        {/* Expensia in Claude and ChatGPT, behind its switch (constants/features) */}
+        {MCP_ENABLED ? (
+          <>
+            <Separator inset={44} />
+            <ListRow
+              leading={<Badge icon="bubble.left.and.text.bubble.right.fill" md="forum" color={colors.tintFill} />}
+              title={strings.connections.settingsRow}
+              subtitle={strings.connections.settingsRowSub}
+              chevron
+              onPress={openConnections}
             />
           </>
         ) : null}

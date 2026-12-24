@@ -16,6 +16,7 @@ import PendingPaymentsNotice from '@components/summary/PendingPaymentsNotice'
 import BackupNotice from '@components/summary/BackupNotice'
 import GuestNotice from '@components/summary/GuestNotice'
 import TenthExpenseNotice from '@components/summary/TenthExpenseNotice'
+import { McpNewCard } from '@components/McpNotices'
 import ProEndingNotice from '@components/summary/ProEndingNotice'
 import { ExpensiaContext } from '@context/expensiaContext'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
@@ -368,6 +369,9 @@ const MainScreen = () => {
           </Text>
         </Animated.View>
       ) : null}
+
+      {/* Expensia in Claude and ChatGPT: "Nuevo", until closed or connected (behind its switch) */}
+      <McpNewCard />
 
       {/* Signed in without Pro: where the data is, and the way back to the backup */}
       <BackupNotice />

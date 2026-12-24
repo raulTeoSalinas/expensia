@@ -22,16 +22,25 @@ import { TRIAL_REMINDER_DAYS } from '@utils/trialReminder'
 import haptics from '@utils/haptics'
 import { inkOn } from '@theme/colors'
 import { gutter, radius, space } from '@theme/tokens'
+import { MCP_ENABLED } from '../constants/features'
 
 const BENEFIT_ICONS = {
   voice: { name: 'mic.fill', md: 'mic' },
   photo: { name: 'camera.fill', md: 'photo_camera' },
+  capture: { name: 'camera.fill', md: 'photo_camera' },
   pdf: { name: 'doc.text.fill', md: 'description' },
   sync: { name: 'icloud.fill', md: 'cloud' },
+  mcp: { name: 'bubble.left.and.text.bubble.right.fill', md: 'forum' },
 }
-const BENEFITS = ['voice', 'photo', 'pdf', 'sync', 'credits']
+// With Expensia in AI assistants on (constants/features), voice and photo share a line
+// ("Dicta o tómale foto a tu ticket") and the MCP takes the freed one: still five lines. The demo
+// plays them in this order (backup has no scene), so the lit line walks down the list, ending on
+// the orb's credits with the chat
+const BENEFITS = MCP_ENABLED ? ['capture', 'pdf', 'sync', 'mcp', 'credits'] : ['voice', 'photo', 'pdf', 'sync', 'credits']
 // The benefits each entry leads with: its own, and for the AI features the credits right after
-const LEADS = { voice: ['voice', 'credits'], photo: ['photo', 'credits'], pdf: ['pdf', 'credits'], chat: ['credits'], sync: ['sync'] }
+const LEADS = MCP_ENABLED
+  ? { voice: ['capture', 'credits'], photo: ['capture', 'credits'], pdf: ['pdf', 'credits'], chat: ['credits'], sync: ['sync'], mcp: [] }
+  : { voice: ['voice', 'credits'], photo: ['photo', 'credits'], pdf: ['pdf', 'credits'], chat: ['credits'], sync: ['sync'] }
 // Below this height (iPhone SE, 667 pt) the spacing tightens so the trial timeline shows whole
 // above the button without scrolling; taller iPhones keep the regular spacing
 const COMPACT_HEIGHT = 700
