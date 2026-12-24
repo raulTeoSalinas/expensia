@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, View } from 'react-native'
-import { router, Stack, useNavigation } from 'expo-router'
+import { router, Stack, useLocalSearchParams } from 'expo-router'
 import * as Clipboard from 'expo-clipboard'
 import { useQueryClient } from '@tanstack/react-query'
 import Text from '@components/Text'
@@ -8,6 +8,7 @@ import { Button, HapticPressable, IconBadge, ListRow, Panel, Screen, Separator, 
 import { useAuth } from '@context/authContext'
 import { useColors } from '@context/themeContext'
 import { mcpConnectionsKey, useMcpConnections, useMcpPrefs } from '@hooks/useMcp'
+import { useSubscription } from '@context/subscriptionContext'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import haptics from '@utils/haptics'
 import { openInApp } from '@utils/inAppBrowser'
@@ -19,7 +20,8 @@ import { disconnect, requestConnectCode } from '../services/mcpConnections'
 /** "hace 2 h", from an ISO date */
 function ago(iso, t) {
   const minutes = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000))
-  if (minutes < 1) return t.ago.now
+  // The server keeps the last use to about 5 minutes
+  if (minutes < 5) return t.ago.now
   if (minutes < 60) return t.ago.minutes(minutes)
   const hours = Math.round(minutes / 60)
   if (hours < 24) return t.ago.hours(hours)
@@ -97,7 +99,7 @@ function EmptyConnections({ t }) {
 }
 
 // The code, its countdown, copy, and "Pedir otro" once it ran out
-function CodePanel({ t, onRequest, code, loading }) {
+function CodePanel({ t, onRequest, code, loading, needsPro }) {
   const colors = useColors()
   const [now, setNow] = useState(Date.now())
   const [copied, setCopied] = useState(false)
@@ -124,7 +126,8 @@ function CodePanel({ t, onRequest, code, loading }) {
     copiedTimer.current = setTimeout(() => setCopied(false), 1600)
   }
 
-  const digits = code ? `${code.code.slice(0, 3)} ${code.code.slice(3)}` : ''
+  // 8 digits, read in two groups of 4
+  const digits = code ? `${code.code.slice(0, 4)} ${code.code.slice(4)}` : ''
   return (
     <Panel label={t.code} gap={space.m}>
       {!code ? (
@@ -133,18 +136,25 @@ function CodePanel({ t, onRequest, code, loading }) {
             {t.codeBody}
           </Text>
           <Button title={t.codeBtn} icon="number" iconMd="pin" loading={loading} onPress={onRequest} />
+          {needsPro ? (
+            <Text variant="caption" color="tertiaryLabel" style={{ textAlign: 'center' }}>
+              {t.codePro}
+            </Text>
+          ) : null}
         </>
       ) : (
         <>
           <View style={{ alignItems: 'center', gap: space.xs, paddingVertical: space.s }}>
             <Text
               selectable
+              numberOfLines={1}
+              adjustsFontSizeToFit
               accessibilityLabel={t.codeA11y(code.code.split('').join(' '))}
               style={{
                 ...font('600'),
-                fontSize: 46,
-                lineHeight: 54,
-                letterSpacing: 6,
+                fontSize: 42,
+                lineHeight: 50,
+                letterSpacing: 4,
                 fontVariant: ['tabular-nums'],
                 color: expired ? colors.tertiaryLabel : colors.label,
                 textDecorationLine: expired ? 'line-through' : 'none',
@@ -182,7 +192,8 @@ function CodePanel({ t, onRequest, code, loading }) {
 /**
  * Ajustes > Conexiones: the account's Claude and ChatGPT connections (each one can be
  * disconnected), the code that authorizes one without a password, and the way to the steps on
- * expensia.org/connect. Reached through useOpenConnections (Pro and a saved account first).
+ * expensia.org/connect. Reached through useOpenConnections (a saved account first). Without Pro
+ * the list and Desconectar work; only the code asks for Pro.
  * Behind MCP_ENABLED.
  */
 export default function ConnectionsScreen() {
@@ -194,14 +205,15 @@ export default function ConnectionsScreen() {
   const key = mcpConnectionsKey(backendUser?.id)
   const { data: connections, isPending, isError, error, refetch } = useMcpConnections()
   const { privacyAccepted, acceptPrivacy } = useMcpPrefs()
+  const { gate, needsPro } = useSubscription()
   const [busyId, setBusyId] = useState(null)
   const [code, setCode] = useState(null)
   const [codeLoading, setCodeLoading] = useState(false)
   const [privacyOpen, setPrivacyOpen] = useState(false)
   // Opened from Resumen, the chat or a link, it is the sheet's first screen: no back button, so a
-  // close one (read once: the stack's state is settled by the first render)
-  const navigation = useNavigation()
-  const [first] = useState(() => (navigation.getState()?.index ?? 0) === 0)
+  // close one. Ajustes says it opened it (the stack's own state isn't settled on the first render).
+  const { from } = useLocalSearchParams()
+  const first = from !== 'settings'
 
   // The server refused the list for the plan or the account: its sheet
   useEffect(() => {
@@ -242,14 +254,16 @@ export default function ConnectionsScreen() {
     } catch (e) {
       if (handlePlanError(e, lang, 'mcp')) return
       haptics.error()
-      showAlert(t.errorTitle, e?.status === 429 ? t.rateLimited : t.codeError)
+      showAlert(t.errorTitle, e?.status === 429 ? t.rateLimited(e.retryAfter ? Math.max(1, Math.ceil(e.retryAfter / 60)) : null) : t.codeError)
     } finally {
       setCodeLoading(false)
     }
   }
 
   // The notice comes before the first code, once (Apple 5.1.2(i): data shared with a third party)
+  // Only the code is Pro: without it, the Pro sheet (with nothing accepted yet)
   const askCode = () => {
+    if (gate('mcp')) return
     if (privacyAccepted) void fetchCode()
     else setPrivacyOpen(true)
   }
@@ -291,7 +305,7 @@ export default function ConnectionsScreen() {
         )}
       </Panel>
 
-      <CodePanel t={t} code={code} loading={codeLoading} onRequest={askCode} />
+      <CodePanel t={t} code={code} loading={codeLoading} onRequest={askCode} needsPro={needsPro} />
 
       <Panel gap={0} padding={space.l}>
         <ListRow

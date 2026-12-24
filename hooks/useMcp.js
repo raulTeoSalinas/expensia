@@ -45,13 +45,13 @@ export function useMcpPrefs() {
 }
 
 /**
- * Whether this account may ask for its connections now: a saved account (not an invisible one)
- * whose plan lets it in. Otherwise the list isn't asked for (the server would refuse it).
+ * Whether this account may ask for its connections now: a saved account (not an invisible one).
+ * Pro or not: seeing and cutting a connection is never behind the paywall, only a new code is.
  */
 export function useCanUseMcp() {
   const { isLoggedIn } = useAuth()
-  const { needsPro, isGuest } = useSubscription()
-  return MCP_ENABLED && isLoggedIn && !isGuest && !needsPro
+  const { isGuest } = useSubscription()
+  return MCP_ENABLED && isLoggedIn && !isGuest
 }
 
 export const mcpConnectionsKey = (userId) => [MCP_CONNECTIONS_QUERY, userId ?? null]
@@ -70,19 +70,23 @@ export function useHasMcpConnection() {
 }
 
 /**
- * Opens Conexiones, or what comes first: the Pro sheet without Pro, "Crea tu cuenta" without a
- * saved account (gate('mcp') decides the two, in that order, as for chat and backup).
+ * Opens Conexiones, or "Crea tu cuenta" first without a saved account: the connections live on
+ * one. Without Pro it opens all the same (the list and Desconectar are free; the code asks for
+ * Pro). With `sell` (the "Nuevo" card and the credits notice, which invite to connect) the Pro
+ * sheet comes first, through gate('mcp') as for chat and backup. `fromSettings`: opened from its
+ * row in Ajustes.
  */
-export function useOpenConnections() {
-  const { gate } = useSubscription()
+export function useOpenConnections({ sell = false, fromSettings = false } = {}) {
+  const { gate, isGuest } = useSubscription()
   const { isLoggedIn } = useAuth()
   return useCallback(() => {
-    if (gate('mcp')) return
-    // No session at all: the connections live on an account
-    if (!isLoggedIn) {
+    if (sell && gate('mcp')) return
+    if (!isLoggedIn || isGuest) {
       openAccountSheet('mcp')
       return
     }
-    router.push('/settings/connections')
-  }, [gate, isLoggedIn])
+    // From Ajustes it has a back button; from anywhere else it is the sheet's first screen and
+    // gets a close button instead
+    router.push(fromSettings ? { pathname: '/settings/connections', params: { from: 'settings' } } : '/settings/connections')
+  }, [sell, fromSettings, gate, isLoggedIn, isGuest])
 }

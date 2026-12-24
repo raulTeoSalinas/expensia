@@ -62,7 +62,7 @@ function NewCard({ style, quietForCredits }) {
   const { ready, cardClosed, closeCard } = useMcpPrefs()
   const connected = useHasMcpConnection()
   const { needsPro, canBuy } = useSubscription()
-  const openConnections = useOpenConnections()
+  const openConnections = useOpenConnections({ sell: true })
   const credits = useCreditsNotice()
   // Without Pro and with nothing to sell it from, Conectar would lead nowhere. In the chat the
   // credits notice says the same thing, so only one of them shows (`quietForCredits`).
@@ -117,7 +117,7 @@ export function McpCreditsNotice({ remaining, cycle }) {
   const colors = useColors()
   const t = useTranslation().connections.creditsNotice
   const { finishCreditsNotice } = useMcpPrefs()
-  const openConnections = useOpenConnections()
+  const openConnections = useOpenConnections({ sell: true })
   const body = t.body(remaining)
   return (
     <View

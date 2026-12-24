@@ -2,6 +2,8 @@ import { useEffect } from 'react'
 import { View } from 'react-native'
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated'
 import Text from '@components/Text'
+import Wordmark from '@components/Wordmark'
+import { MCP_ENABLED } from '@constants/features'
 import { ColorTile, Icon, LiquidOrb } from '@components/ui'
 import { useColors } from '@context/themeContext'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
@@ -16,17 +18,21 @@ import { easeOutFn } from './motion'
 //   2. Photographed: a receipt is framed, a flash takes it and a scan line reads it.
 //   3. Imported: a bank statement is read and several expenses land in the list at once.
 //   4. Asked: a question types itself, the orb thinks and answers with an amount.
-// One clock (0 → 1) drives every part on the UI thread; each scene reads its own quarter of it,
-// and each part its own window of that quarter. The paywall shares the clock to light the
+//   5. Elsewhere (only with the MCP switch on): in a neutral chat frame labeled "In Claude or
+//      ChatGPT", the same kind of question gets Expensia's summary card as the answer.
+// One clock (0 → 1) drives every part on the UI thread; each scene reads its own share of it,
+// and each part its own window of that share. The paywall shares the clock to light the
 // benefit the scene shows. Below FULL_MIN there is no room for the list: one row, where each
 // scene plays in place.
-const SCENES = 4
-const SCENE_MS = 4500
-const LOOP_MS = SCENE_MS * SCENES
 const VOICE = 0
 const PHOTO = 1
 const STATEMENT = 2
 const CHAT = 3
+const MCP = 4
+// The fifth scene plays only with the MCP switch on; off, the loop is the four of today
+const SCENES = MCP_ENABLED ? 5 : 4
+const SCENE_MS = 4500
+const LOOP_MS = SCENE_MS * SCENES
 // With Reduce Motion, or before the loop starts: the end of the voice scene, its card in the list
 const STILL = 0.9 / SCENES
 // Clock time two scenes overlap: the next one comes in while the last one leaves, so the box is
@@ -59,7 +65,7 @@ const seg = (t, a, b) => {
   'worklet'
   return Math.min(1, Math.max(0, (t - a) / (b - a)))
 }
-// A scene's own time, 0 → 1 over its quarter of the loop: 0 before it, 1 after it. The first
+// A scene's own time, 0 → 1 over its share of the loop: 0 before it, 1 after it. The first
 // scene is already at its start while it fades in at the end of the loop.
 const local = (t, scene) => {
   'worklet'
@@ -99,7 +105,7 @@ export function useDemoClock(running) {
 }
 
 // The benefit each scene shows: the paywall lights it while its scene plays
-const SCENES_OF = { voice: [VOICE], photo: [PHOTO], capture: [VOICE, PHOTO], pdf: [STATEMENT], credits: [CHAT] }
+const SCENES_OF = { voice: [VOICE], photo: [PHOTO], capture: [VOICE, PHOTO], pdf: [STATEMENT], credits: [CHAT], mcp: MCP_ENABLED ? [MCP] : [] }
 export const scenesOf = (benefit) => SCENES_OF[benefit] ?? []
 /** 0..1: how much one of `scenes` is playing at clock time t */
 export const sceneLight = (t, scenes) => {
@@ -412,9 +418,9 @@ function Statement({ clock, colors, t }) {
 }
 
 // A dot of "thinking", each a little after the one before
-function Dot({ clock, i, color }) {
+function Dot({ clock, i, color, scene = CHAT }) {
   const style = useAnimatedStyle(() => {
-    const s = local(clock.get(), CHAT)
+    const s = local(clock.get(), scene)
     const p = Math.max(0, Math.sin((((((s * SCENE_MS - i * 160) % 900) + 900) % 900) / 900) * Math.PI))
     return { opacity: 0.35 + 0.65 * p, transform: [{ translateY: -2 * p }] }
   })
@@ -525,8 +531,206 @@ function Chat({ clock, full, inputY, running, colors, t }) {
   )
 }
 
+// The summary card's bars: grow one after another once the card is in
+function SummaryBar({ clock, i, share, color, h }) {
+  const style = useAnimatedStyle(() => {
+    const grow = easeOutFn(seg(local(clock.get(), MCP), 0.56 + i * 0.04, 0.68 + i * 0.04))
+    return { transform: [{ scaleY: grow }] }
+  })
+  return (
+    <View style={{ width: 10, height: h, justifyContent: 'flex-end' }}>
+      <Animated.View style={[{ height: Math.max(4, h * share), borderRadius: 3, backgroundColor: color, transformOrigin: 'bottom' }, style]} />
+    </View>
+  )
+}
+
+// Expensia's answer in the other app: the summary widget, small. `tall` gives the total its own
+// line and the bars their category names.
+function SummaryCard({ clock, colors, w, tall }) {
+  const chip = useAnimatedStyle(() => ({ opacity: seg(local(clock.get(), MCP), 0.62, 0.68) }))
+  const barH = tall ? 52 : 26
+  const top = Math.max(...w.bars.map((b) => b[1]))
+  const bars = (
+    <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: tall ? space.m : 5 }}>
+      {w.bars.map(([name, share], i) => (
+        <View key={name} style={{ alignItems: 'center', gap: 3 }}>
+          <SummaryBar clock={clock} i={i} share={share / top} color={colors.tintFill} h={barH} />
+          {tall ? (
+            <Text variant="caption" color="secondaryLabel" numberOfLines={1} style={{ fontSize: 10, lineHeight: 12 }}>
+              {name}
+            </Text>
+          ) : null}
+        </View>
+      ))}
+    </View>
+  )
+  const change = (
+    <Animated.View
+      style={[
+        { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start', paddingHorizontal: 6, paddingVertical: 1, borderRadius: radius.capsule, backgroundColor: colors.tintWash },
+        chip,
+      ]}
+    >
+      <Icon name="arrow.down" md="arrow_downward" size={10} color={colors.tint} />
+      <Text weight="bold" style={{ fontSize: 11, lineHeight: 14, color: colors.tint, fontVariant: ['tabular-nums'] }}>
+        {w.change}
+      </Text>
+    </Animated.View>
+  )
+  return (
+    <View
+      style={{
+        flex: 1,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: space.m,
+        paddingHorizontal: space.m,
+        paddingVertical: tall ? space.s + 2 : 4,
+        borderRadius: radius.l,
+        borderCurve: 'continuous',
+        backgroundColor: colors.surface,
+        borderWidth: 1,
+        borderColor: colors.separator,
+      }}
+    >
+      <View style={{ flex: 1, gap: tall ? 3 : 1 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+          <Wordmark size={tall ? 13 : 11} role="none" />
+          <Text variant="caption" color="secondaryLabel" numberOfLines={1} style={{ flexShrink: 1, fontSize: tall ? 11 : 10, lineHeight: 13 }}>
+            {`· ${w.kind}`}
+          </Text>
+        </View>
+        {tall ? (
+          <>
+            <Text weight="bold" numberOfLines={1} style={{ fontSize: 22, lineHeight: 26, color: colors.label, fontVariant: ['tabular-nums'] }}>
+              {w.total}
+            </Text>
+            {change}
+          </>
+        ) : (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s }}>
+            <Text weight="bold" numberOfLines={1} style={{ fontSize: 15, lineHeight: 18, color: colors.label, fontVariant: ['tabular-nums'] }}>
+              {w.total}
+            </Text>
+            {change}
+          </View>
+        )}
+      </View>
+      {bars}
+    </View>
+  )
+}
+
+// Room the full summary card needs; below it the card is one compact row
+const CARD_TALL = 92
+// The frame's header with "In Claude or ChatGPT", and the question's bubble
+const FRAME_HEAD = 24
+const ASK_H = 32
+
+// Elsewhere: in a chat frame that is nobody's in particular (no other app's look, logo or
+// colors, only the names in text), a question gets Expensia's summary card as the answer. In
+// one row there is no frame: the label sits in the badge's place and the card takes the
+// question's place.
+function Elsewhere({ clock, full, height, inputY, colors, t }) {
+  const frameTop = PAD - 4
+  const askTop = full ? frameTop + FRAME_HEAD + space.s : inputY + (INPUT_H - ASK_H) / 2
+  const cardTop = full ? askTop + ASK_H + space.s : inputY
+  const cardH = full ? height - PAD - cardTop : INPUT_H
+  const tall = full && cardH >= CARD_TALL
+  const question = useAnimatedStyle(() => {
+    const s = local(clock.get(), MCP)
+    return { opacity: 1 - (full ? seg(s, 0.86, 0.92) : seg(s, 0.32, 0.36)) }
+  })
+  const sent = useAnimatedStyle(() => ({ opacity: seg(local(clock.get(), MCP), 0.28, 0.32) }))
+  const typing = useAnimatedStyle(() => ({ opacity: 1 - seg(local(clock.get(), MCP), 0.28, 0.32) }))
+  const thinking = useAnimatedStyle(() => {
+    const s = local(clock.get(), MCP)
+    return { opacity: seg(s, 0.36, 0.39) * (1 - seg(s, 0.46, 0.49)) }
+  })
+  const card = useAnimatedStyle(() => {
+    const s = local(clock.get(), MCP)
+    const on = easeOutFn(seg(s, 0.48, 0.56))
+    return { opacity: on * (1 - (full ? seg(s, 0.86, 0.92) : 0)), transform: [{ translateY: (1 - on) * 6 }, { scale: 0.96 + 0.04 * on }] }
+  })
+  const label = (
+    <Text variant="caption" weight="bold" color="tertiaryLabel" numberOfLines={1} style={{ letterSpacing: 1, textTransform: 'uppercase' }}>
+      {t.label}
+    </Text>
+  )
+  const bubble = { borderRadius: 16, borderCurve: 'continuous', paddingHorizontal: space.m }
+  return (
+    <>
+      {full ? (
+        <View
+          style={{
+            position: 'absolute',
+            left: PAD - 4,
+            right: PAD - 4,
+            top: frameTop,
+            bottom: PAD - 4,
+            borderRadius: radius.l + 2,
+            borderCurve: 'continuous',
+            borderWidth: 1,
+            borderColor: colors.separator,
+            backgroundColor: colors.background,
+          }}
+        >
+          <View style={{ height: FRAME_HEAD, justifyContent: 'center', paddingHorizontal: space.m, borderBottomWidth: 1, borderBottomColor: colors.separator }}>
+            {label}
+          </View>
+        </View>
+      ) : (
+        <View style={{ position: 'absolute', right: PAD + 2, top: 0, bottom: 0, justifyContent: 'center' }}>{label}</View>
+      )}
+      <Animated.View
+        style={[
+          {
+            position: 'absolute',
+            top: askTop,
+            right: full ? PAD + space.s : PAD + BADGE_ROOM + space.xl,
+            maxWidth: full ? undefined : '62%',
+            height: ASK_H,
+            justifyContent: 'center',
+            backgroundColor: colors.tintWash,
+            borderWidth: 1,
+            borderColor: colors.separator,
+            overflow: 'hidden',
+          },
+          bubble,
+          { borderBottomRightRadius: 4 },
+          question,
+        ]}
+      >
+        <Animated.View
+          style={[
+            { position: 'absolute', inset: -1, borderRadius: 16, borderBottomRightRadius: 4, borderCurve: 'continuous', backgroundColor: colors.tintFill },
+            sent,
+          ]}
+        />
+        <Animated.View style={[{ flexDirection: 'row', alignItems: 'center' }, typing]}>
+          <Typed clock={clock} scene={MCP} text={t.question} from={0.02} to={0.24} end={0.28} style={{ ...font('600'), fontSize: 14, color: colors.label }} cursorColor={colors.tint} />
+        </Animated.View>
+        <Animated.View style={[{ position: 'absolute', left: space.m, flexDirection: 'row', alignItems: 'center' }, sent]}>
+          <Typed clock={clock} scene={MCP} text={t.question} from={0} to={0.01} end={0} style={{ ...font('600'), fontSize: 14, color: colors.onTint }} cursorColor="transparent" />
+        </Animated.View>
+      </Animated.View>
+      <Animated.View
+        style={[{ position: 'absolute', top: cardTop + (full ? 4 : (INPUT_H - 18) / 2), left: PAD + space.s, flexDirection: 'row', gap: 4, paddingVertical: 6, backgroundColor: colors.surface }, bubble, thinking]}
+      >
+        {[0, 1, 2].map((i) => (
+          <Dot key={i} clock={clock} i={i} scene={MCP} color={colors.secondaryLabel} />
+        ))}
+      </Animated.View>
+      <Animated.View style={[{ position: 'absolute', top: cardTop, left: full ? PAD + space.s : PAD, right: full ? PAD + space.s : PAD + BADGE_ROOM + space.xl, height: tall ? undefined : Math.min(cardH, INPUT_H) }, card]}>
+        <SummaryCard clock={clock} colors={colors} w={t.widget} tall={tall} />
+      </Animated.View>
+    </>
+  )
+}
+
 /**
- * The paywall's demo of what Pro does: dictate, photograph, import and ask. `height` between
+ * The paywall's demo of what Pro does: dictate, photograph, import and ask (and, with the MCP
+ * switch on, the same in Claude or ChatGPT). `height` between
  * HERO_MIN and HERO_MAX; `clock` from useDemoClock; `running` lets the orb move. VoiceOver reads
  * one short line for all of it.
  */
@@ -543,6 +747,7 @@ export default function ProDemo({ height, clock, running }) {
   const photoScene = useAnimatedStyle(() => ({ opacity: visible(clock.get(), PHOTO) }))
   const statementScene = useAnimatedStyle(() => ({ opacity: visible(clock.get(), STATEMENT) }))
   const chatScene = useAnimatedStyle(() => ({ opacity: visible(clock.get(), CHAT) }))
+  const mcpScene = useAnimatedStyle(() => ({ opacity: visible(clock.get(), MCP) }))
   const wave = useAnimatedStyle(() => {
     const s = local(clock.get(), VOICE)
     return { opacity: seg(s, 0.08, 0.12) * (1 - seg(s, 0.38, 0.42)) }
@@ -555,7 +760,9 @@ export default function ProDemo({ height, clock, running }) {
     const cards = full
       ? Math.max(under(local(t, VOICE), 0.6, 0.72), under(local(t, PHOTO), 0.6, 0.72), under(local(t, STATEMENT), 0.42, 0.72))
       : Math.max(under(local(t, VOICE), 0.6, 0.92), under(local(t, PHOTO), 0.6, 0.92), under(local(t, STATEMENT), 0.42, 0.92), under(local(t, CHAT), 0.6, 0.92))
-    return { opacity: 1 - cards }
+    // The fifth scene has its own label where the badge is, all the way through
+    const elsewhere = MCP_ENABLED ? under(local(t, MCP), 0, 0.94) : 0
+    return { opacity: 1 - Math.max(cards, elsewhere) }
   })
   const bubble = useAnimatedStyle(() => {
     const s = local(clock.get(), VOICE)
@@ -572,7 +779,7 @@ export default function ProDemo({ height, clock, running }) {
     <View
       accessible
       accessibilityRole="image"
-      accessibilityLabel={d.a11y}
+      accessibilityLabel={MCP_ENABLED ? d.a11yMcp : d.a11y}
       style={{
         height,
         borderRadius: radius.xl,
@@ -654,6 +861,13 @@ export default function ProDemo({ height, clock, running }) {
       <Animated.View style={[layer, chatScene]}>
         <Chat clock={clock} full={full} inputY={inputY} running={running} colors={colors} t={d.chat} />
       </Animated.View>
+
+      {/* Elsewhere: Expensia answering in Claude or ChatGPT (behind the MCP switch) */}
+      {MCP_ENABLED ? (
+        <Animated.View style={[layer, mcpScene]}>
+          <Elsewhere clock={clock} full={full} height={height} inputY={inputY} colors={colors} t={d.mcp} />
+        </Animated.View>
+      ) : null}
     </View>
   )
 }

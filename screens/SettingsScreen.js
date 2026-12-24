@@ -68,7 +68,7 @@ const SettingsScreen = () => {
   const strings = useTranslation()
   const t = strings.settingsScreen
   // Ajustes > Conexiones (the MCP): Pro and a saved account first
-  const openConnections = useOpenConnections()
+  const openConnections = useOpenConnections({ fromSettings: true })
   const tPro = strings.subscription
   const lang = user?.language === 'en' ? 'en' : 'es'
   const { subscription, loading: planLoading, canBuy, canManage, phase, restore, manage, syncPaused: syncPausedNow, hasCloudData, endsAt, isGuest } = useSubscription()

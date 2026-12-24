@@ -650,7 +650,8 @@ export const es = {
         copy: 'Copiar',
         copied: 'Copiado',
         codeError: 'No pudimos crear el código. Revisa tu conexión e inténtalo de nuevo.',
-        rateLimited: 'Pediste muchos códigos seguidos. Espera unos minutos y vuelve a intentarlo.',
+        rateLimited: (minutes) => `Pediste muchos códigos seguidos. ${minutes ? `Vuelve a intentarlo en ${minutes} min.` : 'Espera unos minutos y vuelve a intentarlo.'}`,
+        codePro: 'Conectar Claude o ChatGPT es parte de Expensia Pro.',
         howTo: 'Cómo conectar',
         howToSub: 'Los pasos para Claude y ChatGPT',
         footer: 'Claude y ChatGPT solo ven lo que ya está respaldado en la nube. Nunca pueden borrar nada.',
@@ -1070,6 +1071,13 @@ export const es = {
         // The paywall's hero: an expense dictated and recorded, in a loop
         demo: {
             a11y: 'Ejemplo: dictas «Café 85», le tomas foto a un ticket, importas tu estado de cuenta o le preguntas a la IA, y tus gastos quedan registrados.',
+            a11yMcp: 'Ejemplo: dictas «Café 85», le tomas foto a un ticket, importas tu estado de cuenta o le preguntas a la IA, y tus gastos quedan registrados. También en Claude o ChatGPT: preguntas cuánto gastaste este mes en comida y Expensia contesta $5,890, 6.2% menos que noviembre.',
+            // Expensia answering in Claude or ChatGPT (only with the MCP switch on)
+            mcp: {
+                label: 'En Claude o ChatGPT',
+                question: '¿Cuánto gasté este mes en comida?',
+                widget: { kind: 'Comida', total: '$5,890.00', change: '6.2% vs nov', bars: [['Súper', 0.53], ['Restaurantes', 0.33], ['Café', 0.14]] },
+            },
             label: 'EJEMPLO',
             said: 'Café 85',
             // [name, category id from utils/category, amount]
@@ -1972,7 +1980,8 @@ export const en = {
         copy: 'Copy',
         copied: 'Copied',
         codeError: "We couldn't create the code. Check your connection and try again.",
-        rateLimited: 'You asked for many codes in a row. Wait a few minutes and try again.',
+        rateLimited: (minutes) => `You asked for many codes in a row. ${minutes ? `Try again in ${minutes} min.` : 'Wait a few minutes and try again.'}`,
+        codePro: 'Connecting Claude or ChatGPT is part of Expensia Pro.',
         howTo: 'How to connect',
         howToSub: 'The steps for Claude and ChatGPT',
         footer: "Claude and ChatGPT only see what's already backed up in the cloud. They can never delete anything.",
@@ -2381,6 +2390,12 @@ export const en = {
         timelineCharge: (price) => `${price} is charged`,
         demo: {
             a11y: 'Example: you say "Coffee 85", take a photo of a receipt, import your bank statement or ask the AI, and your expenses are recorded.',
+            a11yMcp: 'Example: you say "Coffee 85", take a photo of a receipt, import your bank statement or ask the AI, and your expenses are recorded. Also in Claude or ChatGPT: you ask how much you spent on food this month and Expensia answers $5,890, 6.2% less than November.',
+            mcp: {
+                label: 'In Claude or ChatGPT',
+                question: 'How much did I spend on food this month?',
+                widget: { kind: 'Food', total: '$5,890.00', change: '6.2% vs Nov', bars: [['Groceries', 0.53], ['Restaurants', 0.33], ['Coffee', 0.14]] },
+            },
             label: 'EXAMPLE',
             said: 'Coffee 85',
             // [name, category id from utils/category, amount]
