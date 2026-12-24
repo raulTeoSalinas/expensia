@@ -42,6 +42,8 @@ import { cardPaymentHint, isTransferCategory } from '@utils/transfers'
 import { useColors } from '@context/themeContext'
 import { useAuth } from '@context/authContext'
 import { useSubscription } from '@context/subscriptionContext'
+import { countManualExpense, TENTH_EXPENSE_QUERY } from '@utils/tenthExpense'
+import { hasPro } from '../services/subscriptionService'
 import { font, space } from '@theme/tokens'
 
 // Editorial spec sheet: each field is a numbered small-caps label over a large value, set
@@ -159,7 +161,7 @@ const TransactionScreen = () => {
     const { data: existingTx } = useTransaction(idTransactionClicked)
     const strings = user?.language === 'en' ? en : es
     const { isLoggedIn } = useAuth()
-    const { needsPro, proOffered, planReady } = useSubscription()
+    const { needsPro, proOffered, planReady, isGuest, subscription, lapsed } = useSubscription()
     const reduceMotion = useReducedMotion()
     const focused = useIsFocused()
     const keyboardRow = useKeyboardDoneVisible()
@@ -414,6 +416,13 @@ const TransactionScreen = () => {
                     leave()
                     return
                 }
+                // An expense typed by hand (not ExpensIA's, not an Apple Pay payment) counts toward
+                // the one-time "Dicta el siguiente" card on Home, for someone who never had Pro
+                if (typeTrans === 'e' && !hasAIPrefill && !pendingId) {
+                    void countManualExpense(!hasPro(subscription) && !lapsed)
+                        .then((changed) => changed && qc.invalidateQueries({ queryKey: TENTH_EXPENSE_QUERY }))
+                        .catch(() => {})
+                }
             } else {
                 await editTransaction(idTransactionClicked, {
                     type: typeTrans,
@@ -484,9 +493,10 @@ const TransactionScreen = () => {
 
     // ExpensIA from the form: only for a new transaction typed by hand, while nothing has been
     // written or picked yet (leaving loses nothing), and for an account that can use the AI or
-    // buy Pro. Without an account the AI isn't there at all (as in TypeTransactionScreen).
-    const aiPro = !needsPro
-    const showAiNudge = !idTransactionClicked && !hasAIPrefill && !pendingId && isLoggedIn && planReady
+    // buy Pro. Without an account too (pay first, account later): no Pro leads to the paywall, Pro
+    // on the invisible account to ExpensIA.
+    const aiPro = (isLoggedIn || isGuest) && !needsPro
+    const showAiNudge = !idTransactionClicked && !hasAIPrefill && !pendingId && planReady
         && (aiPro || proOffered) && !text && !txtDescription.trim() && !picked
     // While the amount's keyboard is up the row rides right above it (where the bottom of the form
     // is hidden); otherwise it sits at the end of the form. Never both.

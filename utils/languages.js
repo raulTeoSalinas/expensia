@@ -974,6 +974,12 @@ export const es = {
         syncPaused: 'Sincronización en pausa',
         close: 'Cerrar',
     },
+    // Home's one-time card after the 10th expense typed by hand (never had Pro)
+    tenthExpense: {
+        body: 'Llevas 10 gastos. Dicta el siguiente con ExpensIA.',
+        action: 'Probar ExpensIA',
+        hide: 'Cerrar',
+    },
     // Pay first, account later: Pro bought without an account (an invisible one) and saving it
     guest: {
         saveStep: 'Ya eres Pro',
@@ -1969,6 +1975,11 @@ export const en = {
         },
         syncPaused: 'Sync paused',
         close: 'Close',
+    },
+    tenthExpense: {
+        body: "That's 10 expenses. Dictate the next one with ExpensAI.",
+        action: 'Try ExpensAI',
+        hide: 'Close',
     },
     guest: {
         saveStep: "You're Pro",
