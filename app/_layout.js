@@ -195,6 +195,17 @@ function RootStack() {
             contentStyle: { backgroundColor: 'transparent' },
           }}
         />
+        {/* The weekly invitation to Pro, for active people without it (hooks/useProNudges) */}
+        <Stack.Screen
+          name="pro-invite"
+          options={{
+            presentation: 'formSheet',
+            sheetAllowedDetents: 'fitToContents',
+            sheetGrabberVisible: true,
+            sheetCornerRadius: 32,
+            contentStyle: { backgroundColor: 'transparent' },
+          }}
+        />
         {/* "Ya eres Pro", right after buying */}
         <Stack.Screen name="pro-welcome" options={{ presentation: 'modal', gestureEnabled: false }} />
       </Stack.Protected>

@@ -974,6 +974,17 @@ export const es = {
         syncPaused: 'Sincronización en pausa',
         close: 'Cerrar',
     },
+    // The weekly invitation to Pro (screens/ProInviteScreen)
+    proInvite: {
+        month: (n) => `Llevas ${n} ${n === 1 ? 'gasto' : 'gastos'} este mes. Dicta el siguiente en 3 segundos.`,
+        local: (n) => `Tus ${n} ${n === 1 ? 'gasto solo está' : 'gastos solo están'} en este iPhone.`,
+        photo: 'Toma foto al ticket y listo.',
+        body: 'Con Expensia Pro dictas, tomas foto o importas tu estado de cuenta, y todo se respalda.',
+        trial: (days) => `Pruébalo ${days} días gratis`,
+        see: 'Ver Expensia Pro',
+        notNow: 'Ahora no',
+        close: 'Cerrar',
+    },
     // Home's one-time card after the 10th expense typed by hand (never had Pro)
     tenthExpense: {
         body: 'Llevas 10 gastos. Dicta el siguiente con ExpensIA.',
@@ -1978,6 +1989,17 @@ export const en = {
             hide: 'Hide until tomorrow',
         },
         syncPaused: 'Sync paused',
+        close: 'Close',
+    },
+    // The weekly invitation to Pro (screens/ProInviteScreen)
+    proInvite: {
+        month: (n) => `That's ${n} ${n === 1 ? 'expense' : 'expenses'} this month. Dictate the next one in 3 seconds.`,
+        local: (n) => `Your ${n} ${n === 1 ? 'expense is' : 'expenses are'} only on this iPhone.`,
+        photo: 'Snap the receipt and you are done.',
+        body: 'With Expensia Pro you dictate, snap a photo or import your statement, and everything is backed up.',
+        trial: (days) => `Try it free for ${days} days`,
+        see: 'See Expensia Pro',
+        notNow: 'Not now',
         close: 'Close',
     },
     tenthExpense: {

@@ -667,7 +667,7 @@ export function SubscriptionProvider({ children }) {
         needsPro,
         gate,
         loading: query.isLoading,
-        // Whether the plan and the server's offer are known (or failed): what useProReminder waits for
+        // Whether the plan and the server's offer are known (or failed): what useProNudges waits for
         planReady: (owner ? !query.isPending : true) && !config.isPending,
         refresh: () => qc.invalidateQueries({ queryKey: keyRef.current }),
         // Selling needs a store and a server that sells; managing a plan only the store

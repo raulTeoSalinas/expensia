@@ -11,7 +11,7 @@ import { ProviderButtons, useProviderSignIn } from './providers'
 /**
  * Pay first, account later: "Guarda tu cuenta", for Pro bought without an account. Right after
  * buying (over "Ya eres Pro"), from Home's card, Settings, "Crea tu cuenta para usar esto", and
- * by itself 1, 3, 7 and 14 days after buying (useSaveAccountReminder).
+ * by itself 1, 3, 7 and 14 days after buying (hooks/useProNudges).
  * Apple, Google and email work as in the rest of this modal: the API calls go with the invisible
  * account's session, so the server turns it into this account or moves its Pro into an existing
  * one (apiService.guestAuthorization). The data on this iPhone goes up with the first sync.

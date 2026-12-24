@@ -35,10 +35,15 @@ export function dueReminder(stored, id, now = Date.now()) {
   return passed > shown ? passed : null
 }
 
+/** Whether a reminder is due now, without spending it */
+export async function hasDueReminder(id, now = Date.now()) {
+  return dueReminder(await read(), id, now) !== null
+}
+
 /** Spends the reminder due now, if any. Resolves true when "Guarda tu cuenta" should open. */
-export async function takeDueReminder(id) {
+export async function takeDueReminder(id, now = Date.now()) {
   const stored = await read()
-  const next = dueReminder(stored, id)
+  const next = dueReminder(stored, id, now)
   if (next === null) return false
   await AsyncStorage.setItem(KEY, JSON.stringify({ ...stored, shown: next }))
   return true
