@@ -12,7 +12,7 @@ import { radius, space } from '@theme/tokens'
 const rise = FadeInDown.delay(120).duration(240).easing(Easing.out(Easing.cubic))
 
 /** "hoy" / "ayer" / "22 dic" (with the year when it isn't this one) */
-function dateLabel(iso, t, lang) {
+export function dateLabel(iso, t, lang) {
   if (!iso) return ''
   const today = new Date()
   if (iso === formatLocalDate(today)) return t.today

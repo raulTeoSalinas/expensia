@@ -21,7 +21,8 @@
           "en",
           "es"
         ],
-        "NSSupportsLiveActivities": true
+        "NSSupportsLiveActivities": true,
+        "NSSpeechRecognitionUsageDescription": "Expensia turns what you dictate into text so you can check a chat message before you send it. Your iPhone does it when it can; otherwise Apple may process the audio to turn it into text. Your voice isn't sent to Expensia or OpenAI: only the text you send."
       },
       "entitlements": {
         "com.apple.security.application-groups": [
@@ -41,10 +42,11 @@
       "expo-sqlite",
       "expo-secure-store",
       "expo-apple-authentication",
+      "expo-speech-recognition",
       [
         "expo-audio",
         {
-          "microphonePermission": "Expensia needs access to your microphone to record your voice transactions."
+          "microphonePermission": "Expensia needs access to your microphone to record your voice transactions and to dictate chat messages."
         }
       ],
       [
@@ -53,6 +55,12 @@
           "cameraPermission": "Expensia needs access to your camera to take photos of receipts and extract transaction details.",
           "microphonePermission": false,
           "photosPermission": "Expensia needs access to your photo library to upload receipt images and extract transaction details."
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Expensia uses Face ID to unlock the app."
         }
       ],
       [
