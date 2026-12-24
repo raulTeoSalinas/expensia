@@ -21,7 +21,8 @@
           "en",
           "es"
         ],
-        "NSSupportsLiveActivities": true
+        "NSSupportsLiveActivities": true,
+        "NSSpeechRecognitionUsageDescription": "Expensia turns what you dictate into text on your iPhone, so you can check a chat message before you send it. Your voice isn't sent anywhere."
       },
       "entitlements": {
         "com.apple.security.application-groups": [
@@ -44,7 +45,7 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "Expensia needs access to your microphone to record your voice transactions."
+          "microphonePermission": "Expensia needs access to your microphone to record your voice transactions and to dictate chat messages."
         }
       ],
       [

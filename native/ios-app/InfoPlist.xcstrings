@@ -1,0 +1,74 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "NSMicrophoneUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expensia needs access to your microphone to record your voice transactions and to dictate chat messages."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expensia necesita tu micrófono para grabar movimientos por voz y para dictar mensajes en el chat."
+          }
+        }
+      }
+    },
+    "NSSpeechRecognitionUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expensia turns what you dictate into text on your iPhone, so you can check a chat message before you send it. Your voice isn't sent anywhere."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expensia convierte en texto lo que dictas, en tu iPhone, para que revises el mensaje del chat antes de enviarlo. Tu voz no se manda a ningún lado."
+          }
+        }
+      }
+    },
+    "NSCameraUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expensia needs access to your camera to take photos of receipts and extract transaction details."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expensia necesita tu cámara para tomar fotos de tickets y sacar los datos del movimiento."
+          }
+        }
+      }
+    },
+    "NSPhotoLibraryUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expensia needs access to your photo library to upload receipt images and extract transaction details."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expensia necesita tus fotos para subir tickets o capturas y sacar los datos de los movimientos."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

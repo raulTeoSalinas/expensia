@@ -9,16 +9,17 @@ import Category from '@utils/category'
 
 /**
  * What the request tells the server: this app shows drafts, transfers and card payments, and
- * balance adjustments (contrato-chat-transferencias-ajustes.md)
+ * balance adjustments (contrato-chat-transferencias-ajustes.md); it sends an image or a PDF, and
+ * reviews several drafts at once (contrato-chat-imagenes-lotes-pdf.md)
  */
-export const CHAT_FEATURES = ['drafts', 'transfers', 'adjustments']
+export const CHAT_FEATURES = ['drafts', 'transfers', 'adjustments', 'images', 'batch', 'pdf']
 
 /** The kinds of draft this app can show; any other gets no card */
 export const DRAFT_KINDS = ['create', 'edit', 'transfer', 'adjust']
 
-/** The id of the newest message carrying a draft: only its card can still be answered */
+/** The id of the newest message carrying a draft or a batch: only its card can still be answered */
 export function latestDraftId(messages) {
-  for (let i = messages.length - 1; i >= 0; i--) if (messages[i].draft) return messages[i].id
+  for (let i = messages.length - 1; i >= 0; i--) if (messages[i].draft || messages[i].batch) return messages[i].id
   return null
 }
 
@@ -31,12 +32,34 @@ export function draftStatusOf(message, latestId) {
   return message.id === latestId ? 'pending' : 'cancelled'
 }
 
-/** A message as the API takes it: a draft goes back as it came, with its status */
+/**
+ * A message as the API takes it: a draft goes back as it came, with its status; a batch with its
+ * status and the ids saved from it. An attachment goes only with the message it was sent in (see
+ * the chat's send); in the history it is a short note, so it is never sent twice.
+ */
 export function toApiMessage(message, latestId) {
+  if (message.role === 'user') {
+    const note = message.attachment ? attachmentNote(message.attachment) : null
+    return { role: 'user', content: note ? (message.content ? `${note} ${message.content}` : note) : message.content }
+  }
   const base = { role: message.role, content: message.content }
-  if (message.role !== 'assistant' || !message.draft) return base
+  if (message.batch) {
+    // Each draft cut to what the server reads; it saved one or more means confirmed, whatever the
+    // card says (rows saved from the sheet's forms, then Cancelar)
+    const savedIds = message.savedIds ?? []
+    const drafts = message.batch.drafts.slice(0, 300).map((d) => ({
+      id: d.id,
+      kind: d.kind,
+      transaction: { type: d.transaction?.type, amount: d.transaction?.amount, accountId: d.transaction?.accountId, date: d.transaction?.date },
+    }))
+    return { ...base, drafts, draftStatus: savedIds.length ? 'confirmed' : draftStatusOf(message, latestId), savedIds }
+  }
+  if (!message.draft) return base
   return { ...base, draft: message.draft, draftStatus: draftStatusOf(message, latestId) }
 }
+
+/** "[imagen]" / "[PDF]": what an attachment leaves in the history (never its name or contents) */
+export const attachmentNote = (attachment) => (attachment?.type === 'pdf' ? '[PDF]' : '[imagen]')
 
 /**
  * The local rows for a draft transaction's server ids. `complete` is false when its account or

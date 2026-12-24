@@ -171,6 +171,8 @@ function RootStack() {
         <Stack.Screen name="settings" options={{ presentation: 'modal' }} />
         <Stack.Screen name="ai-transactions" options={{ presentation: 'fullScreenModal', animation: 'fade' }} />
         <Stack.Screen name="batch-review" options={{ ...inlineHeaderOptions(), presentation: 'modal', gestureEnabled: false, title: '' }} />
+        {/* The chat's batch of drafts (a ticket, a screenshot, a statement): checked and saved here */}
+        <Stack.Screen name="chat-batch" options={{ ...inlineHeaderOptions(), presentation: 'modal', title: '' }} />
         {/* Expensia Pro: from Settings, from a feature's sheet, and when the server refuses something for the plan (402) */}
         <Stack.Screen name="paywall" options={{ presentation: 'modal' }} />
         {/* What a Pro feature does, with an example, before the paywall (screens/ProSheetScreen) */}

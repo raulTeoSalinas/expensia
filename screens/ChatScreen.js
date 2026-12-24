@@ -1,5 +1,6 @@
 import { use, useCallback, useEffect, useRef, useState } from 'react'
-import { FlatList, Keyboard, KeyboardAvoidingView, Text as RNText, TextInput, View } from 'react-native'
+import { ActionSheetIOS, Alert, FlatList, Keyboard, KeyboardAvoidingView, Platform, Text as RNText, TextInput, View } from 'react-native'
+import { Image } from 'expo-image'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import Animated, { Easing, FadeIn, FadeInDown, FadeOut, LinearTransition } from 'react-native-reanimated'
 import { router, Stack, useFocusEffect } from 'expo-router'
@@ -40,6 +41,12 @@ import { matchesId } from '../services/aiContext'
 import { signedAmount } from '@components/AccountSheet'
 import { formatMoney } from '@components/ui/Money'
 import DraftCard from '@components/chat/DraftCard'
+import BatchCard from '@components/chat/BatchCard'
+import { useDictation } from '@hooks/useDictation'
+import { addSpeechListener } from '../modules/expensia-media'
+import { useChatAttachment } from '@hooks/useChatAttachment'
+import { stash } from '@utils/routeHandoff'
+import { isCardPayment, savedIds, savable } from '../services/chatBatch'
 import { useAccounts, useCustomCategories } from '@hooks/queries'
 import { planErrorOf } from '../services/subscriptionService'
 import { handlePlanError } from '@utils/plan'
@@ -47,7 +54,7 @@ import CreditMeter from '@components/CreditMeter'
 import { useSubscription } from '@context/subscriptionContext'
 import { useAuth } from '@context/authContext'
 import haptics from '@utils/haptics'
-import { brandGradient, colors } from '@theme/colors'
+import { brandGradient, colors, inkOn } from '@theme/colors'
 import { font, gutter, radius, space } from '@theme/tokens'
 import { showAlert } from '@utils/keyboard'
 import { formatLocalDate } from '@utils/dates'
@@ -140,6 +147,27 @@ function stripMarkdown(text) {
     .trim()
 }
 
+// What the API's code says about a file it refused (contrato-chat-imagenes-lotes-pdf.md, errors);
+// null when it isn't about the file
+function attachmentProblem(code, t) {
+  switch (code) {
+    case 'attachment_unsupported':
+      return t.unsupported
+    case 'attachment_too_large':
+      return t.tooLarge
+    case 'pdf_too_many_pages':
+      return t.pdfTooLong(20)
+    case 'pdf_password':
+      return t.pdfLocked
+    case 'pdf_unreadable':
+      return t.pdfUnreadable
+    case 'statement_too_long':
+      return t.statementTooLong
+    default:
+      return null
+  }
+}
+
 // ─── Pieces ──────────────────────────────────────────────────────────────────
 
 function AssistantAvatar() {
@@ -171,23 +199,145 @@ function CopyButton({ text }) {
   )
 }
 
+// A PDF as a file: its name and pages
+function PdfLabel({ attachment, t, onTint }) {
+  const colors = useColors()
+  const ink = onTint ? colors.onTint : colors.label
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s, flexShrink: 1 }}>
+      <Icon name="doc.text.fill" md="description" size={20} color={onTint ? colors.onTint : colors.highlight} />
+      <View style={{ flexShrink: 1 }}>
+        <Text variant="footnote" weight="bold" numberOfLines={1} style={{ color: ink }}>
+          {attachment.name}
+        </Text>
+        {attachment.pages ? (
+          <Text variant="caption" numberOfLines={1} style={{ color: ink, opacity: 0.75 }}>
+            {t.pdfPages(attachment.pages)}
+          </Text>
+        ) : null}
+      </View>
+    </View>
+  )
+}
+
+// What a sent message carried: the photo, or the PDF's name
+function SentAttachment({ attachment }) {
+  const t = useTranslation().chatScreen.attach
+  if (attachment.type === 'image') {
+    const ratio = attachment.width && attachment.height ? attachment.width / attachment.height : 0.75
+    return (
+      <Image
+        source={{ uri: attachment.uri }}
+        accessibilityLabel={t.imageLabel}
+        contentFit="cover"
+        style={{ width: 168, aspectRatio: Math.min(Math.max(ratio, 0.5), 1.6), borderRadius: radius.l, borderCurve: 'continuous' }}
+      />
+    )
+  }
+  return (
+    <View style={{ borderRadius: radius.l, borderBottomRightRadius: 6, borderCurve: 'continuous', paddingVertical: 10, paddingHorizontal: 14, experimental_backgroundImage: brandGradient }}>
+      <PdfLabel attachment={attachment} t={t} onTint />
+    </View>
+  )
+}
+
+// What will go with the next message, over the composer, with a way to take it off
+function AttachmentChip({ attachment, onRemove, t }) {
+  const colors = useColors()
+  return (
+    <Animated.View entering={FadeInDown.duration(200)} exiting={FadeOut.duration(150)} layout={LinearTransition} style={{ marginBottom: space.s, alignSelf: 'flex-start', maxWidth: '100%' }}>
+      <Glass radius={radius.m} style={{ flexDirection: 'row', alignItems: 'center', gap: space.s, padding: 6, paddingRight: space.s }}>
+        {attachment.type === 'image' ? (
+          <Image source={{ uri: attachment.uri }} contentFit="cover" accessibilityLabel={t.imageLabel} style={{ width: 44, height: 44, borderRadius: radius.s, borderCurve: 'continuous' }} />
+        ) : (
+          <View style={{ paddingHorizontal: 6, flexShrink: 1 }}>
+            <PdfLabel attachment={attachment} t={t} />
+          </View>
+        )}
+        {attachment.type === 'image' ? (
+          <Text variant="footnote" color="secondaryLabel">
+            {t.imageLabel}
+          </Text>
+        ) : null}
+        <HapticPressable haptic="light" hitSlop={10} onPress={onRemove} accessibilityRole="button" accessibilityLabel={t.remove} style={{ padding: 4 }}>
+          <Icon name="xmark.circle.fill" md="cancel" size={18} color={colors.tertiaryLabel} />
+        </HapticPressable>
+      </Glass>
+    </Animated.View>
+  )
+}
+
+// A round composer button: attach, dictate
+function RoundButton({ icon, md, label, onPress, disabled, active, children }) {
+  const colors = useColors()
+  return (
+    <HapticPressable
+      haptic="none"
+      pressScale={0.92}
+      disabled={disabled}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: !!disabled, selected: !!active }}
+      style={{ width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center', opacity: disabled ? 0.4 : 1 }}
+    >
+      {children}
+      <Icon name={icon} md={md} size={18} color={active ? colors.onTint : colors.secondaryLabel} weight="semibold" />
+    </HapticPressable>
+  )
+}
+
+// The mic: while it listens it fills with the brand and a ring follows the voice's level
+function MicButton({ listening, onPress, disabled, t }) {
+  const colors = useColors()
+  const [level, setLevel] = useState(0)
+  useEffect(() => {
+    if (!listening) {
+      setLevel(0)
+      return undefined
+    }
+    const sub = addSpeechListener((e) => e.type === 'level' && setLevel(e.level ?? 0))
+    return () => sub.remove()
+  }, [listening])
+  return (
+    <RoundButton
+      icon={listening ? 'stop.fill' : 'mic'}
+      md={listening ? 'stop' : 'mic'}
+      label={listening ? t.stopLabel : t.micLabel}
+      onPress={onPress}
+      disabled={disabled}
+      active={listening}
+    >
+      {listening ? (
+        <>
+          <View style={{ position: 'absolute', width: 38, height: 38, borderRadius: 19, backgroundColor: colors.highlight, opacity: 0.25, transform: [{ scale: 1 + level * 0.45 }] }} />
+          <View style={{ position: 'absolute', width: 38, height: 38, borderRadius: 19, experimental_backgroundImage: brandGradient }} />
+        </>
+      ) : null}
+    </RoundButton>
+  )
+}
+
 function MessageBubble({ message, draftCard }) {
   const colors = useColors()
   if (message.role === 'user') {
     return (
-      <Animated.View entering={rise()} style={{ alignSelf: 'flex-end', maxWidth: '82%' }}>
-        <View
-          style={{
-            borderRadius: radius.l,
-            borderBottomRightRadius: 6,
-            borderCurve: 'continuous',
-            paddingVertical: 10,
-            paddingHorizontal: 14,
-            experimental_backgroundImage: brandGradient,
-          }}
-        >
-          <Text selectable style={{ ...body(), color: colors.onTint }}>{message.content}</Text>
-        </View>
+      <Animated.View entering={rise()} style={{ alignSelf: 'flex-end', alignItems: 'flex-end', maxWidth: '82%', gap: space.xs }}>
+        {message.attachment ? <SentAttachment attachment={message.attachment} /> : null}
+        {message.content ? (
+          <View
+            style={{
+              borderRadius: radius.l,
+              borderBottomRightRadius: 6,
+              borderCurve: 'continuous',
+              paddingVertical: 10,
+              paddingHorizontal: 14,
+              experimental_backgroundImage: brandGradient,
+            }}
+          >
+            <Text selectable style={{ ...body(), color: colors.onTint }}>{message.content}</Text>
+          </View>
+        ) : null}
       </Animated.View>
     )
   }
@@ -286,10 +436,58 @@ const ChatScreen = () => {
   const [keyboardVisible, setKeyboardVisible] = useState(false)
   // The draft whose Confirmar is saving, so a second tap does nothing
   const [busyDraft, setBusyDraft] = useState(null)
+  // What goes with the next message: one photo or one PDF (hooks/useChatAttachment)
+  const [attachment, setAttachment] = useState(null)
+  const [attaching, setAttaching] = useState(false)
+  // The PDF a "which account?" question is about, by the question's message: sent again with the
+  // account picked (the server keeps no file between requests). Only in memory, like the chat.
+  const requestFiles = useRef(new Map())
+  const lang = user?.language === 'en' ? 'en' : 'es'
 
   const headerHeight = useHeaderHeight()
   const listRef = useRef(null)
   const inputRef = useRef(null)
+
+  // Dictation into the composer, on the phone only: what is heard lands after what's typed
+  const inputValue = useRef('')
+  inputValue.current = inputText
+  const dictation = useDictation({ lang, getText: () => inputValue.current, setText: setInputText, t: t.voice })
+  // Typing while it listens ends it, keeping what was typed
+  const onChangeInput = (text) => {
+    dictation.detach()
+    setInputText(text)
+  }
+
+  // ─── Attach: Cámara / Fotos / Archivo (PDF) ─────────────────────────────────
+  const pickers = useChatAttachment(t.attach)
+  const pick = async (source) => {
+    setAttaching(true)
+    try {
+      const picked = await pickers[source]()
+      if (picked) {
+        haptics.light()
+        setAttachment(picked)
+      }
+    } catch {
+      haptics.error()
+      showAlert(t.attach.failedTitle, t.attach.failedBody)
+    } finally {
+      setAttaching(false)
+    }
+  }
+  const openAttach = () => {
+    Keyboard.dismiss()
+    const sources = ['camera', 'photos', 'pdf']
+    const labels = [t.attach.camera, t.attach.photos, t.attach.file]
+    if (Platform.OS === 'ios') {
+      ActionSheetIOS.showActionSheetWithOptions(
+        { options: [...labels, t.attach.cancel], cancelButtonIndex: labels.length, title: t.attach.title, userInterfaceStyle: colors.scheme },
+        (i) => i < labels.length && void pick(sources[i]),
+      )
+      return
+    }
+    Alert.alert(t.attach.title, undefined, [...labels.map((text, i) => ({ text, onPress: () => void pick(sources[i]) })), { text: t.attach.cancel, style: 'cancel' }])
+  }
 
   const scrollToBottom = useCallback((animated = true) => {
     setTimeout(() => listRef.current?.scrollToEnd({ animated }), 60)
@@ -343,7 +541,6 @@ const ChatScreen = () => {
   // ─── Drafts ──────────────────────────────────────────────────────────────────
   // A draft and its answer live on its message, with the rest of the chat. Only the newest one can
   // still be answered; the next request tells the server what became of it (services/chatDrafts).
-  const lang = user?.language === 'en' ? 'en' : 'es'
   const latestId = latestDraftId(messages)
   const setDraftStatus = (id, draftStatus) => setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, draftStatus } : m)))
 
@@ -358,6 +555,19 @@ const ChatScreen = () => {
     useCallback(() => {
       if (!pendingDraft) return
       let live = true
+      // A batch: rows may have been saved from the sheet's forms, even if the sheet was swiped away
+      if (pendingDraft.batch) {
+        savedIds(savable(pendingDraft.batch.drafts).map((d) => d.id))
+          .then((ids) => {
+            if (!live) return
+            const list = [...ids]
+            setMessages((prev) => prev.map((m) => (m.id === pendingDraft.id && (m.savedIds?.length ?? 0) !== list.length ? { ...m, savedIds: list } : m)))
+          })
+          .catch(() => {})
+        return () => {
+          live = false
+        }
+      }
       const { draft } = pendingDraft
       // An adjustment has no form: its Confirmar saves it or says it already matches
       if (draft.kind === 'adjust') return
@@ -613,8 +823,84 @@ const ChatScreen = () => {
     setDraftStatus(message.id, 'cancelled')
   }
 
+  // ─── Batches ─────────────────────────────────────────────────────────────────
+  // Revisar opens the review sheet (screens/ChatBatchScreen); what it saved comes back here, and
+  // the card says "Guardados N de M". The next request echoes the status and the saved ids.
+  const reviewBatch = (message) => {
+    Keyboard.dismiss()
+    const key = stash({
+      drafts: message.batch.drafts,
+      statement: message.batch.statement ?? null,
+      onSaved: (ids) =>
+        setMessages((prev) =>
+          prev.map((m) => (m.id === message.id ? { ...m, savedIds: ids, ...(ids.length ? { draftStatus: 'confirmed' } : {}) } : m)),
+        ),
+    })
+    router.push({ pathname: '/chat-batch', params: { batchKey: key } })
+  }
+
+  const renderBatch = (message) => (
+    <BatchCard
+      drafts={message.batch.drafts}
+      status={message.draftStatus ?? (message.id === latestId ? 'pending' : 'replaced')}
+      savedCount={message.savedIds?.length ?? 0}
+      busy={busyDraft === message.id}
+      t={t.batch}
+      td={t.draft}
+      onReview={() => reviewBatch(message)}
+      onCancel={() => cancelDraft(message)}
+    />
+  )
+
+  // ─── "¿De qué cuenta es este estado?" ────────────────────────────────────────
+  const pickStatementAccount = (message, choice) => {
+    const file = requestFiles.current.get(message.id)
+    if (!file || isLoading) return
+    haptics.selection()
+    requestFiles.current.delete(message.id)
+    void sendMessage({
+      content: t.attach.statementAccount(choice.name),
+      attachment: { ...file, accountId: choice.accountId },
+      answered: { id: message.id, accountId: choice.accountId },
+    })
+  }
+
+  const renderRequest = (message) => {
+    const open = !message.requestAnswered && message.id === messages[messages.length - 1]?.id && requestFiles.current.has(message.id)
+    return (
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s }}>
+        {message.attachmentRequest.choices.map((c) => {
+          const picked = message.requestAnswered === c.accountId
+          return (
+            <HapticPressable
+              key={c.accountId}
+              haptic="none"
+              pressScale={0.95}
+              disabled={!open || isLoading}
+              onPress={() => pickStatementAccount(message, c)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: picked, disabled: !open }}
+              style={{
+                paddingVertical: 8,
+                paddingHorizontal: 16,
+                borderRadius: 999,
+                borderCurve: 'continuous',
+                backgroundColor: picked ? colors.tintFill : colors.surfaceStrong,
+                opacity: open || picked ? 1 : 0.5,
+              }}
+            >
+              <Text variant="footnote" weight="bold" style={{ color: picked ? inkOn(colors.tintFill) : colors.label }}>
+                {c.name}
+              </Text>
+            </HapticPressable>
+          )
+        })}
+      </View>
+    )
+  }
+
   const renderDraft = (message) =>
-    message.draft && DRAFT_KINDS.includes(message.draft.kind) ? (
+    message.attachmentRequest ? renderRequest(message) : message.batch ? renderBatch(message) : message.draft && DRAFT_KINDS.includes(message.draft.kind) ? (
       <DraftCard
         draft={message.draft}
         status={message.draftStatus ?? (message.id === latestId ? 'pending' : 'replaced')}
@@ -629,29 +915,60 @@ const ChatScreen = () => {
       />
     ) : null
 
-  const sendMessage = async () => {
-    const content = inputText.trim()
-    if (!content || isLoading) return
+  // `resend`: { content, attachment } for a message the app sends itself (the statement's account,
+  // picked from the chat's question), instead of what's in the composer
+  const sendMessage = async (resend) => {
+    const content = resend ? resend.content : inputText.trim()
+    const sent = resend ? resend.attachment : attachment
+    if ((!content && !sent) || isLoading || attaching) return
     // The API answers 403 to an email not verified yet: the code first, the text stays
     if (isLoggedIn && backendUser?.emailVerified === false) {
       router.push('/auth/verify')
       return
     }
-    if (gate('chat')) return
+    if (gate(sent ? (sent.type === 'pdf' ? 'pdf' : 'photo') : 'chat')) return
+    dictation.detach()
     haptics.light()
 
-    const userMsg = { id: Date.now().toString(), role: 'user', content }
-    const nextMessages = [...messages, userMsg]
+    // The message keeps what shows the attachment (not its data): the history only notes it
+    const { data: attachmentData, ...shown } = sent ?? {}
+    const userMsg = { id: Date.now().toString(), role: 'user', content, ...(sent ? { attachment: shown } : {}) }
+    // The question this answers keeps the account picked (built here, with the new message: a
+    // separate update would be overwritten by this list)
+    const answered = resend?.answered
+    const before = answered ? messages.map((m) => (m.id === answered.id ? { ...m, requestAnswered: answered.accountId } : m)) : messages
+    const nextMessages = [...before, userMsg]
+    // A resend that fails leaves the question open again, with its file, to pick once more
+    const reopen = () => {
+      if (!answered) return
+      const { accountId, ...file } = sent
+      requestFiles.current.set(answered.id, file)
+      setMessages((prev) => prev.map((m) => (m.id === answered.id ? { ...m, requestAnswered: undefined } : m)))
+    }
     atEnd.current = true
     setMessages(nextMessages)
-    setInputText('')
+    if (!resend) {
+      setInputText('')
+      setAttachment(null)
+    }
     setIsLoading(true)
     setError(null)
+
+    const history = nextMessages.slice(-30).map((m) => toApiMessage(m, latestId))
+    // The attachment goes only with this message
+    if (sent) {
+      const file = { type: sent.type, mime: sent.mime, data: attachmentData }
+      if (sent.type === 'pdf') {
+        file.filename = sent.name
+        if (sent.accountId) file.accountId = sent.accountId
+      }
+      history[history.length - 1] = { role: 'user', content, attachments: [file] }
+    }
 
     const res = await callAPI('/api/chat', {
       method: 'POST',
       body: JSON.stringify({
-        messages: nextMessages.slice(-30).map((m) => toApiMessage(m, latestId)),
+        messages: history,
         language: user?.language ?? 'es',
         userName: user?.name ?? 'User',
         clientDate: formatLocalDate(),
@@ -666,28 +983,50 @@ const ChatScreen = () => {
     const planError = planErrorOf(res)
     if (planError) {
       setMessages((prev) => prev.filter((m) => m.id !== userMsg.id))
-      setInputText((current) => current || content)
-      handlePlanError(planError, user?.language === 'en' ? 'en' : 'es', 'chat')
+      reopen()
+      if (!resend) {
+        setInputText((current) => current || content)
+        if (sent) setAttachment((current) => current ?? sent)
+      }
+      handlePlanError(planError, lang, sent ? (sent.type === 'pdf' ? 'pdf' : 'photo') : 'chat')
       return
     }
 
     // Not answered (no connection, a server error): the same, so sending it again adds it once and
     // the next request's history never carries it twice
-    const { data, errorType } = res
+    const { data, errorType, errorCode } = res
     if (errorType || !data?.reply) {
       haptics.error()
       setMessages((prev) => prev.filter((m) => m.id !== userMsg.id))
-      setInputText((current) => current || content)
-      setError(t.errorGeneric)
+      // A file the server can't take (too big, locked, too many pages) stays out; the text comes back
+      const fileProblem = attachmentProblem(errorCode, t.attach)
+      if (!fileProblem) reopen()
+      if (!resend) {
+        setInputText((current) => current || content)
+        if (sent && !fileProblem) setAttachment((current) => current ?? sent)
+      }
+      setError(fileProblem ?? t.errorGeneric)
       return
     }
 
     haptics.success()
     const reply = { id: (Date.now() + 1).toString(), role: 'assistant', content: data.reply }
-    setMessages((prev) => [...prev, data.draft ? { ...reply, draft: data.draft } : reply])
+    // Several drafts at once (a ticket with several purchases, a screenshot, a statement): one card
+    const drafts = Array.isArray(data.drafts) ? data.drafts.filter((d) => d?.kind === 'create' || isCardPayment(d)) : []
+    let withDraft = drafts.length
+      ? { ...reply, batch: { drafts, statement: data.statement ?? null, meta: data.batch ?? null } }
+      : data.draft
+      ? { ...reply, draft: data.draft }
+      : reply
+    // The chat asks which account a statement is from: the same PDF goes again with the one picked
+    if (data.attachmentRequest?.reason === 'statement_account' && sent?.type === 'pdf' && data.attachmentRequest.choices?.length) {
+      requestFiles.current.set(reply.id, sent)
+      withDraft = { ...withDraft, attachmentRequest: { reason: 'statement_account', choices: data.attachmentRequest.choices } }
+    }
+    setMessages((prev) => [...prev, withDraft])
   }
 
-  const canSend = !!inputText.trim() && !isLoading
+  const canSend = (!!inputText.trim() || !!attachment) && !isLoading && !attaching
 
   return (
     <View style={[{ flex: 1 }, screenBackground()]}>
@@ -753,12 +1092,15 @@ const ChatScreen = () => {
             </Animated.View>
           ) : null}
 
-          <Glass radius={radius.xl} interactive style={{ flexDirection: 'row', alignItems: 'flex-end', gap: space.s, paddingLeft: space.l, paddingRight: 6, paddingVertical: 6 }}>
+          {attachment ? <AttachmentChip attachment={attachment} t={t.attach} onRemove={() => setAttachment(null)} /> : null}
+
+          <Glass radius={radius.xl} interactive style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 2, paddingLeft: 6, paddingRight: 6, paddingVertical: 6 }}>
+            <RoundButton icon="plus" md="add" label={t.attach.label} onPress={openAttach} disabled={isLoading || attaching || dictation.listening} />
             <TextInput
               ref={inputRef}
               value={inputText}
-              onChangeText={setInputText}
-              placeholder={t.inputPlaceholder}
+              onChangeText={onChangeInput}
+              placeholder={dictation.listening ? t.voice.listening : attachment ? t.attach.placeholder : t.inputPlaceholder}
               placeholderTextColor={colors.tertiaryLabel}
               keyboardAppearance={colors.scheme}
               selectionColor={colors.highlight}
@@ -769,12 +1111,13 @@ const ChatScreen = () => {
                 atEnd.current = true
                 scrollToBottom(true)
               }}
-              style={{ flex: 1, color: colors.label, fontSize: 16, lineHeight: 22, ...font('400'), paddingTop: 9, paddingBottom: 9, maxHeight: 120 }}
+              style={{ flex: 1, color: colors.label, fontSize: 16, lineHeight: 22, ...font('400'), paddingTop: 9, paddingBottom: 9, paddingHorizontal: space.xs, maxHeight: 120 }}
             />
+            <MicButton listening={dictation.listening} onPress={dictation.toggle} disabled={isLoading} t={t.voice} />
             <HapticPressable
               haptic="none"
               disabled={!canSend}
-              onPress={sendMessage}
+              onPress={() => void sendMessage()}
               accessibilityLabel="Send"
               style={{
                 width: 38,

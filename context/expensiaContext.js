@@ -546,6 +546,59 @@ const ExpensiaContextProvider = ({ children }) => {
     }
   }
 
+  // The chat's batch (a ticket, a screenshot, a statement): each row comes with its id (the
+  // draft's, the server's clientId) and its own account. A row whose id is already there (saved
+  // from its form, or a second tap) is skipped. All of them and the balances land together, or
+  // none. Returns the ids it saved now and the ones that were there already.
+  async function addDraftRows(items) {
+    let inserted = []
+    let existing = []
+    try {
+      await withBalance(async (tx) => {
+        const rows = []
+        const had = []
+        const deltas = new Map()
+        for (const item of items) {
+          if (await tx.queryOne('SELECT id FROM transactions WHERE id = ?', [item.id])) {
+            had.push(item.id)
+            continue
+          }
+          const parsed = parseFloat(item.amount)
+          await tx.run(
+            `INSERT INTO transactions (id, type, amount, date, description, accountId, globalCategoryId, customCategoryId, syncStatus)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [item.id, item.type, parsed, item.date, item.description || null, item.accountId,
+             item.globalCategoryId ?? null, item.customCategoryId ?? null, isLoggedIn ? 'pending' : 'local']
+          )
+          const key = String(item.accountId)
+          deltas.set(key, (deltas.get(key) ?? { id: item.accountId, sum: 0 }))
+          deltas.get(key).sum += item.type === 'i' ? parsed : -parsed
+          rows.push(item.id)
+          if (isLoggedIn) await stageChange(tx, 'transaction', 'CREATE', item.id)
+        }
+        for (const { id, sum } of deltas.values()) {
+          await tx.run('UPDATE accounts SET amount = amount + ? WHERE id = ?', [sum, id])
+        }
+        inserted = rows
+        existing = had
+      })
+
+      invalidateTransactionQueries()
+      invalidateAccountQueries()
+      if (inserted.length) void noteSaves(inserted.length)
+
+      if (isLoggedIn) {
+        if (inserted.length) sendChange('transaction', inserted, invalidateTransactionQueries)
+      } else {
+        showToast(null, false, logout, toastT())
+      }
+      return { saved: inserted, existing }
+    } catch (e) {
+      showToast('LOCAL_ERROR', isLoggedIn, logout, toastT())
+      throw new Error('Failed to save the batch')
+    }
+  }
+
   async function editTransaction(id, { type, amount, accountId, date, globalCategoryId, customCategoryId, description }) {
     try {
       await withBalance(async (tx) => {
@@ -701,6 +754,7 @@ const ExpensiaContextProvider = ({ children }) => {
     // Transactions
     addTransaction,
     addTransactionsBulk,
+    addDraftRows,
     editTransaction,
     removeTransaction,
     // Custom Categories
