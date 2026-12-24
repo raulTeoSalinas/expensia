@@ -1,7 +1,9 @@
-import { useEffect } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { View } from 'react-native'
-import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated'
+import Animated, { cancelAnimation, Easing, useAnimatedReaction, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated'
+import { scheduleOnRN } from 'react-native-worklets'
 import Text from '@components/Text'
+import { McpRecorded } from '@components/McpSummaryWidget'
 import Wordmark from '@components/Wordmark'
 import { MCP_ENABLED } from '@constants/features'
 import { ColorTile, Icon, LiquidOrb } from '@components/ui'
@@ -19,7 +21,8 @@ import { easeOutFn } from './motion'
 //   3. Imported: a bank statement is read and several expenses land in the list at once.
 //   4. Asked: a question types itself, the orb thinks and answers with an amount.
 //   5. Elsewhere (only with the MCP switch on): in a neutral chat frame labeled "In Claude or
-//      ChatGPT", the same kind of question gets Expensia's summary card as the answer.
+//      ChatGPT", a question gets Expensia's summary card as the answer; every other loop, a
+//      request to record an expense gets Expensia's "Registrado" line instead.
 // One clock (0 → 1) drives every part on the UI thread; each scene reads its own share of it,
 // and each part its own window of that share. The paywall shares the clock to light the
 // benefit the scene shows. Below FULL_MIN there is no room for the list: one row, where each
@@ -628,15 +631,16 @@ const FRAME_HEAD = 24
 const ASK_H = 32
 
 // Elsewhere: in a chat frame that is nobody's in particular (no other app's look, logo or
-// colors, only the names in text), a question gets Expensia's summary card as the answer. In
-// one row there is no frame: the label sits in the badge's place and the card takes the
-// question's place.
-function Elsewhere({ clock, full, height, inputY, colors, t }) {
+// colors, only the names in text), a question gets Expensia's summary card as the answer, or
+// (`write`) a request to record gets Expensia's confirmation. In one row there is no frame: the
+// label sits in the badge's place and the card takes the question's place.
+function Elsewhere({ clock, full, height, inputY, colors, t, write }) {
+  const asked = write ? t.write.question : t.question
   const frameTop = PAD - 4
   const askTop = full ? frameTop + FRAME_HEAD + space.s : inputY + (INPUT_H - ASK_H) / 2
   const cardTop = full ? askTop + ASK_H + space.s : inputY
   const cardH = full ? height - PAD - cardTop : INPUT_H
-  const tall = full && cardH >= CARD_TALL
+  const tall = full && cardH >= CARD_TALL && !write
   const question = useAnimatedStyle(() => {
     const s = local(clock.get(), MCP)
     return { opacity: 1 - (full ? seg(s, 0.86, 0.92) : seg(s, 0.32, 0.36)) }
@@ -708,10 +712,10 @@ function Elsewhere({ clock, full, height, inputY, colors, t }) {
           ]}
         />
         <Animated.View style={[{ flexDirection: 'row', alignItems: 'center' }, typing]}>
-          <Typed clock={clock} scene={MCP} text={t.question} from={0.02} to={0.24} end={0.28} style={{ ...font('600'), fontSize: 14, color: colors.label }} cursorColor={colors.tint} />
+          <Typed clock={clock} scene={MCP} text={asked} from={0.02} to={0.24} end={0.28} style={{ ...font('600'), fontSize: 14, color: colors.label }} cursorColor={colors.tint} />
         </Animated.View>
         <Animated.View style={[{ position: 'absolute', left: space.m, flexDirection: 'row', alignItems: 'center' }, sent]}>
-          <Typed clock={clock} scene={MCP} text={t.question} from={0} to={0.01} end={0} style={{ ...font('600'), fontSize: 14, color: colors.onTint }} cursorColor="transparent" />
+          <Typed clock={clock} scene={MCP} text={asked} from={0} to={0.01} end={0} style={{ ...font('600'), fontSize: 14, color: colors.onTint }} cursorColor="transparent" />
         </Animated.View>
       </Animated.View>
       <Animated.View
@@ -721,8 +725,21 @@ function Elsewhere({ clock, full, height, inputY, colors, t }) {
           <Dot key={i} clock={clock} i={i} scene={MCP} color={colors.secondaryLabel} />
         ))}
       </Animated.View>
-      <Animated.View style={[{ position: 'absolute', top: cardTop, left: full ? PAD + space.s : PAD, right: full ? PAD + space.s : PAD + BADGE_ROOM + space.xl, height: tall ? undefined : Math.min(cardH, INPUT_H) }, card]}>
-        <SummaryCard clock={clock} colors={colors} w={t.widget} tall={tall} />
+      <Animated.View
+        style={[
+          {
+            position: 'absolute',
+            top: cardTop,
+            left: full ? PAD + space.s : PAD,
+            right: full ? PAD + space.s : PAD + BADGE_ROOM + space.xl,
+            height: tall || write ? undefined : Math.min(cardH, INPUT_H),
+            minHeight: write && !full ? INPUT_H : undefined,
+            justifyContent: 'center',
+          },
+          card,
+        ]}
+      >
+        {write ? <McpRecorded r={t.write} compact /> : <SummaryCard clock={clock} colors={colors} w={t.widget} tall={tall} />}
       </Animated.View>
     </>
   )
@@ -748,6 +765,16 @@ export default function ProDemo({ height, clock, running }) {
   const statementScene = useAnimatedStyle(() => ({ opacity: visible(clock.get(), STATEMENT) }))
   const chatScene = useAnimatedStyle(() => ({ opacity: visible(clock.get(), CHAT) }))
   const mcpScene = useAnimatedStyle(() => ({ opacity: visible(clock.get(), MCP) }))
+  // The fifth scene takes turns: a question one loop, a request that records the next. It flips
+  // as the loop starts over, while that scene is out of sight.
+  const [writeTurn, setWriteTurn] = useState(false)
+  const flip = useCallback(() => setWriteTurn((w) => !w), [])
+  useAnimatedReaction(
+    () => clock.get(),
+    (now, before) => {
+      if (MCP_ENABLED && before !== null && now < before - 0.5) scheduleOnRN(flip)
+    }
+  )
   const wave = useAnimatedStyle(() => {
     const s = local(clock.get(), VOICE)
     return { opacity: seg(s, 0.08, 0.12) * (1 - seg(s, 0.38, 0.42)) }
@@ -865,7 +892,7 @@ export default function ProDemo({ height, clock, running }) {
       {/* Elsewhere: Expensia answering in Claude or ChatGPT (behind the MCP switch) */}
       {MCP_ENABLED ? (
         <Animated.View style={[layer, mcpScene]}>
-          <Elsewhere clock={clock} full={full} height={height} inputY={inputY} colors={colors} t={d.mcp} />
+          <Elsewhere clock={clock} full={full} height={height} inputY={inputY} colors={colors} t={d.mcp} write={writeTurn} />
         </Animated.View>
       ) : null}
     </View>

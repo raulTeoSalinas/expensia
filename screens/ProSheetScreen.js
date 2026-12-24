@@ -5,7 +5,7 @@ import { BlurView } from 'expo-blur'
 import { router } from 'expo-router'
 import Text from '@components/Text'
 import ProHeading from '@components/ProHeading'
-import McpSummaryWidget from '@components/McpSummaryWidget'
+import McpSummaryWidget, { McpRecorded } from '@components/McpSummaryWidget'
 import { Button, Icon } from '@components/ui'
 import { useColors } from '@context/themeContext'
 import useProOffer from '@hooks/useProOffer'
@@ -212,12 +212,17 @@ function Sample({ source, t }) {
   }
 
   if (source === 'mcp') {
-    // A question in Claude or ChatGPT, and what Expensia answers with there
+    // In Claude or ChatGPT: a question and Expensia's summary, then a request that records. The
+    // summary keeps its top three categories so both fit.
     return (
       <View style={{ gap: space.s }}>
         <Bubble text={t.mcpAsk} mine />
         <Animated.View entering={later(reduce)}>
-          <McpSummaryWidget w={t.mcpWidget} />
+          <McpSummaryWidget w={t.mcpWidget} bars={3} actions={false} />
+        </Animated.View>
+        <Animated.View entering={later(reduce, 900)} style={{ gap: space.s }}>
+          <Bubble text={t.mcpAskWrite} mine />
+          <McpRecorded r={t.mcpRecorded} />
         </Animated.View>
       </View>
     )
