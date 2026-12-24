@@ -6,7 +6,7 @@ import { font } from '@theme/tokens'
 /**
  * Expensia Pro's title for where it was opened from, with its one accent word in the app's tint:
  * "Tus finanzas, *sin teclear*." Shared by the paywall and the features' sheets.
- * `source`: voice | photo | pdf | chat | sync | export; anything else gets the default title.
+ * `source`: voice | photo | pdf | chat | sync | export | mcp; anything else gets the default title.
  */
 export default function ProHeading({ source, size = 34 }) {
   const colors = useColors()

@@ -99,7 +99,7 @@ export function useDemoClock(running) {
 }
 
 // The benefit each scene shows: the paywall lights it while its scene plays
-const SCENES_OF = { voice: [VOICE], photo: [PHOTO], pdf: [STATEMENT], credits: [CHAT] }
+const SCENES_OF = { voice: [VOICE], photo: [PHOTO], capture: [VOICE, PHOTO], pdf: [STATEMENT], credits: [CHAT] }
 export const scenesOf = (benefit) => SCENES_OF[benefit] ?? []
 /** 0..1: how much one of `scenes` is playing at clock time t */
 export const sceneLight = (t, scenes) => {

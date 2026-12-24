@@ -32,9 +32,9 @@ export const ACCOUNT_REQUIRED = 'ACCOUNT_REQUIRED'
 
 
 // Where a paywall or a feature's sheet was opened from: its title, and the benefit it leads with
-export const SOURCES = ['onboarding', 'voice', 'photo', 'pdf', 'chat', 'sync', 'export', 'settings', 'form', 'ending']
+export const SOURCES = ['onboarding', 'voice', 'photo', 'pdf', 'chat', 'sync', 'export', 'mcp', 'settings', 'form', 'ending']
 /** The sources that have a sheet of their own before the paywall */
-export const SHEET_SOURCES = ['voice', 'photo', 'pdf', 'chat', 'sync', 'export']
+export const SHEET_SOURCES = ['voice', 'photo', 'pdf', 'chat', 'sync', 'export', 'mcp']
 
 /**
  * A request the server refused for the plan: no subscription, or no credits left until

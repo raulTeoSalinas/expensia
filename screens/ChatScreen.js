@@ -50,6 +50,7 @@ import { useAccounts, useCustomCategories } from '@hooks/queries'
 import { planErrorOf } from '../services/subscriptionService'
 import { handlePlanError } from '@utils/plan'
 import CreditMeter from '@components/CreditMeter'
+import { McpNewCard } from '@components/McpNotices'
 import { useSubscription } from '@context/subscriptionContext'
 import { useAuth } from '@context/authContext'
 import haptics from '@utils/haptics'
@@ -413,6 +414,9 @@ function EmptyState({ t, onPick }) {
           </Animated.View>
         ))}
       </View>
+      {/* Expensia in Claude and ChatGPT: "Nuevo", until closed or connected (behind its switch).
+          Last, so it shows above the composer; not while the credits notice says the same */}
+      <McpNewCard quietForCredits />
     </View>
   )
 }
