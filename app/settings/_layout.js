@@ -9,6 +9,7 @@ export default function SettingsStack() {
       <Stack.Screen name="index" />
       <Stack.Screen name="custom-categories" options={inlineHeaderOptions} />
       <Stack.Screen name="apple-pay" options={inlineHeaderOptions} />
+      <Stack.Screen name="export" options={inlineHeaderOptions} />
     </Stack>
   )
 }

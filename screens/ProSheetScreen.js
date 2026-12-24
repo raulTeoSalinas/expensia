@@ -210,6 +210,77 @@ function Sample({ source, t }) {
     )
   }
 
+  if (source === 'export') {
+    // A month's report as the PDF and the Excel file have it, then the two files
+    return (
+      <View style={{ gap: space.s }}>
+        <SampleCard style={{ paddingVertical: space.m, gap: space.m }}>
+          <Text variant="footnote" weight="bold">
+            {t.exportMonth}
+          </Text>
+          <View style={{ flexDirection: 'row', gap: space.s }}>
+            {t.exportTotals.map(([label, value], i) => (
+              <View key={label} style={{ flex: 1, gap: 2 }}>
+                <Text variant="caption2" color="tertiaryLabel" style={{ letterSpacing: 0.8, textTransform: 'uppercase' }}>
+                  {label}
+                </Text>
+                <Text
+                  variant="subhead"
+                  weight="bold"
+                  style={{ fontVariant: ['tabular-nums'], color: i === 0 ? colors.income : i === 1 ? colors.expense : colors.label }}
+                >
+                  {value}
+                </Text>
+              </View>
+            ))}
+          </View>
+          <View style={{ gap: space.s }}>
+            {t.exportBars.map(([name, share], i) => (
+              <View key={name} style={{ flexDirection: 'row', alignItems: 'center', gap: space.s }}>
+                <Text variant="caption" color="secondaryLabel" numberOfLines={1} style={{ width: 92 }}>
+                  {name}
+                </Text>
+                <View style={{ flex: 1, height: 8, borderRadius: 4, backgroundColor: colors.surfaceStrong, overflow: 'hidden' }}>
+                  <Animated.View
+                    entering={later(reduce, 250 + i * 90)}
+                    style={{ width: `${Math.round((share / t.exportBars[0][1]) * 100)}%`, height: '100%', borderRadius: 4, backgroundColor: palette.lime }}
+                  />
+                </View>
+                <Text variant="caption" color="secondaryLabel" style={{ width: 34, textAlign: 'right', fontVariant: ['tabular-nums'] }}>
+                  {`${Math.round(share * 100)}%`}
+                </Text>
+              </View>
+            ))}
+          </View>
+        </SampleCard>
+        <Animated.View entering={later(reduce, 550)} style={{ flexDirection: 'row', gap: space.s }}>
+          {t.exportFiles.map((file) => (
+            <View
+              key={file}
+              style={{
+                flex: 1,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 6,
+                paddingHorizontal: space.m,
+                paddingVertical: space.s,
+                borderRadius: radius.capsule,
+                borderWidth: 1,
+                borderColor: colors.separator,
+                backgroundColor: colors.surface,
+              }}
+            >
+              <Icon name={file.endsWith('.pdf') ? 'doc.richtext' : 'tablecells'} md={file.endsWith('.pdf') ? 'picture_as_pdf' : 'table_chart'} size={14} color={colors.tint} />
+              <Text variant="caption" weight="medium" numberOfLines={1} style={{ flex: 1 }}>
+                {file}
+              </Text>
+            </View>
+          ))}
+        </Animated.View>
+      </View>
+    )
+  }
+
   // sync: the same data on this iPhone and on another device
   const device = (icon, md, name) => (
     <View style={{ flex: 1, alignItems: 'center', gap: 4, paddingVertical: space.m }}>

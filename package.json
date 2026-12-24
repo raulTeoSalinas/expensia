@@ -10,6 +10,7 @@
     "check:apple-pay": "node scripts/check-apple-pay.mjs",
     "check:pro-nudges": "node scripts/check-pro-nudges.mjs",
     "check:account-switch": "node scripts/check-account-switch.mjs",
+    "check:export": "node scripts/check-export.mjs",
     "check:statement-balance": "node scripts/check-statement-balance.mjs",
     "check:import-duplicates": "node scripts/check-import-duplicates.mjs"
   },
@@ -61,6 +62,7 @@
     "expo-status-bar": "~58.0.6",
     "expo-symbols": "~58.0.5",
     "expo-updates": "~58.0.24",
+    "fflate": "^0.8.4",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.2",

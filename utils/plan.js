@@ -22,7 +22,7 @@ export function formatShortDate(date, lang) {
 
 /**
  * Asks for Pro from a feature: its sheet (what the feature does, with an example) when it has
- * one, else the paywall. `source`: voice | photo | pdf | chat | sync | settings.
+ * one, else the paywall. `source`: voice | photo | pdf | chat | sync | export | settings.
  */
 export function openProSheet(source) {
   if (SHEET_SOURCES.includes(source)) router.push({ pathname: '/pro', params: { source } })
