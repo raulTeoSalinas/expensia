@@ -3,7 +3,7 @@ import { ActivityIndicator, View } from 'react-native'
 import { router, Stack, useLocalSearchParams } from 'expo-router'
 import { useQueryClient } from '@tanstack/react-query'
 import Text from '@components/Text'
-import { Button, HapticPressable, IconBadge, Panel, Screen, Separator, Sheet } from '@components/ui'
+import { Button, HapticPressable, Icon, IconBadge, Panel, Screen, Separator, Sheet } from '@components/ui'
 import { BrandLogo, hasBrandLogo } from '@components/McpBrandLogos'
 import { useAuth } from '@context/authContext'
 import { useColors } from '@context/themeContext'
@@ -43,18 +43,22 @@ function ScopeTag({ write, t }) {
 function ConnectionRow({ connection, busy, onDisconnect, t, lang }) {
   const colors = useColors()
   const meta = [t.connected(formatShortDate(connection.createdAt, lang)), connection.lastUsedAt ? t.lastUsed(ago(connection.lastUsedAt, t)) : t.neverUsed].join(' · ')
-  // Claude and ChatGPT show their logo in place of the name; any other client, a neutral mark
+  // Claude and ChatGPT show their logo in place of the name. Any other client (Cursor, Gemini...)
+  // gets a neutral mark before its name, as plain text, the way a logo has its mark: every row
+  // lines up. A long name takes two lines rather than being cut.
   const logo = hasBrandLogo(connection.client)
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, paddingVertical: space.m }}>
-      {logo ? null : <IconBadge icon="bubble.left.and.text.bubble.right.fill" md="forum" color={colors.highlight} size={36} />}
-      <View style={{ flex: 1, gap: logo ? 6 : 4, alignItems: 'flex-start' }}>
+      <View style={{ flex: 1, gap: 6, alignItems: 'flex-start' }}>
         {logo ? (
           <BrandLogo client={connection.client} size={18} flush style={{ marginBottom: 2 }} />
         ) : (
-          <Text variant="body" weight="medium" numberOfLines={1}>
-            {connection.name || t.otherClient}
-          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Icon name="bubble.left.and.text.bubble.right.fill" md="forum" size={18} color={colors.highlight} />
+            <Text variant="body" weight="medium" numberOfLines={2} style={{ flexShrink: 1 }}>
+              {connection.name || t.otherClient}
+            </Text>
+          </View>
         )}
         <ScopeTag write={connection.write} t={t} />
         <Text variant="footnote" color="secondaryLabel" numberOfLines={2}>
@@ -70,7 +74,7 @@ function ConnectionRow({ connection, busy, onDisconnect, t, lang }) {
           hitSlop={8}
           onPress={onDisconnect}
           accessibilityRole="button"
-          accessibilityLabel={`${t.disconnect} ${connection.name}`}
+          accessibilityLabel={`${t.disconnect} ${connection.name || t.otherClient}`}
           style={{ paddingHorizontal: space.m, paddingVertical: 7, borderRadius: radius.capsule, borderWidth: 1, borderColor: colors.separator }}
         >
           <Text variant="footnote" weight="bold" color="danger">
@@ -192,7 +196,7 @@ export default function ConnectionsScreen() {
         ) : (
           connections.map((c, i) => (
             <View key={c.id}>
-              {i > 0 ? <Separator inset={hasBrandLogo(c.client) ? 0 : 48} /> : null}
+              {i > 0 ? <Separator /> : null}
               <ConnectionRow connection={c} busy={busyId === c.id} onDisconnect={() => confirmDisconnect(c)} t={t} lang={lang} />
             </View>
           ))

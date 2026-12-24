@@ -630,7 +630,7 @@ export const es = {
         otherClient: 'Otra app',
         disconnect: 'Desconectar',
         disconnectTitle: (name) => `¿Desconectar ${name}?`,
-        disconnectBody: (name) => `${name} deja de ver y cambiar tus datos al instante. Puedes volver a conectarlo cuando quieras.`,
+        disconnectBody: (name) => `${name} deja de ver y cambiar tus datos al instante. Puedes volver a conectar cuando quieras.`,
         disconnectError: 'No pudimos desconectarlo. Revisa tu conexión e inténtalo de nuevo.',
         cancel: 'Cancelar',
         close: 'Cerrar',

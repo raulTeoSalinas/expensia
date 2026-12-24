@@ -19,8 +19,8 @@ const NAME_MAX = 40
 /**
  * A connection as the screens use it: { id, client, name, write, createdAt, lastUsedAt }.
  * `id`: an opaque UUID. `name`: Claude or ChatGPT, or what another client registered (the server
- * already cleans and cuts it; shown as plain text). `write`: may record transactions too ("Ver y
- * registrar"), not only read them ("Ver"). `lastUsedAt` is precise to about 5 minutes.
+ * already cleans and cuts it; shown as plain text). `write`: may record, edit or delete too ("Ver y
+ * editar"), not only read ("Ver"). `lastUsedAt` is precise to about 5 minutes.
  */
 function shape(c) {
   const own = String(c.clientName ?? '').trim().slice(0, NAME_MAX)
@@ -77,6 +77,10 @@ function seed() {
   return [
     { id: uuid(), client: 'claude', clientName: 'Claude', scopes: ['read', 'write'], createdAt: new Date(now - 26 * 60 * MINUTE).toISOString(), lastUsedAt: new Date(now - 2 * 60 * MINUTE).toISOString() },
     { id: uuid(), client: 'chatgpt', clientName: 'ChatGPT', scopes: ['read'], createdAt: new Date(now - 9 * 24 * 60 * MINUTE).toISOString(), lastUsedAt: null },
+    // Any other MCP client (Cursor, Claude Code, Gemini...): its own name, a blank one, a long one
+    { id: uuid(), client: 'other', clientName: 'Cursor', scopes: ['read', 'write'], createdAt: new Date(now - 3 * 24 * 60 * MINUTE).toISOString(), lastUsedAt: new Date(now - 20 * MINUTE).toISOString() },
+    { id: uuid(), client: 'other', scopes: ['read'], createdAt: new Date(now - 5 * 24 * 60 * MINUTE).toISOString(), lastUsedAt: null },
+    { id: uuid(), client: 'other', clientName: 'Asistente de finanzas del equipo de casa', scopes: ['read'], createdAt: new Date(now - 7 * 24 * 60 * MINUTE).toISOString(), lastUsedAt: new Date(now - 26 * 60 * MINUTE).toISOString() },
   ]
 }
 
