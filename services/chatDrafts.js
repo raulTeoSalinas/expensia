@@ -7,8 +7,14 @@ import Category from '@utils/category'
 // Every id in a draft is the server's: an account's or custom category's backendId, a
 // transaction's backendId. Global categories use the same id on both sides.
 
-/** What the request tells the server: this app shows drafts */
-export const CHAT_FEATURES = ['drafts']
+/**
+ * What the request tells the server: this app shows drafts, transfers and card payments, and
+ * balance adjustments (contrato-chat-transferencias-ajustes.md)
+ */
+export const CHAT_FEATURES = ['drafts', 'transfers', 'adjustments']
+
+/** The kinds of draft this app can show; any other gets no card */
+export const DRAFT_KINDS = ['create', 'edit', 'transfer', 'adjust']
 
 /** The id of the newest message carrying a draft: only its card can still be answered */
 export function latestDraftId(messages) {
@@ -184,4 +190,58 @@ export function changeParams(changes = {}) {
   }
   if ('description' in changes) params.prefillDescription = changes.description ?? ''
   return params
+}
+
+// ─── Transfers and card payments ─────────────────────────────────────────────
+
+/** A transfer draft's two accounts on this phone; `complete` when both are here and differ */
+export function transferRefs(transfer, accounts) {
+  const from = accounts.find((a) => matchesId(a, transfer?.fromAccountId)) ?? null
+  const to = accounts.find((a) => matchesId(a, transfer?.toAccountId)) ?? null
+  return { from, to, complete: !!from && !!to && String(from.id) !== String(to.id) }
+}
+
+/** The halves a transfer draft was saved as: their transferId is the draft's id */
+export function transferRows(draftId) {
+  return querySQL('SELECT * FROM transactions WHERE transferId = ?', [draftId])
+}
+
+/**
+ * A transfer draft as it was saved (from its card, or from the transfer form, where the user may
+ * have changed the accounts, the amount or the day): the card shows it and the next request echoes
+ * it, so the model's note says what was saved. null until both halves are there.
+ */
+export function savedTransfer(draft, rows, accounts) {
+  const out = rows.find((r) => r.globalCategoryId === 'transfer_out')
+  const into = rows.find((r) => r.globalCategoryId === 'transfer_in')
+  if (!out || !into) return null
+  const from = accounts.find((a) => String(a.id) === String(out.accountId))
+  const to = accounts.find((a) => String(a.id) === String(into.accountId))
+  const transfer = {
+    ...draft.transfer,
+    fromAccountId: serverId(from) ?? draft.transfer?.fromAccountId ?? null,
+    toAccountId: serverId(to) ?? draft.transfer?.toAccountId ?? null,
+    amount: Number(out.amount),
+    date: String(out.date ?? '').slice(0, 10),
+  }
+  const isCardPayment = from && to ? !!to.isCC && !from.isCC : !!draft.isCardPayment
+  return { ...draft, transfer, isCardPayment, labels: { ...draft.labels, from: from?.name ?? draft.labels?.from, to: to?.name ?? draft.labels?.to } }
+}
+
+// ─── Balance adjustments ─────────────────────────────────────────────────────
+
+/** What the user says the account really has: a card's real balance is minus its debt. null if unusable */
+export function adjustTarget(adjust) {
+  const target = adjust?.isCreditCard ? -Number(adjust?.realDebt) : Number(adjust?.realBalance)
+  return Number.isFinite(target) && (adjust?.isCreditCard ? adjust?.realDebt != null : adjust?.realBalance != null) ? target : null
+}
+
+/**
+ * The adjustment an adjust draft asks for against the balance on this phone, to the cent (as in
+ * Editar cuenta): real balance − balance in Expensia. 0 when it already matches, null if unusable.
+ */
+export function adjustmentDelta(adjust, current) {
+  const target = adjustTarget(adjust)
+  if (target == null) return null
+  return Math.round((target - (Number(current) || 0)) * 100) / 100
 }

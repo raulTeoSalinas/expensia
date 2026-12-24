@@ -67,10 +67,10 @@ function Pill({ label, onPress, primary, disabled }) {
   )
 }
 
-function StatusLine({ status, kind, t }) {
+function StatusLine({ status, doneText, t }) {
   const colors = useColors()
   const done = status === 'confirmed'
-  const text = done ? (kind === 'edit' ? t.confirmedEdit : t.confirmedCreate) : status === 'replaced' ? t.replaced : t.cancelled
+  const text = done ? doneText : status === 'replaced' ? t.replaced : t.cancelled
   return (
     <Animated.View entering={FadeIn.duration(200)} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
       <Icon
@@ -86,43 +86,93 @@ function StatusLine({ status, kind, t }) {
   )
 }
 
+/** A transfer draft's lines: "Transferir $2,000.00" / "BBVA → Nu · hoy", or "Pagar AMEX $X" / "desde BBVA · hoy" */
+function transferView(draft, accounts, t, lang) {
+  const tr = draft.transfer ?? {}
+  const labels = draft.labels ?? {}
+  // The names as they are on this phone (a renamed account), else the server's
+  const from = accounts.find((a) => matchesId(a, tr.fromAccountId))
+  const to = accounts.find((a) => matchesId(a, tr.toAccountId))
+  const fromName = from?.name ?? labels.from ?? '—'
+  const toName = to?.name ?? labels.to ?? '—'
+  const isPayment = from && to ? !!to.isCC && !from.isCC : !!draft.isCardPayment
+  const money = formatMoney(tr.amount)
+  return {
+    title: isPayment ? `${t.pay(toName)} ${money}` : `${t.transfer} ${money}`,
+    subject: isPayment ? [t.fromAccount(fromName), dateLabel(tr.date, t, lang)] : [`${fromName} → ${toName}`, dateLabel(tr.date, t, lang)],
+    doneText: isPayment ? t.confirmedPayment : t.confirmedTransfer,
+  }
+}
+
+/** An adjust draft's lines: "Ajustar Nu" / "Saldo real $12,500.00 · en Expensia $12,830.00" */
+function adjustView(draft, accounts, pending, matched, t) {
+  const adj = draft.adjust ?? {}
+  const account = accounts.find((a) => matchesId(a, adj.accountId))
+  const isCC = !!adj.isCreditCard
+  const real = isCC ? t.realDebt(formatMoney(adj.realDebt)) : t.realBalance(formatMoney(adj.realBalance))
+  // While it waits, what Expensia has now (what Confirmar squares against); a card's as its debt
+  const current = account ? Number(account.amount) || 0 : null
+  const now = pending && current != null ? t.inExpensia(formatMoney(isCC ? -current : current)) : null
+  return {
+    title: t.adjust(account?.name ?? draft.labels?.account ?? '—'),
+    subject: [real, now],
+    doneText: matched ? t.matched : t.confirmedAdjust,
+  }
+}
+
 /**
- * A transaction ExpensIA proposes, under its message. create: "Registrar $250.00" and
+ * A draft ExpensIA proposes, under its message. create: "Registrar $250.00" and
  * "Alimentos · Nu · hoy", with Confirmar / Editar / Cancelar. edit: "Cambiar", which transaction,
- * and a line per change ("Alimentos → Transporte"), with Confirmar / Cancelar.
- * `status`: pending (only the newest draft can be), confirmed, cancelled or replaced.
+ * and a line per change ("Alimentos → Transporte"), with Confirmar / Cancelar. transfer:
+ * "Transferir $2,000.00" / "BBVA → Nu · hoy" (a card payment: "Pagar AMEX $X" / "desde BBVA"), with
+ * Confirmar / Editar / Cancelar. adjust: "Ajustar Nu" / the real balance, with Confirmar / Cancelar.
+ * `status`: pending (only the newest draft can be), confirmed, cancelled or replaced. `matched`: an
+ * adjustment confirmed when the balance already matched, so nothing was recorded.
  */
-export default function DraftCard({ draft, status, busy, accounts, t, lang, onConfirm, onEdit, onCancel }) {
+export default function DraftCard({ draft, status, matched, busy, accounts, t, lang, onConfirm, onEdit, onCancel }) {
   const colors = useColors()
   const tx = draft.transaction ?? {}
   const labels = draft.labels ?? {}
-  const isEdit = draft.kind === 'edit'
-  const tone = tx.type === 'i' ? colors.income : colors.expense
   const pending = status === 'pending'
+  const kind = draft.kind
 
-  const title = isEdit ? t.edit : `${t.create} ${formatMoney(tx.amount)}`
-  // Which row an edit is about: as it was
-  const subject = isEdit
-    ? [draft.before?.description || formatMoney(draft.before?.amount), labels.account, dateLabel(draft.before?.date, t, lang)]
-    : [labels.category, labels.account, dateLabel(tx.date, t, lang)]
-  const lines = isEdit ? changeLines(draft, accounts, t, lang) : []
-  const a11y = isEdit
-    ? `${t.edit}. ${subject.filter(Boolean).join(', ')}. ${lines.map(([a, b]) => `${a} → ${b}`).join(', ')}`
-    : `${title}. ${subject.filter(Boolean).join(', ')}${tx.description ? `. ${tx.description}` : ''}`
+  let view
+  if (kind === 'transfer') view = transferView(draft, accounts, t, lang)
+  else if (kind === 'adjust') view = adjustView(draft, accounts, pending, matched, t)
+  else if (kind === 'edit') {
+    // Which row an edit is about: as it was
+    view = {
+      title: t.edit,
+      subject: [draft.before?.description || formatMoney(draft.before?.amount), labels.account, dateLabel(draft.before?.date, t, lang)],
+      lines: changeLines(draft, accounts, t, lang),
+      doneText: t.confirmedEdit,
+    }
+  } else {
+    view = {
+      title: `${t.create} ${formatMoney(tx.amount)}`,
+      tone: tx.type === 'i' ? colors.income : colors.expense,
+      subject: [labels.category, labels.account, dateLabel(tx.date, t, lang)],
+      note: tx.description,
+      doneText: t.confirmedCreate,
+    }
+  }
+  const { title, tone, subject, note, lines = [], doneText } = view
+  const canEdit = kind === 'create' || kind === 'transfer'
+  const a11y = [title, subject.filter(Boolean).join(', '), note, lines.map(([a, b]) => `${a} → ${b}`).join(', ')].filter(Boolean).join('. ')
 
   return (
     <Animated.View entering={rise} layout={LinearTransition.duration(200)}>
       <Glass radius={radius.l} style={{ paddingVertical: space.m, paddingHorizontal: 14, gap: space.m }}>
         <View accessible accessibilityLabel={a11y} style={{ gap: 4, opacity: pending ? 1 : 0.6 }}>
-          <Text variant="headline" style={isEdit ? undefined : { color: tone }}>
+          <Text variant="headline" style={tone ? { color: tone } : undefined}>
             {title}
           </Text>
           <Text variant="footnote" color="secondaryLabel">
             {subject.filter(Boolean).join(' · ')}
           </Text>
-          {!isEdit && tx.description ? (
+          {note ? (
             <Text variant="footnote" color="tertiaryLabel" numberOfLines={2}>
-              {tx.description}
+              {note}
             </Text>
           ) : null}
           {lines.map(([was, now], i) => (
@@ -136,7 +186,7 @@ export default function DraftCard({ draft, status, busy, accounts, t, lang, onCo
         {pending ? (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.s }}>
             <Pill primary label={t.confirm} onPress={onConfirm} disabled={busy} />
-            {isEdit ? null : <Pill label={t.editBtn} onPress={onEdit} disabled={busy} />}
+            {canEdit ? <Pill label={t.editBtn} onPress={onEdit} disabled={busy} /> : null}
             <HapticPressable haptic="none" disabled={busy} onPress={onCancel} hitSlop={8} accessibilityRole="button" style={{ paddingVertical: 8, paddingHorizontal: 8 }}>
               <Text variant="footnote" weight="bold" color="secondaryLabel">
                 {t.cancel}
@@ -144,7 +194,7 @@ export default function DraftCard({ draft, status, busy, accounts, t, lang, onCo
             </HapticPressable>
           </View>
         ) : (
-          <StatusLine status={status} kind={draft.kind} t={t} />
+          <StatusLine status={status} doneText={doneText} t={t} />
         )}
       </Glass>
     </Animated.View>

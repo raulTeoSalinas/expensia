@@ -7,7 +7,7 @@ import ModalSelect from '@components/ModalSelect'
 import ModalDate from '@components/ModalDate'
 import AccountTile from '@components/AccountTile'
 import { AmountInput, Button, Chip, HapticPressable, Icon, Money, Screen, formatAmountInput, formatMoney, parseAmountInput } from '@components/ui'
-import { ExpensiaContext } from '@context/expensiaContext'
+import { ExpensiaContext, ID_ALREADY_SAVED } from '@context/expensiaContext'
 import { useColors } from '@context/themeContext'
 import { useAccounts } from '@hooks/queries'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
@@ -86,7 +86,9 @@ function DateRow({ label, value, onPress }) {
  * Pays a credit card from a liquid account, or moves money between two accounts. Opened from the
  * card's "Pagar" in Cartera (`toId`, `fixed`: the card is set), from the + chooser, from Cartera's
  * row, and from the card payment hint of the expense form (`amount`, `fromId`, `toId` if it named a
- * card). `date` (YYYY-MM-DD) sets the day, today by default. A destination card reads as a payment everywhere: title, button, confirmation and the two
+ * card). `date` (YYYY-MM-DD) sets the day, today by default. From the chat's Editar on a transfer
+ * draft: `draftId` (the transfer is saved with it as its transferId, so the chat sees it saved), and
+ * `fromId` may be a card (a draft can move money out of one). A destination card reads as a payment everywhere: title, button, confirmation and the two
  * rows' descriptions. Neither half counts as income or expense.
  */
 export default function PayScreen() {
@@ -98,7 +100,8 @@ export default function PayScreen() {
   const { data: accounts = [] } = useAccounts()
   const params = useLocalSearchParams()
   const colorOf = useMemo(() => accountColorMap(accounts), [accounts])
-  const liquid = useMemo(() => accounts.filter((a) => !a.isCC), [accounts])
+  // The sources: the liquid accounts, plus a card the chat's draft named as the source
+  const liquid = useMemo(() => accounts.filter((a) => !a.isCC || (!!params.draftId && String(a.id) === String(params.fromId))), [accounts, params.draftId, params.fromId])
   const fixedTo = params.fixed === '1'
 
   const [toId, setToId] = useState(params.toId ?? null)
@@ -189,12 +192,15 @@ export default function PayScreen() {
                 outDescription: isPayment ? t.outPay(to.name) : t.outTransfer(to.name),
                 inDescription: isPayment ? t.inPay(from.name) : t.inTransfer(from.name),
                 date,
+                ...(params.draftId ? { transferId: String(params.draftId) } : {}),
               })
               SecureStore.setItemAsync(LAST_FROM_KEY, String(from.id)).catch(() => {})
               haptics.success()
               router.back()
-            } catch {
-              // The toast already said it failed; the sheet stays open to try again
+            } catch (e) {
+              // Saved already with the chat draft's id (from its card meanwhile): nothing to add.
+              // Else the toast already said it failed; the sheet stays open to try again
+              if (e?.message === ID_ALREADY_SAVED) router.back()
             } finally {
               setSaving(false)
             }
