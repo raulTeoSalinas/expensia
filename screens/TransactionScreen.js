@@ -30,6 +30,7 @@ import haptics from '@utils/haptics'
 import { ExpensiaContext, PENDING_ALREADY_SAVED } from '@context/expensiaContext'
 import { QK, useAccounts, useTransaction, useCustomCategories } from '@hooks/queries'
 import { pendingFormOpened } from '../services/applePayCapture'
+import { matchesId } from '../services/aiContext'
 import { endActivities } from '../modules/expensia-capture'
 import Category, { PICKABLE_CATEGORIES } from '@utils/category'
 import { sortAccountsByName } from '@utils/sortAccountsByName'
@@ -250,12 +251,12 @@ const TransactionScreen = () => {
             const cat = PICKABLE_CATEGORIES.find((c) => c.id === prefillGlobalCategoryId)
             if (cat) setSelectedCategory(cat)
         } else if (prefillCustomCategoryId || prefillLocalCustomCategoryId) {
-            const cat = customCats.find((c) => (prefillLocalCustomCategoryId ? c.id === prefillLocalCustomCategoryId : c.backendId === prefillCustomCategoryId))
+            const cat = customCats.find((c) => (prefillLocalCustomCategoryId ? c.id === prefillLocalCustomCategoryId : matchesId(c, prefillCustomCategoryId)))
             if (cat) setSelectedCategory({ id: cat.id, nameEN: cat.name, nameES: cat.name, type: cat.type, icon: cat.icon, color: cat.color ?? null, isCustom: true })
         }
 
         if (prefillAccountId || prefillLocalAccountId) {
-            const acc = accounts.find((a) => (prefillLocalAccountId ? a.id === prefillLocalAccountId : a.backendId === prefillAccountId))
+            const acc = accounts.find((a) => (prefillLocalAccountId ? a.id === prefillLocalAccountId : matchesId(a, prefillAccountId)))
             if (acc) setSelectedValue(acc)
         }
     }, [accounts, customCats, customCatsReady, hasAIPrefill, idTransactionClicked,

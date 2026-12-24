@@ -3,11 +3,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import Toast from 'react-native-toast-message'
 import { useAuth } from './authContext'
 import { ExpensiaContext } from './expensiaContext'
-import { onCreditsRemaining } from '../services/apiService'
+import { claimPurchase, onCreditsRemaining } from '../services/apiService'
+import { getPurchaseToken } from '../services/authService'
 import { hasCloudCopies, isSyncPaused, onSyncPausedChange, pauseSync, syncAll } from '../services/syncService'
 import { useNetworkStatus } from '../hooks/useNetworkStatus'
 import { onForeground } from '@utils/foreground'
 import {
+  ACCOUNT_EXISTS,
   APP_ACCOUNT_TOKEN_MISMATCH,
   FAMILY_SHARED_NOT_SUPPORTED,
   fetchSubscription,
@@ -26,8 +28,9 @@ import {
 import * as store from '../services/store'
 import * as held from '../services/heldTransactions'
 import { es, en } from '@utils/languages'
-import { openProSheet } from '@utils/plan'
+import { openAccountSheet, openProSheet } from '@utils/plan'
 import { syncTrialReminder } from '@utils/trialReminder'
+import { markClaimed } from '@utils/saveAccount'
 
 // Expensia Pro across the app:
 //   - the account's plan from /api/subscriptions/me (React Query), read again on every launch
@@ -36,7 +39,11 @@ import { syncTrialReminder } from '@utils/trialReminder'
 //   - one StoreKit listener for the whole app, so a transaction that arrives at any moment
 //     (a purchase, a renewal, Ask to Buy approved later, one left unfinished last time) goes
 //     to the server, and is finished only once the server has confirmed it;
-//   - purchase() and restore() for the paywall and Settings.
+//   - purchase() and restore() for the paywall and Settings;
+//   - pay first, account later: without an account, a purchase carries this iPhone's purchase
+//     token (Keychain) and is claimed (POST /subscriptions/claim), which gives the session of an
+//     invisible account (authContext's guest). From then on that account is the owner here, as a
+//     signed-in one would be, minus sync, chat and the MCP (the server answers ACCOUNT_REQUIRED).
 // Whether anything is locked is never decided here: the server answers 402 when it is.
 
 const SubscriptionContext = createContext(null)
@@ -57,13 +64,21 @@ const LATER_SHARED_MS = 15_000
 // A transaction's id, as deliveries and holds know it
 const txId = (purchase) => String(purchase.transactionId ?? purchase.id)
 
+// What needs a saved account, not only Pro (the server answers ACCOUNT_REQUIRED to an invisible one)
+const ACCOUNT_SOURCES = ['chat', 'sync', 'mcp']
+
 // Apple takes appAccountToken only as a UUID (the API's ids are)
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export function SubscriptionProvider({ children }) {
   const qc = useQueryClient()
-  const { isLoggedIn, backendUser } = useAuth()
+  const { isLoggedIn, backendUser, guest, startGuestSession } = useAuth()
+  const startGuestRef = useRef(startGuestSession)
+  startGuestRef.current = startGuestSession
   const { user } = use(ExpensiaContext)
+  // The name the invisible account gets when a purchase is claimed: the onboarding's
+  const nameRef = useRef(user?.name)
+  nameRef.current = user?.name
   const lang = user?.language === 'en' ? 'en' : 'es'
   const langRef = useRef(lang)
   langRef.current = lang
@@ -71,9 +86,17 @@ export function SubscriptionProvider({ children }) {
   const tRef = useRef(t)
   tRef.current = t
 
-  const userId = isLoggedIn ? backendUser?.id ?? null : null
-  // Until the email is verified the API refuses the account's routes
-  const verified = isLoggedIn && backendUser?.emailVerified !== false
+  // An invisible account (a purchase claimed without signing in): the owner of its plan here
+  const isGuest = !isLoggedIn && !!guest
+  const isGuestRef = useRef(isGuest)
+  isGuestRef.current = isGuest
+  // No account signed in (an invisible one or none): a purchase or a Restore goes through claim
+  const guestBuyerRef = useRef(!isLoggedIn)
+  guestBuyerRef.current = !isLoggedIn
+  const userId = isLoggedIn ? backendUser?.id ?? null : guest?.id ?? null
+  // Until the email is verified the API refuses the account's routes (an invisible account has
+  // no email to verify)
+  const verified = (isLoggedIn && backendUser?.emailVerified !== false) || isGuest
   const key = subscriptionKey(userId)
   const keyRef = useRef(key)
   keyRef.current = key
@@ -125,8 +148,15 @@ export function SubscriptionProvider({ children }) {
   const needsPro = owner ? !!subscription?.enforced && !hasPro(subscription) : configEnforced
   const needsProRef = useRef(needsPro)
   needsProRef.current = needsPro
-  /** Opens the feature's sheet and resolves true when the feature needs Pro first */
+  /**
+   * Opens the feature's sheet and resolves true when the feature needs Pro first, or (chat, sync,
+   * the MCP) a saved account: Pro on an invisible account gets "Crea tu cuenta para usar esto"
+   */
   const gate = useCallback((source) => {
+    if (isGuestRef.current && ACCOUNT_SOURCES.includes(source)) {
+      openAccountSheet(source)
+      return true
+    }
     if (!needsProRef.current) return false
     openProSheet(source)
     return true
@@ -197,6 +227,62 @@ export function SubscriptionProvider({ children }) {
     return true
   }
 
+  // Pay first, account later: a transaction with no account signed in goes to claim, which answers
+  // with the session of the invisible account it belongs to (made now, or the one a reinstall or
+  // another iPhone left). Resolves as deliverNow, plus `claimed`, or { accountExists } when it is a
+  // full account's purchase: left unfinished, it reaches that account once it signs in here.
+  // Only a purchase made here without an account (it carries this iPhone's token) goes by itself;
+  // any other waits for a Restore the person asks for (`explicit`).
+  const claimNow = async (purchase, id, explicit) => {
+    if (!explicit) {
+      const token = String(purchase.appAccountToken ?? '').toLowerCase()
+      const mine = String((await getPurchaseToken().catch(() => '')) ?? '').toLowerCase()
+      if (!token || token !== mine) return { later: true }
+    }
+    if (store.isFamilyShared(purchase)) {
+      await store.finish(purchase).catch(() => {})
+      void held.release(id)
+      return { familyShared: true }
+    }
+    try {
+      const jws = await store.signedTransactionOf(purchase)
+      if (!jws) return { error: true }
+      const claim = (signedTransaction) => claimPurchase({ signedTransaction, name: nameRef.current, locale: langRef.current })
+      let session
+      try {
+        session = await claim(jws)
+      } catch (e) {
+        // A purchase nobody has links only from a JWS signed in the last 10 minutes: signed again once
+        if (e?.code !== STALE_TRANSACTION || resigned.current.has(id)) throw e
+        resigned.current.add(id)
+        const fresh = await freshlySigned(purchase)
+        if (!fresh) throw e
+        session = await claim(fresh)
+      }
+      const account = String(session.user.id)
+      await startGuestRef.current(session)
+      userIdRef.current = account
+      if (session.subscription) qc.setQueryData(subscriptionKey(account), session.subscription)
+      await store.finish(purchase).catch((e) => console.log('finishTransaction failed:', e?.message))
+      void held.release(id)
+      // For "Guarda tu cuenta": when this account got its Pro (once per invisible account)
+      await markClaimed(account).catch(() => {})
+      const outcome = { ok: true, data: session.subscription ?? null, claimed: true }
+      remember(id, account, outcome)
+      return outcome
+    } catch (e) {
+      if (e?.code === ACCOUNT_EXISTS) return { accountExists: true }
+      if (e?.code === FAMILY_SHARED_NOT_SUPPORTED) {
+        await store.finish(purchase).catch(() => {})
+        void held.release(id)
+        return { familyShared: true }
+      }
+      if (isTransientError(e)) return { later: true }
+      console.log('Claiming the purchase failed:', e?.status, e?.code)
+      return { error: true }
+    }
+  }
+
   // Sends one transaction to the server and finishes it once the server has it.
   // Resolves { ok, data } | { otherAccount } | { familyShared } | { later } | { error }.
   // `explicit`: a purchase or a Restore the person asked for, sent even when an earlier answer
@@ -206,7 +292,7 @@ export function SubscriptionProvider({ children }) {
       // Without a session there is no account to give it to: StoreKit hands it over again
       // on the next launch, unfinished
       const account = userIdRef.current
-      if (!account) return { later: true }
+      if (!account) return guestBuyerRef.current ? claimNow(purchase, id, explicit) : { later: true }
       // Shared by a family member: Expensia Pro isn't offered through Family Sharing, and the
       // server would refuse it. Finished quietly, without a verify; only a purchase or a Restore
       // says why (the outcome), never a transaction that arrives by itself.
@@ -249,7 +335,7 @@ export function SubscriptionProvider({ children }) {
         await store.finish(purchase).catch((e) => console.log('finishTransaction failed:', e?.message))
         void held.release(id)
         // Sync may have paused for lack of a plan: go on now
-        if (current && isSyncPaused()) void syncAll().catch(() => false).then(() => qc.invalidateQueries())
+        if (current && !isGuestRef.current && isSyncPaused()) void syncAll().catch(() => false).then(() => qc.invalidateQueries())
         remember(id, account, { ok: true, data })
         return { ok: true, data }
       } catch (e) {
@@ -396,7 +482,9 @@ export function SubscriptionProvider({ children }) {
    * and the server would keep the plan on the first account (409 TRANSACTION_OTHER_ACCOUNT).
    */
   const appleIdTaken = useCallback(async () => {
-    const account = String(userIdRef.current ?? '').toLowerCase()
+    // Without an account, the token a purchase made here would carry
+    const own = userIdRef.current ?? (guestBuyerRef.current ? await getPurchaseToken().catch(() => null) : null)
+    const account = String(own ?? '').toLowerCase()
     if (!account || !store.storeAvailable()) return false
     const active = await store.activeSubscriptions().catch(() => [])
     return active.some((p) => {
@@ -438,8 +526,10 @@ export function SubscriptionProvider({ children }) {
     async (sku) => {
       // Every purchase made here carries the account's id as appAccountToken, so it reaches this
       // account wherever it is restored: never charge one without it
-      const token = UUID.test(String(userIdRef.current ?? '')) ? String(userIdRef.current) : null
-      if (!token) return { error: true }
+      // Without an account: this iPhone's purchase token, the invisible account's id once claimed
+      let token = UUID.test(String(userIdRef.current ?? '')) ? String(userIdRef.current) : null
+      if (!token && !userIdRef.current && guestBuyerRef.current) token = await getPurchaseToken().catch(() => null)
+      if (!token || !UUID.test(token)) return { error: true }
       // Never charge an Apple ID that already pays for Pro on another account
       if (await appleIdTaken()) return { otherAccount: true }
       // The plan before buying: if the answer comes after the paywall stopped waiting, the toast
@@ -485,7 +575,8 @@ export function SubscriptionProvider({ children }) {
 
   /** "Restore purchases": resolves { ok } | { none } | { otherAccount } | { familyShared } | { later } | { error } | { cancelled } */
   const restore = useCallback(async () => {
-    if (!userIdRef.current) return { error: true }
+    // Without an account it goes to claim: the purchase brings back its invisible account
+    if (!userIdRef.current && !guestBuyerRef.current) return { error: true }
     setPhase('restoring')
     try {
       const transactions = await store.restoreTransactions()
@@ -527,7 +618,7 @@ export function SubscriptionProvider({ children }) {
   // so before any request does, so saves don't even try; once it says Pro again, sync goes on.
   const [syncPaused, setSyncPaused] = useState(isSyncPaused())
   useEffect(() => onSyncPausedChange(setSyncPaused), [])
-  const backupAllowed = owner && query.isSuccess ? (subscription?.enforced && !hasPro(subscription) ? 'no' : 'yes') : null
+  const backupAllowed = owner && !isGuest && query.isSuccess ? (subscription?.enforced && !hasPro(subscription) ? 'no' : 'yes') : null
   useEffect(() => {
     if (backupAllowed === 'no') pauseSync()
     else if (backupAllowed === 'yes' && isSyncPaused()) void syncAll().catch(() => false).then(() => qc.invalidateQueries())
@@ -539,7 +630,7 @@ export function SubscriptionProvider({ children }) {
   // null with Pro, without an account, or while plans aren't enforced.
   // Whether the cloud has data: /me's backup.hasCloudData when the server says it; otherwise rows
   // on this iPhone that reached the cloud once (a new iPhone has none: only the server can tell).
-  const noBackup = !!owner && !!subscription?.enforced && !hasPro(subscription)
+  const noBackup = !!owner && !isGuest && !!subscription?.enforced && !hasPro(subscription)
   const [cloudCopies, setCloudCopies] = useState(false)
   useEffect(() => {
     if (!noBackup) return
@@ -586,7 +677,9 @@ export function SubscriptionProvider({ children }) {
         // Whether the account's cloud has data (meaningful without Pro): for the sign-out alert
         hasCloudData,
         // Whether the account had Pro and lost it (what the Pro reminder waits for)
-        lapsed: noBackup && LAPSED.includes(subscription.status),
+        lapsed: !!owner && !!subscription?.enforced && !hasPro(subscription) && LAPSED.includes(subscription.status),
+        // Pay first, account later: Pro on an invisible account (no sync, chat or MCP until saved)
+        isGuest,
         phase,
         purchase,
         restore,

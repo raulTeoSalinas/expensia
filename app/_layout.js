@@ -184,6 +184,17 @@ function RootStack() {
             contentStyle: { backgroundColor: 'transparent' },
           }}
         />
+        {/* Pay first, account later: what needs a saved account, asked without one (screens/AccountRequiredScreen) */}
+        <Stack.Screen
+          name="account-required"
+          options={{
+            presentation: 'formSheet',
+            sheetAllowedDetents: 'fitToContents',
+            sheetGrabberVisible: true,
+            sheetCornerRadius: 32,
+            contentStyle: { backgroundColor: 'transparent' },
+          }}
+        />
         {/* "Ya eres Pro", right after buying */}
         <Stack.Screen name="pro-welcome" options={{ presentation: 'modal', gestureEnabled: false }} />
       </Stack.Protected>
@@ -203,7 +214,8 @@ function RootStack() {
       <Stack.Protected guard={!user} redirectTo={proOffer ? 'pro-offer' : applePayOffer ? 'apple-pay-setup' : undefined}>
         <Stack.Screen name="(onboarding)" />
       </Stack.Protected>
-      {/* Sign in / sign up, opened from Settings and from the welcome screen */}
+      {/* Sign in / sign up, opened from Settings and from the welcome screen; and "Guarda tu cuenta"
+          (auth/save) for Pro bought without an account */}
       <Stack.Screen name="auth" options={{ presentation: 'modal' }} />
     </Stack>
   )

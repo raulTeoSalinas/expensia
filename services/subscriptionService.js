@@ -21,6 +21,11 @@ export const FAMILY_SHARED_NOT_SUPPORTED = 'FAMILY_SHARED_NOT_SUPPORTED'
 // links only from a JWS the App Store signed in the last 10 minutes. AppStore.sync() (what
 // Restore does) has StoreKit sign it again.
 export const STALE_TRANSACTION = 'STALE_TRANSACTION'
+// claim (pay first, account later): the purchase belongs to a full account, which has to sign in
+export const ACCOUNT_EXISTS = 'ACCOUNT_EXISTS'
+// An invisible account (a purchase without an account) asked for what needs a saved one: chat,
+// sync, the MCP. 403, never a 402: the app asks to create the account, not to buy.
+export const ACCOUNT_REQUIRED = 'ACCOUNT_REQUIRED'
 // Other verify codes: 400 INVALID_TRANSACTION and UNKNOWN_PRODUCT (not Apple's, or not ours:
 // an error, left unfinished in case the server was wrong), 503 SUBSCRIPTIONS_NOT_CONFIGURED and
 // VERIFICATION_UNAVAILABLE, and 429 rate_limited (try again later, see isTransientError).
@@ -44,8 +49,12 @@ export class PlanError extends Error {
   }
 }
 
-/** The PlanError for a callAPI answer that is a 402 with a known code, else null */
+/**
+ * The PlanError for a callAPI answer that is a 402 with a known code, or the 403 ACCOUNT_REQUIRED
+ * of an invisible account, else null
+ */
 export function planErrorOf(res) {
+  if (res?.status === 403 && res.errorCode === ACCOUNT_REQUIRED) return new PlanError(ACCOUNT_REQUIRED)
   if (res?.status !== 402) return null
   if (res.errorCode !== SUBSCRIPTION_REQUIRED && res.errorCode !== CREDITS_EXHAUSTED) return null
   const body = res.errorBody ?? {}

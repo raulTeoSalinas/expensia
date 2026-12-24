@@ -8,9 +8,10 @@ import { useColors } from '@context/themeContext'
 
 export default function TabsLayout() {
   const strings = useTranslation()
-  const { isLoggedIn, backendUser } = useAuth()
-  // The API answers 403 to an account whose email is not verified yet
-  const canChat = isLoggedIn && backendUser?.emailVerified !== false
+  const { isLoggedIn, backendUser, guest } = useAuth()
+  // The API answers 403 to an account whose email is not verified yet. Pro without an account
+  // (an invisible one) sees the tab too: sending asks to create the account (gate('chat')).
+  const canChat = (isLoggedIn && backendUser?.emailVerified !== false) || (!isLoggedIn && !!guest)
   const colors = useColors()
 
   return (

@@ -7,6 +7,7 @@ import { fetchSubscription, hasPro, subscriptionKey } from '../services/subscrip
 import Toast from 'react-native-toast-message'
 import { es, en } from '../utils/languages'
 import { onForeground } from '../utils/foreground'
+import { showAlert } from '../utils/keyboard'
 
 // How long signing in waits for the plan before syncing anyway (a slow /me must not hold the sync)
 const PLAN_WAIT_MS = 4000
@@ -17,6 +18,11 @@ export function AuthContextProvider({ children }) {
   const qc = useQueryClient()
   const [isLoggedIn, setIsLoggedIn] = useState(false)
   const [backendUser, setBackendUser] = useState(null)
+  // Pay first, account later: the invisible account a purchase made without signing in got
+  // ({ id, kind: 'anonymous', name }). Its session is stored like any other, so the API calls
+  // (the plan, the AI features) carry it, but isLoggedIn stays false: no sync, no account in
+  // Settings, the app as on a device without an account until it is saved (startSession).
+  const [guest, setGuest] = useState(null)
   const [loading, setLoading] = useState(true)
   // The latest account, for listeners and AppState callbacks that outlive a render
   const userRef = useRef(null)
@@ -87,6 +93,11 @@ export function AuthContextProvider({ children }) {
         loggedIn = await authService.isLoggedIn()
         if (loggedIn) {
           user = await authService.getBackendUser()
+          if (authService.isGuestUser(user)) {
+            // An invisible account: its plan and AI calls only, nothing to sync
+            setGuest(user)
+            return
+          }
           showUser(user)
           // Before the guard decides between onboarding and tabs (loading ends below). '1' was
           // stored before the flag named its account: it can only be this session's.
@@ -109,7 +120,7 @@ export function AuthContextProvider({ children }) {
       } finally {
         setLoading(false)
       }
-      if (!loggedIn) return
+      if (!loggedIn || authService.isGuestUser(user)) return
       // Sessions from before the data owner was stored: this device's data is theirs
       if (!(await authService.getDataOwner().catch(() => null)) && user?.id) {
         await authService.setDataOwner(user.id).catch(() => {})
@@ -129,6 +140,7 @@ export function AuthContextProvider({ children }) {
     return authService.onSessionEnded(() => {
       setIsLoggedIn(false)
       showUser(null)
+      setGuest(null)
     })
   }, [])
 
@@ -150,7 +162,8 @@ export function AuthContextProvider({ children }) {
   // with the API's session: { user, accessToken, refreshToken }. The account has no language
   // of its own, so the screen that signs in says which one to greet in. `onboarding`: a new
   // account with no profile on the device yet, which the onboarding will create.
-  async function startSession({ user, accessToken, refreshToken }, { language, onboarding = false } = {}) {
+  async function startSession(session, { language, onboarding = false } = {}) {
+    const { user, accessToken, refreshToken } = session
     if (onboarding) await markOnboarding(user.id)
     // Data left by a different account (its session expired without a logout) must
     // not be uploaded to this one. Rows created without a session stay and go up.
@@ -159,12 +172,21 @@ export function AuthContextProvider({ children }) {
     await authService.setDataOwner(user.id)
     await authService.saveTokens(accessToken, refreshToken)
     await authService.saveBackendUser(user)
+    await authService.retirePurchaseToken(user.id).catch(() => {})
     showUser(user)
+    setGuest(null)
     // Only the account that signed up goes on to its onboarding (it comes back here once its
     // email is verified). Dropped in the same render that shows this account, or the local
     // profile would be made from the previous one in between.
     if (needsOnboardingRef.current && needsOnboardingRef.current !== String(user.id)) void markOnboarding(null)
     setIsLoggedIn(true)
+
+    // Saved from an invisible account into one that already had Pro: the server kept both
+    // purchases apart, so this Apple ID may be paying twice. Says how to cancel the other one.
+    if (session.conflict === 'EXISTING_HAS_PRO') {
+      const tg = (language === 'en' ? en : es).guest
+      setTimeout(() => showAlert(tg.conflictTitle, tg.conflictBody), 600)
+    }
 
     // Until the email is verified the API refuses data routes, so syncing would only fail.
     // The verify screen calls back here with the verified session.
@@ -174,6 +196,20 @@ export function AuthContextProvider({ children }) {
     // in the background behind a "Syncing…" indicator (useSyncing) and the app stays usable.
     const t = (language === 'en' ? en : es).toast
     void syncAfterSignIn(user.id, t)
+  }
+
+  /**
+   * Pay first, account later: the session of the invisible account a claimed purchase belongs to
+   * (POST /subscriptions/claim). Stored as any session, but nothing syncs and no data owner is set:
+   * what's on this device stays as made without a session, and goes up to whichever account it is
+   * saved as (startSession).
+   */
+  async function startGuestSession({ user, accessToken, refreshToken }) {
+    await authService.saveTokens(accessToken, refreshToken)
+    await authService.saveBackendUser(user)
+    // The next purchase or restore without an account carries this account's id
+    await authService.setPurchaseToken(user.id).catch(() => {})
+    setGuest(user)
   }
 
   // Upload what this device made without a session, then pull the account. What could not go
@@ -215,7 +251,7 @@ export function AuthContextProvider({ children }) {
 
   return (
     <AuthContext.Provider
-      value={{ isLoggedIn, backendUser, loading, startSession, refreshUser, logout, needsOnboarding, onboardingPending, finishOnboarding }}
+      value={{ isLoggedIn, backendUser, guest, loading, startSession, startGuestSession, refreshUser, logout, needsOnboarding, onboardingPending, finishOnboarding }}
     >
       {children}
     </AuthContext.Provider>

@@ -8,6 +8,7 @@ import {
 } from 'expo-audio'
 import * as FileSystem from 'expo-file-system/legacy'
 import { callAPI } from '../services/apiService'
+import { aiContextBody } from '../services/aiContext'
 import { throwIfPlanError } from '../services/subscriptionService'
 
 // Returns local date as YYYY-MM-DD using the device timezone
@@ -89,6 +90,8 @@ export function useVoiceTransaction() {
           audioBase64,
           mimeType: 'audio/m4a',
           clientDate: formatLocalDate(new Date()),
+          // Pay first, account later: an invisible account's accounts and categories (aiContext)
+          ...(await aiContextBody()),
         }),
       })
 
