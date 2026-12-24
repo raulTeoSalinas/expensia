@@ -1,5 +1,6 @@
 import * as Notifications from 'expo-notifications'
 import AsyncStorage from '@react-native-async-storage/async-storage'
+import { whileSystemUI } from '../services/appLock'
 
 import { es, en } from './languages'
 
@@ -56,7 +57,7 @@ async function scheduleWeek({ hour, minute }, language) {
  * text in `language`. Returns false when the user declines notifications; nothing is scheduled then.
  */
 export async function enableDailyReminder({ hour, minute }, language) {
-  const { status } = await Notifications.requestPermissionsAsync()
+  const { status } = await whileSystemUI(() => Notifications.requestPermissionsAsync())
   if (status !== 'granted') return false
   await scheduleWeek({ hour, minute }, language)
   return true

@@ -31,6 +31,7 @@ import { es, en } from '@utils/languages'
 import { openAccountSheet, openProSheet } from '@utils/plan'
 import { syncTrialReminder } from '@utils/trialReminder'
 import { markClaimed } from '@utils/saveAccount'
+import { whileSystemUI } from '../services/appLock'
 
 // Expensia Pro across the app:
 //   - the account's plan from /api/subscriptions/me (React Query), read again on every launch
@@ -517,7 +518,7 @@ export function SubscriptionProvider({ children }) {
   }, [owner, readRenewal])
   // Apple's sheet to cancel or turn the plan back on: when it closes, read both answers again
   const manage = useCallback(async () => {
-    await store.openManageSubscriptions()
+    await whileSystemUI(() => store.openManageSubscriptions())
     void readRenewal()
     void qc.invalidateQueries({ queryKey: keyRef.current })
   }, [readRenewal, qc])
@@ -548,7 +549,7 @@ export function SubscriptionProvider({ children }) {
         const w = waiter.current
         let bought = null
         try {
-          bought = await store.buy(sku, token)
+          bought = await whileSystemUI(() => store.buy(sku, token))
         } catch (e) {
           settle(store.isUserCancelled(e) ? { cancelled: true } : store.isDeferred(e) ? { deferred: true } : { error: true })
         }
@@ -583,7 +584,7 @@ export function SubscriptionProvider({ children }) {
     if (!userIdRef.current && !guestBuyerRef.current) return { error: true }
     setPhase('restoring')
     try {
-      const transactions = await store.restoreTransactions()
+      const transactions = await whileSystemUI(() => store.restoreTransactions())
       // One a family member shares is never this account's: finished quietly, and said only if
       // it's all there is
       const shared = transactions.filter(store.isFamilyShared)

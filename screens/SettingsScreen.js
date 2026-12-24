@@ -29,6 +29,7 @@ import { showAlert } from '@utils/keyboard'
 import { captureSupported } from '../services/applePayCapture'
 import { hasPro, planState, showCredits } from '../services/subscriptionService'
 import { openProSheet, planLabel, showStoreOutcome } from '@utils/plan'
+import { LOCK_DELAYS, lockMethod, methodName, setLockDelay, setLockEnabled, useAppLock } from '../services/appLock'
 
 function Badge({ icon, md, color }) {
   return (
@@ -100,6 +101,30 @@ const SettingsScreen = () => {
   const [checkingLogout, setCheckingLogout] = useState(false) // while counting what didn't upload
   const [deleteAccountVisible, setDeleteAccountVisible] = useState(false)
   const [deletingAccount, setDeletingAccount] = useState(false)
+
+  // Face ID / Touch ID lock: named after what this phone has
+  const tLock = strings.appLock
+  const appLock = useAppLock()
+  const [lockWith, setLockWith] = useState('face')
+  const [lockBusy, setLockBusy] = useState(false)
+  const [lockDelayVisible, setLockDelayVisible] = useState(false)
+  useEffect(() => {
+    lockMethod().then(setLockWith)
+  }, [])
+  const toggleLock = async (next) => {
+    if (lockBusy) return
+    if (next && (await lockMethod()) === 'none') {
+      haptics.warning()
+      showAlert(tLock.unavailableTitle, tLock.unavailableBody)
+      return
+    }
+    setLockBusy(true)
+    const r = await setLockEnabled(next, tLock)
+    setLockBusy(false)
+    if (r.ok) haptics.success()
+    else if (!r.cancelled) haptics.error()
+  }
+  const lockIcon = lockWith === 'fingerprint' ? ['touchid', 'fingerprint'] : lockWith === 'face' ? ['faceid', 'face'] : ['lock.fill', 'lock']
 
   // Daily reminder: null when off
   const [reminderTime, setReminderTime] = useState(null)
@@ -467,6 +492,35 @@ const SettingsScreen = () => {
           }
         />
         <Separator inset={44} />
+        {/* Off by default; turning it on or off asks once (services/appLock) */}
+        <ListRow
+          leading={<Badge icon={lockIcon[0]} md={lockIcon[1]} color={colors.highlight} />}
+          title={tLock.row(methodName(lockWith, tLock))}
+          trailing={
+            lockBusy ? (
+              <ActivityIndicator color={colors.secondaryLabel} />
+            ) : (
+              <Toggle value={appLock.enabled} onValueChange={toggleLock} accessibilityLabel={tLock.row(methodName(lockWith, tLock))} />
+            )
+          }
+        />
+        {appLock.enabled ? (
+          <>
+            <Separator inset={44} />
+            <ListRow
+              leading={<Badge icon="timer" md="timer" color={colors.label} />}
+              title={tLock.ask}
+              trailing={
+                <Text variant="body" color="secondaryLabel">
+                  {tLock.delays[appLock.delay]}
+                </Text>
+              }
+              chevron
+              onPress={() => setLockDelayVisible(true)}
+            />
+          </>
+        ) : null}
+        <Separator inset={44} />
         <ListRow
           leading={<Badge icon="square.grid.2x2.fill" md="category" color={colors.expenseFill} />}
           title={t.customCategories}
@@ -605,6 +659,15 @@ const SettingsScreen = () => {
         onSelect={(language) => {
           if (language !== user?.language) setLanguage(language)
         }}
+      />
+
+      <ChoiceSheet
+        visible={lockDelayVisible}
+        onClose={() => setLockDelayVisible(false)}
+        title={tLock.ask}
+        options={LOCK_DELAYS.map((d) => ({ value: d, label: tLock.delays[d] }))}
+        value={appLock.delay}
+        onSelect={setLockDelay}
       />
 
       <ChoiceSheet

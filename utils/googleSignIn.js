@@ -1,4 +1,5 @@
 import { Linking, Platform } from 'react-native'
+import { whileSystemUI } from '../services/appLock'
 
 // The iOS OAuth client from Google Cloud ("….apps.googleusercontent.com"). The API must list
 // the same id in GOOGLE_CLIENT_IDS, since it is the audience of the tokens this client gets.
@@ -28,7 +29,7 @@ export async function getGoogleIdToken() {
     GoogleSignin.configure({ iosClientId: IOS_CLIENT_ID })
     configured = true
   }
-  const response = await GoogleSignin.signIn()
+  const response = await whileSystemUI(() => GoogleSignin.signIn())
   if (!isSuccessResponse(response)) return null
   // Expensia keeps its own session; forgetting Google's makes the next sign-in ask for the
   // account again instead of silently reusing this one (for example after a logout).

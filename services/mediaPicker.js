@@ -1,6 +1,7 @@
 import * as ImagePicker from 'expo-image-picker'
 import * as DocumentPicker from 'expo-document-picker'
 import * as FileSystem from 'expo-file-system/legacy'
+import { whileSystemUI } from './appLock'
 
 // Picking a photo or a PDF, for the IA screen's receipt and bank modes (hooks/useImageTransaction,
 // hooks/useBankScreenshot) and for the chat's attach button (hooks/useChatAttachment). Each caller
@@ -19,15 +20,15 @@ export const COMPRESSED_IMAGE = { mediaTypes: ['images'], quality: 0.7, base64: 
 export async function pickImage(source, options = COMPRESSED_IMAGE, { askLibrary = true } = {}) {
   let result
   if (source === 'camera') {
-    const { granted } = await ImagePicker.requestCameraPermissionsAsync()
+    const { granted } = await whileSystemUI(() => ImagePicker.requestCameraPermissionsAsync())
     if (!granted) throw new Error('camera_permission_denied')
-    result = await ImagePicker.launchCameraAsync(options)
+    result = await whileSystemUI(() => ImagePicker.launchCameraAsync(options))
   } else {
     if (askLibrary) {
-      const { granted } = await ImagePicker.requestMediaLibraryPermissionsAsync()
+      const { granted } = await whileSystemUI(() => ImagePicker.requestMediaLibraryPermissionsAsync())
       if (!granted) throw new Error('gallery_permission_denied')
     }
-    result = await ImagePicker.launchImageLibraryAsync(options)
+    result = await whileSystemUI(() => ImagePicker.launchImageLibraryAsync(options))
   }
   if (result.canceled || !result.assets?.[0]) return null
   return result.assets[0]
@@ -41,7 +42,7 @@ export const imageBase64 = async (asset) => asset.base64 ?? (await readAsBase64(
  * before reading it into memory.
  */
 export async function pickPdf({ maxBytes } = {}) {
-  const doc = await DocumentPicker.getDocumentAsync({ type: 'application/pdf', copyToCacheDirectory: true, multiple: false })
+  const doc = await whileSystemUI(() => DocumentPicker.getDocumentAsync({ type: 'application/pdf', copyToCacheDirectory: true, multiple: false }))
   if (doc.canceled || !doc.assets?.[0]) return null
   const file = doc.assets[0]
   if (maxBytes != null && file.size != null && file.size > maxBytes) throw new Error('pdf_too_big')

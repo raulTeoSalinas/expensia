@@ -3,6 +3,7 @@ import * as Print from 'expo-print'
 import * as Sharing from 'expo-sharing'
 import { Asset } from 'expo-asset'
 import { fileName, reportHTML, toBase64, toCSV, toXLSX } from './exportFiles'
+import { whileSystemUI } from './appLock'
 
 // Writes an export to the cache as expensia-<period>.<ext> and opens the share sheet on it.
 // expo-sharing's config plugin stays out on purpose: it adds a Share Extension, for receiving
@@ -50,5 +51,6 @@ export async function writeExport(data, format, t, lang, { generatedOn } = {}) {
 /** Opens the share sheet on a written export. Resolves when it closes. */
 export async function shareExport(uri, format, dialogTitle) {
   if (!(await Sharing.isAvailableAsync())) throw new Error('Sharing unavailable')
-  await Sharing.shareAsync(uri, { ...TYPES[format], dialogTitle })
+  // The share sheet (and what it opens, like Save to Files) must not lock the app mid-action
+  await whileSystemUI(() => Sharing.shareAsync(uri, { ...TYPES[format], dialogTitle }))
 }
