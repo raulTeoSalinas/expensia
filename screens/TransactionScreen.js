@@ -32,12 +32,13 @@ import { QK, useAccounts, useTransaction, useCustomCategories } from '@hooks/que
 import { pendingFormOpened } from '../services/applePayCapture'
 import { matchesId } from '../services/aiContext'
 import { endActivities } from '../modules/expensia-capture'
-import Category, { PICKABLE_CATEGORIES } from '@utils/category'
+import Category, { PICKABLE_CATEGORIES, isAdjustmentCategory } from '@utils/category'
 import { sortAccountsByName } from '@utils/sortAccountsByName'
 import { sortCategoriesByDisplayName } from '@utils/sortCategoriesByDisplayName'
 import { accountColorMap, accountInk, categoryColor, categoryInk, inkOn, palette } from '@theme/colors'
 import AccountTile from '@components/AccountTile'
 import TransferDetail from '@components/TransferDetail'
+import AdjustmentDetail from '@components/AdjustmentDetail'
 import { cardPaymentHint, isTransferCategory } from '@utils/transfers'
 import { useColors } from '@context/themeContext'
 import { useAuth } from '@context/authContext'
@@ -485,6 +486,10 @@ const TransactionScreen = () => {
     // A transfer or card payment isn't edited here: its two halves go together (TransferDetail)
     if (existingTx && isTransferCategory(existingTx.globalCategoryId)) {
         return <TransferDetail tx={existingTx} accounts={accounts} strings={strings} lang={lang} />
+    }
+    // Nor a balance adjustment: it only says the balance was squared that day (deleting it undoes it)
+    if (existingTx && isAdjustmentCategory(existingTx.globalCategoryId)) {
+        return <AdjustmentDetail tx={existingTx} accounts={accounts} strings={strings} lang={lang} />
     }
 
     // A new expense that looks like paying a card (category "Deudas", "pago", "tarjeta", "tdc", a

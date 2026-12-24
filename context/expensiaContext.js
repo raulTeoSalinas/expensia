@@ -10,6 +10,7 @@ import Toast from 'react-native-toast-message'
 import { es, en } from '../utils/languages'
 import { getAuthLanguage } from '@utils/authLanguage'
 import { findTransferPartner } from '@utils/transfers'
+import { isAdjustmentCategory } from '@utils/category'
 import { noteSaves } from '@utils/proNudges'
 import { clearCapture, endActivities } from '../modules/expensia-capture'
 
@@ -476,7 +477,8 @@ const ExpensiaContextProvider = ({ children }) => {
 
       invalidateTransactionQueries()
       invalidateAccountQueries()
-      void noteSaves(1)
+      // A balance adjustment isn't a transaction the user logged
+      if (!isAdjustmentCategory(globalCategoryId)) void noteSaves(1)
 
       if (isLoggedIn) {
         sendChange('transaction', [id], invalidateTransactionQueries)

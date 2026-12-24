@@ -5,7 +5,7 @@ import SegmentedControl from '@expo/ui/community/segmented-control'
 import Text from '@components/Text'
 import SettingsButton from '@components/SettingsButton'
 import TransactionCard, { useAccountBadges } from '@components/TransactionCard'
-import { isTransferCategory } from '@utils/transfers'
+import { isUncountedCategory } from '@utils/category'
 import FilterSheet, { DEFAULT_FILTERS, countActiveFilters } from '@components/FilterSheet'
 import { Icon, Money, screenBackground } from '@components/ui'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
@@ -116,9 +116,10 @@ const TransactionsScreen = () => {
         }
         renderSectionHeader={({ section }) => {
           if (!section.date) return <View style={{ height: space.l }} />
-          // Transfers and card payments only move money between accounts: not part of the day's net,
-          // like the month summary. A day with nothing else shows no total.
-          const counted = section.data.filter((t) => !isTransferCategory(t.globalCategoryId))
+          // Transfers and card payments only move money between accounts, and balance adjustments
+          // only square an account: not part of the day's net, like the month summary. A day with
+          // nothing else shows no total.
+          const counted = section.data.filter((t) => !isUncountedCategory(t.globalCategoryId))
           const net = counted.reduce((s, t) => s + (t.type === 'i' ? Math.abs(t.amount) : -Math.abs(t.amount)), 0)
           return (
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', paddingTop: space.xl, paddingBottom: space.s, paddingHorizontal: space.xs }}>

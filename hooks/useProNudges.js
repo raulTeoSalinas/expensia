@@ -23,8 +23,9 @@ const monthStart = (now) => {
 async function expenseCounts(now) {
   try {
     const [month, all] = await Promise.all([
-      querySQL("SELECT COUNT(*) AS n FROM transactions WHERE type = 'e' AND date >= ?", [monthStart(now)]),
-      querySQL("SELECT COUNT(*) AS n FROM transactions WHERE type = 'e'"),
+      // A balance adjustment isn't an expense the user typed
+      querySQL("SELECT COUNT(*) AS n FROM transactions WHERE type = 'e' AND date >= ? AND (globalCategoryId IS NULL OR globalCategoryId != 'adjustment_out')", [monthStart(now)]),
+      querySQL("SELECT COUNT(*) AS n FROM transactions WHERE type = 'e' AND (globalCategoryId IS NULL OR globalCategoryId != 'adjustment_out')"),
     ])
     return { monthExpenses: Number(month[0]?.n) || 0, localExpenses: Number(all[0]?.n) || 0 }
   } catch {

@@ -1,7 +1,7 @@
 import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { querySQL, queryOneSQL } from '../services/db'
 import Colors from '../constants/colors'
-import Category, { TRANSFER_CATEGORY_IDS, TRANSFER_FILTER_ID } from '../utils/category'
+import Category, { TRANSFER_CATEGORY_IDS, TRANSFER_FILTER_ID, UNCOUNTED_CATEGORY_IDS } from '../utils/category'
 import { normalizeText } from '@utils/normalizeText'
 
 // For a transfer row: 1 when it is a card payment (either half is in a credit card). A pair finds
@@ -12,7 +12,8 @@ const TRANSFER_IS_CARD = `CASE
   WHEN t.transferId IS NOT NULL THEN COALESCE((SELECT MAX(a2.isCC) FROM transactions t2 JOIN accounts a2 ON a2.id = t2.accountId WHERE t2.transferId = t.transferId), 0)
   ELSE COALESCE(a.isCC, 0) END`
 
-const TRANSFER_EXCLUSION = `AND (globalCategoryId IS NULL OR globalCategoryId NOT IN (${TRANSFER_CATEGORY_IDS.map(() => '?').join(',')}))`
+// Totals and charts: transfers and balance adjustments are neither spending nor income
+const UNCOUNTED_EXCLUSION = `AND (globalCategoryId IS NULL OR globalCategoryId NOT IN (${UNCOUNTED_CATEGORY_IDS.map(() => '?').join(',')}))`
 
 // ─── Query Keys ──────────────────────────────────────────────────────────────
 
@@ -207,9 +208,9 @@ export function useFilteredTransactions(filters = {}, { enabled = true } = {}) {
   const excludeTransfers = filters.excludeTransfers === true
   if (excludeTransfers) {
     conditions.push(
-      `(t.globalCategoryId IS NULL OR t.globalCategoryId NOT IN (${TRANSFER_CATEGORY_IDS.map(() => '?').join(',')}))`
+      `(t.globalCategoryId IS NULL OR t.globalCategoryId NOT IN (${UNCOUNTED_CATEGORY_IDS.map(() => '?').join(',')}))`
     )
-    params.push(...TRANSFER_CATEGORY_IDS)
+    params.push(...UNCOUNTED_CATEGORY_IDS)
   }
 
   const orderCol = sortBy === 'amount' ? 'CAST(t.amount AS REAL)' : 't.date'
@@ -287,9 +288,9 @@ export function useMonthSummary(month, throughDay) {
         `SELECT type, SUM(amount) as total
          FROM transactions
          WHERE date >= ? AND date < ?
-         ${TRANSFER_EXCLUSION}
+         ${UNCOUNTED_EXCLUSION}
          GROUP BY type`,
-        [start, next, ...TRANSFER_CATEGORY_IDS]
+        [start, next, ...UNCOUNTED_CATEGORY_IDS]
       )
 
       let income = 0, expenses = 0
@@ -359,10 +360,10 @@ export function useMonthCategoryBreakdown(month) {
            SUM(amount) as total
          FROM transactions
          WHERE date >= ? AND date < ?
-         ${TRANSFER_EXCLUSION}
+         ${UNCOUNTED_EXCLUSION}
          GROUP BY type, categoryId
          ORDER BY type ASC, total DESC`,
-        [start, next, ...TRANSFER_CATEGORY_IDS]
+        [start, next, ...UNCOUNTED_CATEGORY_IDS]
       )
 
       const typeI = {}, typeE = {}
