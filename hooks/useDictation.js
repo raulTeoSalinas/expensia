@@ -18,6 +18,20 @@ const NO_LOCAL_MODEL = /on-device/i
 // Nothing heard, or the user stopped before anything was: just the end
 const SILENT = ['aborted', 'no-speech']
 
+// Two pieces of text with a space between them, when both have something
+const join = (a, b) => (a && b ? `${a} ${b}` : a || b)
+
+// The same words, whatever the case, accents or punctuation
+const plain = (s) =>
+  s
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N} ]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+const same = (a, b) => plain(a) === plain(b)
+
 /** Listens to the microphone's level while dictating, 0 (silence) to 1; returns the subscription */
 export const addDictationLevelListener = (listener) =>
   Speech.addListener('volumechange', (e) => listener(Math.max(0, Math.min(1, (e.value ?? 0) / 10))))
@@ -32,7 +46,14 @@ export const addDictationLevelListener = (listener) =>
  */
 export function useDictation({ lang, getText, setText, t }) {
   const [listening, setListening] = useState(false)
+  // The text kept so far (what was there before, and the stretches already heard), and the
+  // stretch being heard now
   const base = useRef('')
+  const segment = useRef('')
+  // This dictation's stretches already kept (all of them, and the last one): the end of the
+  // dictation may send the last one, or all of it, again
+  const heardSoFar = useRef('')
+  const lastFinal = useRef('')
   // Off once the user types, or the dictation is cancelled: results still on their way are dropped
   const live = useRef(false)
   const timer = useRef(null)
@@ -54,8 +75,26 @@ export function useDictation({ lang, getText, setText, t }) {
     const subs = [
       Speech.addListener('result', (e) => {
         if (!live.current) return
-        const heard = (e.results?.[0]?.transcript ?? '').trim()
-        if (heard) setTextRef.current(base.current ? `${base.current} ${heard}` : heard)
+        // On iOS 18 and later a pause ends a stretch with a final result, and what follows is a new
+        // stretch on its own ("gasté 30 pesos", a pause, "en mi American Express"): each final
+        // stretch is kept, and the next one is added after it
+        let heard = (e.results?.[0]?.transcript ?? '').trim()
+        if (!segment.current && heardSoFar.current) {
+          // The closing result may repeat the last stretch, or all of them
+          if (e.isFinal && (same(heard, lastFinal.current) || same(heard, heardSoFar.current))) return
+          if (heard.toLowerCase().startsWith(heardSoFar.current.toLowerCase())) heard = heard.slice(heardSoFar.current.length).trim()
+        }
+        if (!heard) return
+        if (e.isFinal) {
+          base.current = join(base.current, heard)
+          heardSoFar.current = join(heardSoFar.current, heard)
+          lastFinal.current = heard
+          segment.current = ''
+          setTextRef.current(base.current)
+          return
+        }
+        segment.current = heard
+        setTextRef.current(join(base.current, heard))
       }),
       Speech.addListener('error', (e) => {
         // No model for this language on the phone: Apple's service takes over once the end arrives
@@ -74,6 +113,9 @@ export function useDictation({ lang, getText, setText, t }) {
       Speech.addListener('end', () => {
         if (fallingBack.current) {
           fallingBack.current = false
+          segment.current = ''
+          heardSoFar.current = ''
+          lastFinal.current = ''
           if (live.current) return listen(false)
         }
         finish()
@@ -123,6 +165,9 @@ export function useDictation({ lang, getText, setText, t }) {
     if (!Speech.isRecognitionAvailable()) return showAlert(t.unavailableTitle, t.unavailableBody)
 
     base.current = (getText() ?? '').trimEnd()
+    segment.current = ''
+    heardSoFar.current = ''
+    lastFinal.current = ''
     live.current = true
     fallingBack.current = false
     setListening(true)

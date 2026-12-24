@@ -1,5 +1,5 @@
 import { use, useCallback, useEffect, useRef, useState } from 'react'
-import { ActionSheetIOS, Alert, FlatList, Keyboard, KeyboardAvoidingView, Platform, Text as RNText, TextInput, View } from 'react-native'
+import { FlatList, Keyboard, KeyboardAvoidingView, Text as RNText, TextInput, View } from 'react-native'
 import { Image } from 'expo-image'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import Animated, { Easing, FadeIn, FadeInDown, FadeOut, LinearTransition } from 'react-native-reanimated'
@@ -380,6 +380,14 @@ function LoadingBubble() {
   )
 }
 
+// The empty chat's examples, by what they show: record a movement, pay a card, import a PDF, ask
+const SUGGESTION_ICONS = {
+  record: { sf: 'plus.circle', md: 'add_circle_outline' },
+  pay: { sf: 'creditcard', md: 'credit_card' },
+  pdf: { sf: 'doc.text', md: 'description' },
+  ask: { sf: 'text.bubble', md: 'chat_bubble_outline' },
+}
+
 function EmptyState({ t, onPick }) {
   const colors = useColors()
   return (
@@ -394,12 +402,12 @@ function EmptyState({ t, onPick }) {
       </View>
       <View style={{ gap: space.s }}>
         {t.suggestions.map((s, i) => (
-          <Animated.View key={s} entering={rise(60 * i)}>
+          <Animated.View key={s.text} entering={rise(60 * i)}>
             <HapticPressable haptic="selection" pressScale={0.97} onPress={() => onPick(s)}>
               <Glass radius={radius.l} interactive style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, paddingVertical: 14, paddingHorizontal: space.l }}>
-                <Icon name="text.bubble" md="chat_bubble_outline" size={17} color={colors.highlight} />
-                <Text variant="subhead" style={{ flex: 1 }}>{s}</Text>
-                <Icon name="arrow.up.left" md="north_west" size={13} color={colors.tertiaryLabel} />
+                <Icon name={SUGGESTION_ICONS[s.kind]?.sf ?? 'text.bubble'} md={SUGGESTION_ICONS[s.kind]?.md ?? 'chat_bubble_outline'} size={17} color={colors.highlight} />
+                <Text variant="subhead" style={{ flex: 1 }}>{s.text}</Text>
+                <Icon name={s.kind === 'pdf' ? 'paperclip' : 'arrow.up.left'} md={s.kind === 'pdf' ? 'attach_file' : 'north_west'} size={13} color={colors.tertiaryLabel} />
               </Glass>
             </HapticPressable>
           </Animated.View>
@@ -469,18 +477,22 @@ const ChatScreen = () => {
       setAttaching(false)
     }
   }
-  const openAttach = () => {
+  // The three sources sit under the input, each with its icon
+  // The + shows the three sources under the input, each with its icon
+  const [attachOpen, setAttachOpen] = useState(false)
+  const attachSources = [
+    { source: 'camera', icon: 'camera', md: 'photo_camera', label: t.attach.camera, short: t.attach.camera },
+    { source: 'photos', icon: 'photo.on.rectangle', md: 'image', label: t.attach.photos, short: t.attach.photos },
+    { source: 'pdf', icon: 'doc.text', md: 'description', label: t.attach.file, short: 'PDF' },
+  ]
+  const toggleAttach = () => {
+    haptics.selection()
+    setAttachOpen((open) => !open)
+  }
+  const openSource = (source) => {
     Keyboard.dismiss()
-    const sources = ['camera', 'photos', 'pdf']
-    const labels = [t.attach.camera, t.attach.photos, t.attach.file]
-    if (Platform.OS === 'ios') {
-      ActionSheetIOS.showActionSheetWithOptions(
-        { options: [...labels, t.attach.cancel], cancelButtonIndex: labels.length, title: t.attach.title, userInterfaceStyle: colors.scheme },
-        (i) => i < labels.length && void pick(sources[i]),
-      )
-      return
-    }
-    Alert.alert(t.attach.title, undefined, [...labels.map((text, i) => ({ text, onPress: () => void pick(sources[i]) })), { text: t.attach.cancel, style: 'cancel' }])
+    setAttachOpen(false)
+    void pick(source)
   }
 
   const scrollToBottom = useCallback((animated = true) => {
@@ -955,6 +967,7 @@ const ChatScreen = () => {
     }
     if (gate(sent ? (sent.type === 'pdf' ? 'pdf' : 'photo') : 'chat')) return
     dictation.detach()
+    setAttachOpen(false)
     haptics.light()
 
     // The message keeps what shows the attachment (not its data): the history only notes it
@@ -1094,7 +1107,9 @@ const ChatScreen = () => {
             <EmptyState
               t={t}
               onPick={(s) => {
-                setInputText(s)
+                // The PDF example opens the picker; the others go into the input to send or edit
+                if (s.kind === 'pdf') return openSource('pdf')
+                setInputText(s.text)
                 inputRef.current?.focus()
               }}
             />
@@ -1121,43 +1136,71 @@ const ChatScreen = () => {
 
           {attachment ? <AttachmentChip attachment={attachment} t={t.attach} onRemove={() => setAttachment(null)} /> : null}
 
-          <Glass radius={radius.xl} interactive style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 2, paddingLeft: 6, paddingRight: 6, paddingVertical: 6 }}>
-            <RoundButton icon="plus" md="add" label={t.attach.label} onPress={openAttach} disabled={isLoading || attaching || dictation.listening} />
-            <TextInput
-              ref={inputRef}
-              value={inputText}
-              onChangeText={onChangeInput}
-              placeholder={dictation.listening ? t.voice.listening : attachment ? t.attach.placeholder : t.inputPlaceholder}
-              placeholderTextColor={colors.tertiaryLabel}
-              keyboardAppearance={colors.scheme}
-              selectionColor={colors.highlight}
-              multiline
-              maxLength={500}
-              autoCapitalize="sentences"
-              onFocus={() => {
-                atEnd.current = true
-                scrollToBottom(true)
-              }}
-              style={{ flex: 1, color: colors.label, fontSize: 16, lineHeight: 22, ...font('400'), paddingTop: 9, paddingBottom: 9, paddingHorizontal: space.xs, maxHeight: 120 }}
-            />
-            <MicButton listening={dictation.listening} onPress={dictation.toggle} disabled={isLoading} t={t.voice} />
-            <HapticPressable
-              haptic="none"
-              disabled={!canSend}
-              onPress={() => void sendMessage()}
-              accessibilityLabel="Send"
-              style={{
-                width: 38,
-                height: 38,
-                borderRadius: 19,
-                alignItems: 'center',
-                justifyContent: 'center',
-                experimental_backgroundImage: canSend ? brandGradient : undefined,
-                backgroundColor: canSend ? undefined : colors.surfaceStrong,
-              }}
-            >
-              <Icon name="arrow.up" md="arrow_upward" size={18} color={canSend ? colors.onTint : colors.tertiaryLabel} weight="bold" />
-            </HapticPressable>
+          <Glass radius={radius.xl} interactive style={{ gap: 4, paddingHorizontal: 6, paddingVertical: 6 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 2 }}>
+              <RoundButton
+                icon={attachOpen ? 'xmark' : 'plus'}
+                md={attachOpen ? 'close' : 'add'}
+                label={attachOpen ? t.attach.close : t.attach.label}
+                onPress={toggleAttach}
+                disabled={isLoading || attaching || dictation.listening}
+              />
+              <TextInput
+                ref={inputRef}
+                value={inputText}
+                onChangeText={onChangeInput}
+                placeholder={dictation.listening ? t.voice.listening : attachment ? t.attach.placeholder : t.inputPlaceholder}
+                placeholderTextColor={colors.tertiaryLabel}
+                keyboardAppearance={colors.scheme}
+                selectionColor={colors.highlight}
+                multiline
+                maxLength={500}
+                autoCapitalize="sentences"
+                onFocus={() => {
+                  atEnd.current = true
+                  scrollToBottom(true)
+                }}
+                style={{ flex: 1, color: colors.label, fontSize: 16, lineHeight: 22, ...font('400'), paddingTop: 9, paddingBottom: 9, paddingHorizontal: space.xs, maxHeight: 120 }}
+              />
+              <MicButton listening={dictation.listening} onPress={dictation.toggle} disabled={isLoading} t={t.voice} />
+              <HapticPressable
+                haptic="none"
+                disabled={!canSend}
+                onPress={() => void sendMessage()}
+                accessibilityLabel="Send"
+                style={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: 19,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  experimental_backgroundImage: canSend ? brandGradient : undefined,
+                  backgroundColor: canSend ? undefined : colors.surfaceStrong,
+                }}
+              >
+                <Icon name="arrow.up" md="arrow_upward" size={18} color={canSend ? colors.onTint : colors.tertiaryLabel} weight="bold" />
+              </HapticPressable>
+            </View>
+            {/* The + opens the sources under the input: camera, photos, PDF */}
+            {attachOpen ? (
+              <Animated.View entering={FadeInDown.duration(180)} exiting={FadeOut.duration(120)} style={{ flexDirection: 'row', gap: space.s, paddingHorizontal: 2, paddingBottom: 2 }}>
+                {attachSources.map((s) => (
+                  <HapticPressable
+                    key={s.source}
+                    haptic="light"
+                    pressScale={0.95}
+                    disabled={isLoading || attaching}
+                    onPress={() => openSource(s.source)}
+                    accessibilityRole="button"
+                    accessibilityLabel={s.label}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 999, borderCurve: 'continuous', backgroundColor: colors.surfaceStrong }}
+                  >
+                    <Icon name={s.icon} md={s.md} size={20} color={colors.label} weight="semibold" />
+                    <Text variant="footnote" weight="medium">{s.short}</Text>
+                  </HapticPressable>
+                ))}
+              </Animated.View>
+            ) : null}
           </Glass>
         </SafeAreaView>
       </KeyboardAvoidingView>
