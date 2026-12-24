@@ -1,5 +1,13 @@
 import getCurrentDate from './getCurrentDay'
 
+/** Today's date (or `date`'s) as YYYY-MM-DD in the device's timezone, for the API's clientDate */
+export function formatLocalDate(date = new Date()) {
+  const y = date.getFullYear()
+  const m = String(date.getMonth() + 1).padStart(2, '0')
+  const d = String(date.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
 function parseIso(iso) {
   const [y, m, d] = iso.split('-').map(Number)
   return new Date(y, m - 1, d)
