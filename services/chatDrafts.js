@@ -1,4 +1,4 @@
-import { queryOneSQL } from './db'
+import { queryOneSQL, querySQL } from './db'
 import { matchesId } from './aiContext'
 import Category from '@utils/category'
 
@@ -54,6 +54,15 @@ export function localValues(tx, refs) {
     customCategoryId: refs.custom?.id ?? null,
     description: tx.description ?? '',
   }
+}
+
+/** The accounts and custom categories as they are on this phone now, e.g. right after a sync */
+export async function freshLists() {
+  const [accounts, customCats] = await Promise.all([
+    querySQL('SELECT * FROM accounts'),
+    querySQL('SELECT * FROM custom_categories'),
+  ])
+  return { accounts, customCats }
 }
 
 /** The local transaction the server calls `backendId`, or null when it isn't on this phone */

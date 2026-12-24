@@ -12,11 +12,14 @@ import { Glass, HapticPressable, Icon, LiquidOrb, screenBackground } from '@comp
 import { ExpensiaContext, ID_ALREADY_SAVED } from '@context/expensiaContext'
 import { useColors } from '@context/themeContext'
 import { useTranslation } from '@hooks/useTranslation'
+import { useQueryClient } from '@tanstack/react-query'
 import { callAPI } from '../services/apiService'
+import { syncAll } from '../services/syncService'
 import {
   CHAT_FEATURES,
   createdAlready,
   findByBackendId,
+  freshLists,
   changeParams,
   changesApplied,
   formParams,
@@ -259,6 +262,7 @@ const ChatScreen = () => {
   const { user, addTransaction, editTransaction } = use(ExpensiaContext)
   const { data: accounts = [] } = useAccounts()
   const { data: customCats = [] } = useCustomCategories()
+  const qc = useQueryClient()
   // With plans enforced and no Pro, the chat's sheet opens before sending, and the text stays
   const { gate } = useSubscription()
   const { isLoggedIn, backendUser } = useAuth()
@@ -347,9 +351,25 @@ const ChatScreen = () => {
 
   const confirmDraft = async (message) => {
     const { draft } = message
-    const refs = localRefs(draft.transaction, accounts, customCats)
+    let lists = { accounts, customCats }
+    let row = draft.kind === 'edit' ? await findByBackendId(draft.transactionId) : null
+    // Something the draft names isn't on this phone yet (made on another device since the last
+    // pull, which runs at launch and when the app comes back): one sync first, then what it brought
+    if (isLoggedIn && ((draft.kind === 'edit' && !row) || !localRefs(draft.transaction, accounts, customCats).complete)) {
+      setBusyDraft(message.id)
+      try {
+        await syncAll().catch(() => false)
+        void qc.invalidateQueries()
+        lists = await freshLists()
+        if (draft.kind === 'edit') row = await findByBackendId(draft.transactionId)
+      } catch {
+        // The fallbacks below (the alert, the form) still work with what the phone has
+      } finally {
+        setBusyDraft(null)
+      }
+    }
+    const refs = localRefs(draft.transaction, lists.accounts, lists.customCats)
     if (draft.kind === 'edit') {
-      const row = await findByBackendId(draft.transactionId)
       if (!row) {
         haptics.warning()
         showAlert(t.draft.missingTitle, t.draft.missingBody)
@@ -357,7 +377,7 @@ const ChatScreen = () => {
       }
       const editForm = () => openForm({ id: String(row.id), ...changeParams(draft.changes) })
       // Changed since the draft (edited here and not uploaded yet, or elsewhere): never saved blindly
-      if (!rowMatches(row, draft.before, accounts, customCats)) {
+      if (!rowMatches(row, draft.before, lists.accounts, lists.customCats)) {
         haptics.warning()
         showAlert(t.draft.changedTitle, t.draft.changedBody, [
           { text: t.draft.cancel, style: 'cancel' },
