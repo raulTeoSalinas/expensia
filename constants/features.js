@@ -12,8 +12,7 @@ export const MCP_ENABLED = process.env.EXPO_PUBLIC_MCP === '1'
 
 /**
  * Where Conexiones gets its data: simulated on the phone (services/mcpConnections.js) until the
- * API has the three routes, then false. With the mock, EXPO_PUBLIC_MCP_MOCK=connected starts with
- * two connections (the default starts with none), and EXPO_PUBLIC_MCP_MOCK_CODE_SECONDS makes the
- * connect code expire sooner than the API's 10 minutes.
+ * API has the two routes, then false. With the mock, EXPO_PUBLIC_MCP_MOCK=connected starts with
+ * two connections (the default starts with none).
  */
 export const MCP_MOCK = true

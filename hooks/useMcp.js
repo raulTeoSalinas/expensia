@@ -12,7 +12,7 @@ import { listConnections, MCP_CONNECTIONS_QUERY } from '../services/mcpConnectio
 // what this phone remembers about it. Nothing here runs with MCP_ENABLED off.
 
 // What this phone remembers (never synced)
-const PRIVACY_KEY = 'mcp.privacyAccepted.v1' // '1': the notice before the first code was accepted
+const PRIVACY_KEY = 'mcp.privacyAccepted.v2' // '1': the notice before the first "Cómo conectar" was accepted
 const CARD_KEY = 'mcp.newCardClosed.v1' // '1': the "Nuevo" card was closed (or used), for good
 const CREDITS_KEY = 'mcp.creditsNotice.v1' // the credits cycle (its resetsAt) whose notice is done
 const PREFS_QUERY = ['mcpPrefs']
@@ -46,7 +46,7 @@ export function useMcpPrefs() {
 
 /**
  * Whether this account may ask for its connections now: a saved account (not an invisible one).
- * Pro or not: seeing and cutting a connection is never behind the paywall, only a new code is.
+ * Pro or not: seeing and cutting a connection is never behind the paywall; connecting is.
  */
 export function useCanUseMcp() {
   const { isLoggedIn } = useAuth()
@@ -71,7 +71,7 @@ export function useHasMcpConnection() {
 
 /**
  * Opens Conexiones, or "Crea tu cuenta" first without a saved account: the connections live on
- * one. Without Pro it opens all the same (the list and Desconectar are free; the code asks for
+ * one. Without Pro it opens all the same (the list and Desconectar are free; "Cómo conectar" asks for
  * Pro). With `sell` (the "Nuevo" card and the credits notice, which invite to connect) the Pro
  * sheet comes first, through gate('mcp') as for chat and backup. `fromSettings`: opened from its
  * row in Ajustes.

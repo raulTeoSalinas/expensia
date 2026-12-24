@@ -2,15 +2,14 @@ import { callAPI } from './apiService'
 import { planErrorOf } from './subscriptionService'
 import { MCP_MOCK } from '../constants/features'
 
-// Ajustes > Conexiones: the Claude and ChatGPT connections of the account (the MCP), and the code
-// that authorizes one on expensia.org/authorize without a password. The connections themselves
-// are made on the web; the app lists them, revokes them and asks for the code.
-// Contract (2026-12-24, with the backend's changes): GET /api/mcp/connections and
-// DELETE /api/mcp/connections/:id need a saved account only (seeing and cutting a connection is
-// never behind the paywall); POST /api/mcp/connect-code needs Pro too. Same Bearer token as the
-// rest of /api. Errors are { error, code } and are told apart by `code`: 403 ACCOUNT_REQUIRED and
-// 402 SUBSCRIPTION_REQUIRED come back as a PlanError; a 429 carries Retry-After in its header
-// (10 codes every 15 minutes per user).
+// Ajustes > Conexiones: the Claude and ChatGPT connections of the account (the MCP). They are made
+// in Claude or ChatGPT, through the standard OAuth on expensia.org/authorize (Apple, Google or
+// email and password); the app only lists them and revokes them.
+// Contract (2026-12-24, with the backend's changes and Raúl's decision: no connect code):
+// GET /api/mcp/connections and DELETE /api/mcp/connections/:id. Same Bearer token as the rest of
+// /api; a saved account only, never Pro (seeing and cutting a connection is never behind the
+// paywall). Errors are { error, code } and are told apart by `code`: 403 ACCOUNT_REQUIRED comes
+// back as a PlanError.
 
 export const MCP_CONNECTIONS_QUERY = 'mcpConnections'
 
@@ -36,7 +35,6 @@ function shape(c) {
 }
 
 // A refused request: the PlanError of a 402/403, else an Error with the server's `code`
-// (`retryAfter`: a 429's Retry-After header, in seconds)
 function fail(res) {
   const planError = planErrorOf(res)
   if (planError) throw planError
@@ -44,7 +42,6 @@ function fail(res) {
   error.errorType = res.errorType
   error.status = res.status ?? null
   error.code = res.errorCode ?? null
-  error.retryAfter = Number(res.retryAfter) || null
   throw error
 }
 
@@ -60,11 +57,6 @@ const server = {
     const res = await callAPI(`/api/mcp/connections/${encodeURIComponent(id)}`, { method: 'DELETE' })
     if (res.errorType && res.errorCode !== 'not_found' && res.status !== 404) fail(res)
   },
-  async connectCode() {
-    const res = await callAPI('/api/mcp/connect-code', { method: 'POST' })
-    if (res.errorType) fail(res)
-    return res.data
-  },
 }
 
 // ─── Simulated API ───────────────────────────────────────────────────────────
@@ -72,9 +64,6 @@ const server = {
 // it is chosen below, in one place, while the API doesn't have the routes.
 
 const MINUTE = 60 * 1000
-const CODE_SECONDS = Number(process.env.EXPO_PUBLIC_MCP_MOCK_CODE_SECONDS) || 10 * 60
-const CODE_LIMIT = 10
-const CODE_WINDOW = 15 * MINUTE
 const wait = (ms = 450) => new Promise((resolve) => setTimeout(resolve, ms))
 const uuid = () =>
   'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (ch) => {
@@ -92,7 +81,6 @@ function seed() {
 }
 
 let mockRows = null
-let mockCodesAt = []
 
 const mock = {
   async list() {
@@ -103,17 +91,6 @@ const mock = {
   async disconnect(id) {
     await wait()
     mockRows = (mockRows ?? seed()).filter((c) => c.id !== id)
-  },
-  async connectCode() {
-    await wait()
-    const now = Date.now()
-    mockCodesAt = mockCodesAt.filter((at) => now - at < CODE_WINDOW)
-    if (mockCodesAt.length >= CODE_LIMIT) {
-      fail({ errorType: 'CLIENT', status: 429, errorMessage: 'Too many codes', errorCode: 'rate_limited', retryAfter: String(Math.ceil((mockCodesAt[0] + CODE_WINDOW - now) / 1000)) })
-    }
-    mockCodesAt.push(now)
-    const code = String(Math.floor(Math.random() * 100_000_000)).padStart(8, '0')
-    return { code, expiresAt: new Date(now + CODE_SECONDS * 1000).toISOString() }
   },
 }
 
@@ -128,10 +105,4 @@ export async function listConnections() {
 /** Revokes a connection's tokens at once */
 export async function disconnect(id) {
   await api.disconnect(id)
-}
-
-/** An 8-digit code for expensia.org/authorize: { code, expiresAt }. A new one voids the last one. */
-export async function requestConnectCode() {
-  const { code, expiresAt } = await api.connectCode()
-  return { code: String(code), expiresAt }
 }

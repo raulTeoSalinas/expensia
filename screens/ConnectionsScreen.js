@@ -1,10 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ActivityIndicator, View } from 'react-native'
 import { router, Stack, useLocalSearchParams } from 'expo-router'
-import * as Clipboard from 'expo-clipboard'
 import { useQueryClient } from '@tanstack/react-query'
 import Text from '@components/Text'
-import { Button, HapticPressable, IconBadge, ListRow, Panel, Screen, Separator, Sheet } from '@components/ui'
+import { Button, HapticPressable, IconBadge, Panel, Screen, Separator, Sheet } from '@components/ui'
 import { useAuth } from '@context/authContext'
 import { useColors } from '@context/themeContext'
 import { mcpConnectionsKey, useMcpConnections, useMcpPrefs } from '@hooks/useMcp'
@@ -14,8 +13,8 @@ import haptics from '@utils/haptics'
 import { openInApp } from '@utils/inAppBrowser'
 import { showAlert } from '@utils/keyboard'
 import { formatShortDate, handlePlanError, legalUrl } from '@utils/plan'
-import { font, radius, space } from '@theme/tokens'
-import { disconnect, requestConnectCode } from '../services/mcpConnections'
+import { radius, space } from '@theme/tokens'
+import { disconnect } from '../services/mcpConnections'
 
 /** "hace 2 h", from an ISO date */
 function ago(iso, t) {
@@ -26,12 +25,6 @@ function ago(iso, t) {
   const hours = Math.round(minutes / 60)
   if (hours < 24) return t.ago.hours(hours)
   return t.ago.days(Math.round(hours / 24))
-}
-
-/** 9:41, from milliseconds */
-const clock = (ms) => {
-  const s = Math.ceil(ms / 1000)
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 
 // Read or read and record, in a small capsule
@@ -98,103 +91,12 @@ function EmptyConnections({ t }) {
   )
 }
 
-// The code, its countdown, copy, and "Pedir otro" once it ran out
-function CodePanel({ t, onRequest, code, loading, needsPro }) {
-  const colors = useColors()
-  const [now, setNow] = useState(Date.now())
-  const [copied, setCopied] = useState(false)
-  const copiedTimer = useRef(null)
-  const left = code ? new Date(code.expiresAt).getTime() - now : 0
-  const expired = !!code && left <= 0
-
-  useEffect(() => {
-    if (!code || expired) return
-    const id = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(id)
-  }, [code, expired])
-  useEffect(() => {
-    setNow(Date.now())
-    setCopied(false)
-  }, [code])
-  useEffect(() => () => clearTimeout(copiedTimer.current), [])
-
-  const copy = async () => {
-    await Clipboard.setStringAsync(code.code)
-    haptics.success()
-    setCopied(true)
-    clearTimeout(copiedTimer.current)
-    copiedTimer.current = setTimeout(() => setCopied(false), 1600)
-  }
-
-  // 8 digits, read in two groups of 4
-  const digits = code ? `${code.code.slice(0, 4)} ${code.code.slice(4)}` : ''
-  return (
-    <Panel label={t.code} gap={space.m}>
-      {!code ? (
-        <>
-          <Text variant="subhead" color="secondaryLabel">
-            {t.codeBody}
-          </Text>
-          <Button title={t.codeBtn} icon="number" iconMd="pin" loading={loading} onPress={onRequest} />
-          {needsPro ? (
-            <Text variant="caption" color="tertiaryLabel" style={{ textAlign: 'center' }}>
-              {t.codePro}
-            </Text>
-          ) : null}
-        </>
-      ) : (
-        <>
-          <View style={{ alignItems: 'center', gap: space.xs, paddingVertical: space.s }}>
-            <Text
-              selectable
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              accessibilityLabel={t.codeA11y(code.code.split('').join(' '))}
-              style={{
-                ...font('600'),
-                fontSize: 42,
-                lineHeight: 50,
-                letterSpacing: 4,
-                fontVariant: ['tabular-nums'],
-                color: expired ? colors.tertiaryLabel : colors.label,
-                textDecorationLine: expired ? 'line-through' : 'none',
-              }}
-            >
-              {digits}
-            </Text>
-            <Text variant="footnote" color={expired ? 'danger' : 'secondaryLabel'} accessibilityLiveRegion="polite" style={{ fontVariant: ['tabular-nums'] }}>
-              {expired ? t.codeExpired : t.codeExpires(clock(left))}
-            </Text>
-          </View>
-          {expired ? (
-            <Button title={t.codeAgain} icon="arrow.clockwise" iconMd="refresh" loading={loading} onPress={onRequest} />
-          ) : (
-            <Button
-              title={copied ? t.copied : t.copy}
-              variant="glass"
-              icon={copied ? 'checkmark' : 'doc.on.doc'}
-              iconMd={copied ? 'check' : 'content_copy'}
-              haptic="none"
-              onPress={copy}
-            />
-          )}
-          {expired ? null : (
-            <Text variant="caption" color="tertiaryLabel" style={{ textAlign: 'center' }}>
-              {t.codeHint}
-            </Text>
-          )}
-        </>
-      )}
-    </Panel>
-  )
-}
-
 /**
  * Ajustes > Conexiones: the account's Claude and ChatGPT connections (each one can be
- * disconnected), the code that authorizes one without a password, and the way to the steps on
- * expensia.org/connect. Reached through useOpenConnections (a saved account first). Without Pro
- * the list and Desconectar work; only the code asks for Pro.
- * Behind MCP_ENABLED.
+ * disconnected) and the way to the steps on expensia.org/connect. A connection is made in Claude
+ * or ChatGPT, through the standard OAuth on expensia.org/authorize (Apple, Google or email), not
+ * here. Reached through useOpenConnections (a saved account first). Without Pro the list and
+ * Desconectar work; only "Cómo conectar" asks for Pro. Behind MCP_ENABLED.
  */
 export default function ConnectionsScreen() {
   const colors = useColors()
@@ -207,8 +109,6 @@ export default function ConnectionsScreen() {
   const { privacyAccepted, acceptPrivacy } = useMcpPrefs()
   const { gate, needsPro } = useSubscription()
   const [busyId, setBusyId] = useState(null)
-  const [code, setCode] = useState(null)
-  const [codeLoading, setCodeLoading] = useState(false)
   const [privacyOpen, setPrivacyOpen] = useState(false)
   // Opened from Resumen, the chat or a link, it is the sheet's first screen: no back button, so a
   // close one. Ajustes says it opened it (the stack's own state isn't settled on the first render).
@@ -246,25 +146,13 @@ export default function ConnectionsScreen() {
     ])
   }
 
-  const fetchCode = async () => {
-    setCodeLoading(true)
-    try {
-      setCode(await requestConnectCode())
-      haptics.success()
-    } catch (e) {
-      if (handlePlanError(e, lang, 'mcp')) return
-      haptics.error()
-      showAlert(t.errorTitle, e?.status === 429 ? t.rateLimited(e.retryAfter ? Math.max(1, Math.ceil(e.retryAfter / 60)) : null) : t.codeError)
-    } finally {
-      setCodeLoading(false)
-    }
-  }
+  const openGuide = () => openInApp(legalUrl('connect', lang), { tint: colors.tint })
 
-  // The notice comes before the first code, once (Apple 5.1.2(i): data shared with a third party)
-  // Only the code is Pro: without it, the Pro sheet (with nothing accepted yet)
-  const askCode = () => {
+  // Connecting is Pro: without it, the Pro sheet (with nothing accepted yet). Then, the first time,
+  // the notice (Apple 5.1.2(i): data shared with a third party), remembered once accepted.
+  const howToConnect = () => {
     if (gate('mcp')) return
-    if (privacyAccepted) void fetchCode()
+    if (privacyAccepted) void openGuide()
     else setPrivacyOpen(true)
   }
 
@@ -305,16 +193,16 @@ export default function ConnectionsScreen() {
         )}
       </Panel>
 
-      <CodePanel t={t} code={code} loading={codeLoading} onRequest={askCode} needsPro={needsPro} />
-
-      <Panel gap={0} padding={space.l}>
-        <ListRow
-          leading={<IconBadge icon="safari.fill" md="open_in_browser" color={colors.highlight} size={32} />}
-          title={t.howTo}
-          subtitle={t.howToSub}
-          chevron
-          onPress={() => openInApp(legalUrl('connect', lang), { tint: colors.tint })}
-        />
+      <Panel label={t.connect} gap={space.m}>
+        <Text variant="subhead" color="secondaryLabel">
+          {t.connectBody}
+        </Text>
+        <Button title={t.howTo} icon="safari.fill" iconMd="open_in_browser" onPress={howToConnect} />
+        {needsPro ? (
+          <Text variant="caption" color="tertiaryLabel" style={{ textAlign: 'center' }}>
+            {t.connectPro}
+          </Text>
+        ) : null}
       </Panel>
 
       <Text variant="caption" color="tertiaryLabel" style={{ paddingHorizontal: space.s }}>
@@ -338,7 +226,7 @@ export default function ConnectionsScreen() {
               onPress={() => {
                 acceptPrivacy()
                 setPrivacyOpen(false)
-                void fetchCode()
+                void openGuide()
               }}
             />
             <Button title={t.privacyCancel} variant="plain" onPress={() => setPrivacyOpen(false)} />
