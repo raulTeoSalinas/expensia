@@ -70,11 +70,6 @@ export function findByBackendId(backendId) {
   return queryOneSQL('SELECT * FROM transactions WHERE backendId = ?', [backendId])
 }
 
-/** Whether a draft for a new transaction was already saved: its id is the row's id */
-export async function createdAlready(draftId) {
-  return !!(await queryOneSQL('SELECT id FROM transactions WHERE id = ?', [draftId]))
-}
-
 const cents = (n) => Math.round(Number(n) * 100)
 const serverId = (row) => row?.backendId ?? (row ? String(row.id) : null)
 
@@ -111,6 +106,46 @@ export function rowMatches(row, expected, accounts, customCats, only = FIELDS) {
 export function changesApplied(row, changes, accounts, customCats) {
   const keys = Object.keys(changes ?? {}).filter((k) => FIELDS.includes(k))
   return keys.length > 0 && rowMatches(row, changes, accounts, customCats, keys)
+}
+
+/** Whether a local row now differs from an earlier read of it (both in local ids) */
+export function rowChanged(before, now) {
+  return !!before && !!now && FIELDS.some((key) => !same(key, now[key], before[key]))
+}
+
+/** The local row a draft for a new transaction was saved as (its id is the draft's), or null */
+export function createdRow(draftId) {
+  return queryOneSQL('SELECT * FROM transactions WHERE id = ?', [draftId])
+}
+
+/**
+ * A draft as it was saved from the form (Editar, or a row to check), where the user may have
+ * changed anything. Its transaction is the saved row in server ids, an edit's changes are what now
+ * differs from `before`, and the labels name the saved account and category. The card shows it and
+ * the next request echoes it (same id, same kind), so the model's note says what was saved.
+ */
+export function savedDraft(draft, row, accounts, customCats, lang) {
+  const mine = asServer(row, accounts, customCats)
+  const transaction = {
+    ...mine,
+    amount: Number(mine.amount),
+    date: String(mine.date ?? '').slice(0, 10),
+    accountId: mine.accountId ?? draft.transaction?.accountId ?? null,
+  }
+  const account = accounts.find((a) => String(a.id) === String(row.accountId))
+  const custom = row.customCategoryId ? customCats.find((c) => String(c.id) === String(row.customCategoryId)) : null
+  const global = Category.find((c) => c.id === row.globalCategoryId)
+  const category = custom?.name ?? (global ? (lang === 'en' ? global.nameEN : global.nameES) : draft.labels?.category)
+  const next = { ...draft, transaction, labels: { ...draft.labels, account: account?.name ?? draft.labels?.account, category } }
+  if (draft.kind !== 'edit' || !draft.before) return next
+
+  // An edit's changes, from what was saved: the category's two keys go together
+  const changed = FIELDS.filter((key) => !same(key, transaction[key], draft.before[key]))
+  if (changed.includes('globalCategoryId') || changed.includes('customCategoryId')) {
+    changed.push('globalCategoryId', 'customCategoryId')
+  }
+  next.changes = Object.fromEntries([...new Set(changed)].map((key) => [key, transaction[key]]))
+  return next
 }
 
 /** The form's route params for a draft transaction: the ones the voice flow uses, in server ids */
