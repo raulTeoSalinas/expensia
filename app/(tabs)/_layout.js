@@ -2,16 +2,19 @@ import { router } from 'expo-router'
 import { NativeTabs } from 'expo-router/native-tabs'
 import { font } from '@theme/tokens'
 import { useAuth } from '@context/authContext'
+import { useSubscription } from '@context/subscriptionContext'
 import { useTranslation } from '@hooks/useTranslation'
 import haptics from '@utils/haptics'
 import { useColors } from '@context/themeContext'
 
 export default function TabsLayout() {
   const strings = useTranslation()
-  const { isLoggedIn, backendUser, guest } = useAuth()
-  // The API answers 403 to an account whose email is not verified yet. Pro without an account
-  // (an invisible one) sees the tab too: sending asks to create the account (gate('chat')).
-  const canChat = (isLoggedIn && backendUser?.emailVerified !== false) || (!isLoggedIn && !!guest)
+  const { isLoggedIn, guest } = useAuth()
+  const { canBuy } = useSubscription()
+  // Everyone sees the chat when it can lead somewhere; sending decides (ChatScreen): an email still
+  // to verify goes to the code, no Pro to the paywall, Pro without an account to "Crea tu cuenta".
+  // With nothing to buy (no store, or Pro not on sale), no session hides it as before.
+  const canChat = isLoggedIn || !!guest || canBuy
   const colors = useColors()
 
   return (

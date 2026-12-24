@@ -152,14 +152,18 @@ export function SubscriptionProvider({ children }) {
    * Opens the feature's sheet and resolves true when the feature needs Pro first, or (chat, sync,
    * the MCP) a saved account: Pro on an invisible account gets "Crea tu cuenta para usar esto"
    */
+  // Pro comes first: without it (no session, or an invisible account whose Pro ended) the paywall.
+  // With Pro on an invisible account, what needs a saved account asks to create it.
   const gate = useCallback((source) => {
+    if (needsProRef.current) {
+      openProSheet(source)
+      return true
+    }
     if (isGuestRef.current && ACCOUNT_SOURCES.includes(source)) {
       openAccountSheet(source)
       return true
     }
-    if (!needsProRef.current) return false
-    openProSheet(source)
-    return true
+    return false
   }, [])
 
   // The notice 5 days before a trial is charged: rescheduled when the plan changes, cancelled

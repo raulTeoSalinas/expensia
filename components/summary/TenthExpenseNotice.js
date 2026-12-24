@@ -22,10 +22,10 @@ export default function TenthExpenseNotice() {
   const t = useTranslation().tenthExpense
   const qc = useQueryClient()
   const { isLoggedIn } = useAuth()
-  const { isGuest, needsPro, proOffered } = useSubscription()
+  const { isGuest, needsPro, canBuy } = useSubscription()
   const { data } = useQuery({ queryKey: TENTH_EXPENSE_QUERY, queryFn: readTenthExpense, staleTime: Infinity })
   const aiOpen = (isLoggedIn || isGuest) && !needsPro
-  if (data?.state !== 'due' || (!aiOpen && !proOffered)) return null
+  if (data?.state !== 'due' || (!aiOpen && !canBuy)) return null
 
   const finish = () => {
     qc.setQueryData(TENTH_EXPENSE_QUERY, { ...data, state: 'done' })

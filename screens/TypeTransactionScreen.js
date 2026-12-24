@@ -71,11 +71,11 @@ const TypeTransactionScreen = () => {
   const colors = useColors()
   const { date } = useLocalSearchParams()
   const { isLoggedIn } = useAuth()
-  const { isGuest, needsPro, proOffered } = useSubscription()
+  const { isGuest, needsPro, canBuy } = useSubscription()
   // ExpensIA: an account opens it as before (it asks for Pro itself). Without an account, Pro on the
   // invisible account opens it too; with no Pro yet it leads to the paywall, when Pro is on sale.
   const aiOpen = isLoggedIn || (isGuest && !needsPro)
-  const showAi = aiOpen || proOffered
+  const showAi = aiOpen || canBuy
   const insets = useSafeAreaInsets()
   const strings = useTranslation()
   const t = strings.typeTransactionScreen

@@ -161,7 +161,7 @@ const TransactionScreen = () => {
     const { data: existingTx } = useTransaction(idTransactionClicked)
     const strings = user?.language === 'en' ? en : es
     const { isLoggedIn } = useAuth()
-    const { needsPro, proOffered, planReady, isGuest, subscription, lapsed } = useSubscription()
+    const { needsPro, canBuy, planReady, isGuest, subscription, lapsed } = useSubscription()
     const reduceMotion = useReducedMotion()
     const focused = useIsFocused()
     const keyboardRow = useKeyboardDoneVisible()
@@ -497,7 +497,7 @@ const TransactionScreen = () => {
     // on the invisible account to ExpensIA.
     const aiPro = (isLoggedIn || isGuest) && !needsPro
     const showAiNudge = !idTransactionClicked && !hasAIPrefill && !pendingId && planReady
-        && (aiPro || proOffered) && !text && !txtDescription.trim() && !picked
+        && (aiPro || canBuy) && !text && !txtDescription.trim() && !picked
     // While the amount's keyboard is up the row rides right above it (where the bottom of the form
     // is hidden); otherwise it sits at the end of the form. Never both.
     const aiNudge = (floating) => (

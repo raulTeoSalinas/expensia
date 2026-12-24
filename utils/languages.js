@@ -996,6 +996,8 @@ export const es = {
         signIn: 'Entrar',
         notNow: 'Ahora no',
         sheetTitle: 'Crea tu cuenta para usar esto',
+        chatSheetTitle: 'Crea tu cuenta para usar el chat',
+        chatSheetBody: 'El chat lee tus gastos respaldados en la nube. Con tu cuenta se respaldan y puedes preguntarle lo que quieras.',
         createBtn: 'Crear cuenta',
         notice: {
             body: 'Tus gastos solo están en este iPhone. Crea tu cuenta para respaldarlos.',
@@ -1998,6 +2000,8 @@ export const en = {
         signIn: 'Sign in',
         notNow: 'Not now',
         sheetTitle: 'Create your account to use this',
+        chatSheetTitle: 'Create your account to use the chat',
+        chatSheetBody: 'The chat reads your expenses backed up in the cloud. With your account they get backed up and you can ask it anything.',
         createBtn: 'Create account',
         notice: {
             body: 'Your expenses are only on this iPhone. Create your account to back them up.',
