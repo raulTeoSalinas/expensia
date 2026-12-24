@@ -68,6 +68,23 @@
           }
         }
       }
+    },
+    "NSFaceIDUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expensia uses Face ID to unlock the app."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expensia usa Face ID para desbloquear la app."
+          }
+        }
+      }
     }
   },
   "version": "1.0"
