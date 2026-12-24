@@ -1,4 +1,4 @@
-import { View } from 'react-native'
+import { useWindowDimensions, View } from 'react-native'
 import { router, Stack, useLocalSearchParams } from 'expo-router'
 import Text from '@components/Text'
 import { Button, IconBadge, Panel, Screen } from '@components/ui'
@@ -23,10 +23,13 @@ export default function SaveAccountScreen() {
   const close = useCloseAuth()
   const { from } = useLocalSearchParams()
   const provider = useProviderSignIn()
+  // On a short screen (iPhone SE, 667 pt) the paragraph gives way so email shows without scrolling;
+  // the warning below says what matters
+  const compact = useWindowDimensions().height < 700
 
   return (
     <Screen
-      contentStyle={{ gap: space.xl }}
+      contentStyle={{ gap: compact ? space.l : space.xl }}
       footer={
         <>
           <FormLink lead={t.haveAccount} strong={t.signIn} disabled={!!provider.busy} onPress={() => router.push('/auth')} />
@@ -38,7 +41,7 @@ export default function SaveAccountScreen() {
         <Stack.Toolbar.Button icon="xmark" accessibilityLabel={strings.settingsScreen.cancelBtn} onPress={close} />
       </Stack.Toolbar>
 
-      <OnboardingHeading step={from === 'purchase' ? t.saveStep : t.saveStepLater} title={t.saveTitle} accent={t.saveAccent} subtitle={t.saveBody} />
+      <OnboardingHeading step={from === 'purchase' ? t.saveStep : t.saveStepLater} title={t.saveTitle} accent={t.saveAccent} subtitle={compact ? undefined : t.saveBody} />
 
       <Panel padding={space.l}>
         <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: space.m }}>
@@ -52,7 +55,7 @@ export default function SaveAccountScreen() {
       {/* Apple and Google, then "o" and email right under them */}
       <View style={{ gap: 0 }}>
         <ProviderButtons showError />
-        <Button title={t.emailBtn} variant="glass" disabled={!!provider.busy} onPress={() => router.push('/auth/register')} style={{ marginTop: space.xl }} />
+        <Button title={t.emailBtn} variant="glass" disabled={!!provider.busy} onPress={() => router.push('/auth/register')} style={{ marginTop: compact ? space.l : space.xl }} />
       </View>
     </Screen>
   )
