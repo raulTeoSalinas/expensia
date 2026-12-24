@@ -18,6 +18,27 @@ const NO_LOCAL_MODEL = /on-device/i
 // Nothing heard, or the user stopped before anything was: just the end
 const SILENT = ['aborted', 'no-speech']
 
+// Two pieces of text with a space between them, when both have something
+const join = (a, b) => (a && b ? `${a} ${b}` : a || b)
+
+// Lowercase, without accents or punctuation, to compare what the recognizer heard
+const plain = (s) =>
+  s
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N} ]/gu, '')
+    .trim()
+
+// Whether a new transcript starts over instead of continuing the last one: iOS revises the words
+// it already heard ("gaste" to "Gasté 30"), but a new start begins with other words
+export function startsOver(previous, next) {
+  const a = plain(previous)
+  const b = plain(next)
+  const n = Math.min(8, a.length, b.length)
+  return n > 0 && a.slice(0, n) !== b.slice(0, n)
+}
+
 /** Listens to the microphone's level while dictating, 0 (silence) to 1; returns the subscription */
 export const addDictationLevelListener = (listener) =>
   Speech.addListener('volumechange', (e) => listener(Math.max(0, Math.min(1, (e.value ?? 0) / 10))))
@@ -32,7 +53,12 @@ export const addDictationLevelListener = (listener) =>
  */
 export function useDictation({ lang, getText, setText, t }) {
   const [listening, setListening] = useState(false)
+  // The text kept so far (what was there before, and the stretches already heard), and the
+  // stretch being heard now
   const base = useRef('')
+  const segment = useRef('')
+  // What this dictation's final results said, in case a later one repeats it
+  const lastFinal = useRef('')
   // Off once the user types, or the dictation is cancelled: results still on their way are dropped
   const live = useRef(false)
   const timer = useRef(null)
@@ -54,8 +80,24 @@ export function useDictation({ lang, getText, setText, t }) {
     const subs = [
       Speech.addListener('result', (e) => {
         if (!live.current) return
-        const heard = (e.results?.[0]?.transcript ?? '').trim()
-        if (heard) setTextRef.current(base.current ? `${base.current} ${heard}` : heard)
+        let heard = (e.results?.[0]?.transcript ?? '').trim()
+        // A transcript that carries on from a stretch already kept repeats it: only the rest is new
+        if (!segment.current && lastFinal.current && heard.toLowerCase().startsWith(lastFinal.current.toLowerCase())) {
+          heard = heard.slice(lastFinal.current.length).trim()
+        }
+        if (!heard) return
+        // After a pause iOS may start the transcript over while the mic stays open ("gasté 30 pesos",
+        // a pause, then only "en mi American Express"): keep the part already heard and add the new one
+        if (segment.current && startsOver(segment.current, heard)) base.current = join(base.current, segment.current)
+        if (e.isFinal) {
+          base.current = join(base.current, heard)
+          lastFinal.current = join(lastFinal.current, heard)
+          segment.current = ''
+          setTextRef.current(base.current)
+          return
+        }
+        segment.current = heard
+        setTextRef.current(join(base.current, heard))
       }),
       Speech.addListener('error', (e) => {
         // No model for this language on the phone: Apple's service takes over once the end arrives
@@ -74,6 +116,8 @@ export function useDictation({ lang, getText, setText, t }) {
       Speech.addListener('end', () => {
         if (fallingBack.current) {
           fallingBack.current = false
+          segment.current = ''
+          lastFinal.current = ''
           if (live.current) return listen(false)
         }
         finish()
@@ -123,6 +167,8 @@ export function useDictation({ lang, getText, setText, t }) {
     if (!Speech.isRecognitionAvailable()) return showAlert(t.unavailableTitle, t.unavailableBody)
 
     base.current = (getText() ?? '').trimEnd()
+    segment.current = ''
+    lastFinal.current = ''
     live.current = true
     fallingBack.current = false
     setListening(true)

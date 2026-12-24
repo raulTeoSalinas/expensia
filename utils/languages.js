@@ -842,11 +842,10 @@ export const es = {
         // The attach button (hooks/useChatAttachment): one photo or one PDF per message
         attach: {
             label: 'Adjuntar',
-            title: 'Adjunta una foto o un PDF de tus finanzas',
+            close: 'Cerrar adjuntos',
             camera: 'Cámara',
             photos: 'Fotos',
             file: 'Archivo (PDF)',
-            cancel: 'Cancelar',
             remove: 'Quitar adjunto',
             imageLabel: 'Foto adjunta',
             placeholder: 'Agrega una nota',
@@ -1997,11 +1996,10 @@ export const en = {
         },
         attach: {
             label: 'Attach',
-            title: 'Attach a photo or PDF about your money',
+            close: 'Close attachments',
             camera: 'Camera',
             photos: 'Photos',
             file: 'File (PDF)',
-            cancel: 'Cancel',
             remove: 'Remove attachment',
             imageLabel: 'Attached photo',
             placeholder: 'Add a note',
