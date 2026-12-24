@@ -994,6 +994,19 @@ export const es = {
         hide: 'Cerrar',
     },
     // Pay first, account later: Pro bought without an account (an invisible one) and saving it
+    // Another account signs in and the previous one left rows here that never went up
+    accountSwitch: {
+        title: ({ transactions, accounts, categories }) =>
+            transactions > 0
+                ? `Este iPhone tiene ${transactions} ${transactions === 1 ? 'movimiento' : 'movimientos'} de otra cuenta que nunca se ${transactions === 1 ? 'subió' : 'subieron'}`
+                : accounts > 0
+                    ? `Este iPhone tiene ${accounts} ${accounts === 1 ? 'cuenta' : 'cuentas'} de otra cuenta que nunca se ${accounts === 1 ? 'subió' : 'subieron'}`
+                    : `Este iPhone tiene ${categories} ${categories === 1 ? 'categoría' : 'categorías'} de otra cuenta que nunca se ${categories === 1 ? 'subió' : 'subieron'}`,
+        body: 'No están en ninguna nube. Puedes pasarlos a la cuenta con la que entras ahora o borrarlos de este iPhone. Lo que la otra cuenta ya tenía en la nube sigue ahí.',
+        keep: 'Pasarlos a esta cuenta',
+        discard: 'Borrarlos',
+        cancel: 'Cancelar',
+    },
     guest: {
         saveStep: 'Ya eres Pro',
         welcomeAction: { title: 'Guarda tu cuenta', body: 'Para respaldar y usar el chat' },
@@ -2009,6 +2022,19 @@ export const en = {
         end: '.',
         action: 'Try it',
         hide: 'Close',
+    },
+    // Another account signs in and the previous one left rows here that never went up
+    accountSwitch: {
+        title: ({ transactions, accounts, categories }) =>
+            transactions > 0
+                ? `This iPhone has ${transactions} ${transactions === 1 ? 'transaction' : 'transactions'} from another account that ${transactions === 1 ? 'was' : 'were'} never uploaded`
+                : accounts > 0
+                    ? `This iPhone has ${accounts} ${accounts === 1 ? 'account' : 'accounts'} from another account that ${accounts === 1 ? 'was' : 'were'} never uploaded`
+                    : `This iPhone has ${categories} ${categories === 1 ? 'category' : 'categories'} from another account that ${categories === 1 ? 'was' : 'were'} never uploaded`,
+        body: "They aren't in any cloud. You can move them to the account you're signing in with, or delete them from this iPhone. What the other account already had in the cloud stays there.",
+        keep: 'Move them to this account',
+        discard: 'Delete them',
+        cancel: 'Cancel',
     },
     guest: {
         saveStep: "You're Pro",

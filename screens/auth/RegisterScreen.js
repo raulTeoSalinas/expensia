@@ -51,7 +51,7 @@ const RegisterScreen = () => {
     setBusy(true)
     try {
       const session = await register({ name: name.trim(), email: email.trim(), password, locale: language })
-      await begin(session)
+      if (!(await begin(session))) return
       haptics.success()
       // The API just emailed a code, so the resend button starts on its cooldown
       router.replace({ pathname: '/auth/verify', params: { sent: '1' } })

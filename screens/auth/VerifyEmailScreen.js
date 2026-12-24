@@ -47,7 +47,7 @@ const VerifyEmailScreen = () => {
     try {
       // The verified session replaces the unverified one, and its sync uploads this device's data
       const session = await verifyEmail(value)
-      await begin(session)
+      if (!(await begin(session))) return
       haptics.success()
       leave(session.user?.name)
     } catch (e) {
