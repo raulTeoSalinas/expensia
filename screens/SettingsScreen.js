@@ -9,7 +9,7 @@ import Flag from '@components/Flag'
 import { APPEARANCES, AppearanceBadge } from '@components/Appearance'
 import ChoiceSheet from '@components/ChoiceSheet'
 import ModalDelete from '@components/ModalDelete'
-import { Button, Card, ColorTile, HapticPressable, Icon, ListRow, Panel, Screen, Separator, Sheet, TextField, Toggle } from '@components/ui'
+import { Button, Card, Chip, ChipGroup, ColorTile, HapticPressable, Icon, ListRow, Panel, Screen, Separator, Sheet, TextField, Toggle } from '@components/ui'
 import { ExpensiaContext } from '@context/expensiaContext'
 import { useAuth } from '@context/authContext'
 import { useSubscription } from '@context/subscriptionContext'
@@ -107,7 +107,6 @@ const SettingsScreen = () => {
   const appLock = useAppLock()
   const [lockWith, setLockWith] = useState('face')
   const [lockBusy, setLockBusy] = useState(false)
-  const [lockDelayVisible, setLockDelayVisible] = useState(false)
   useEffect(() => {
     lockMethod().then(setLockWith)
   }, [])
@@ -505,20 +504,24 @@ const SettingsScreen = () => {
           }
         />
         {appLock.enabled ? (
-          <>
-            <Separator inset={44} />
-            <ListRow
-              leading={<Badge icon="timer" md="timer" color={colors.label} />}
-              title={tLock.ask}
-              trailing={
-                <Text variant="body" color="secondaryLabel">
-                  {tLock.delays[appLock.delay]}
-                </Text>
-              }
-              chevron
-              onPress={() => setLockDelayVisible(true)}
-            />
-          </>
+          // Part of the row above, with no divider: when it asks
+          <View style={{ paddingLeft: 44, paddingBottom: space.m, gap: space.s }}>
+            <Text variant="footnote" color="secondaryLabel">
+              {tLock.when}
+            </Text>
+            {/* One line, the three the same width */}
+            <ChipGroup style={{ flexWrap: 'nowrap' }}>
+              {LOCK_DELAYS.map((d) => (
+                <Chip
+                  key={d}
+                  label={tLock.delays[d]}
+                  selected={appLock.delay === d}
+                  onPress={() => setLockDelay(d)}
+                  style={{ flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0, justifyContent: 'center', paddingHorizontal: space.s }}
+                />
+              ))}
+            </ChipGroup>
+          </View>
         ) : null}
         <Separator inset={44} />
         <ListRow
@@ -659,15 +662,6 @@ const SettingsScreen = () => {
         onSelect={(language) => {
           if (language !== user?.language) setLanguage(language)
         }}
-      />
-
-      <ChoiceSheet
-        visible={lockDelayVisible}
-        onClose={() => setLockDelayVisible(false)}
-        title={tLock.ask}
-        options={LOCK_DELAYS.map((d) => ({ value: d, label: tLock.delays[d] }))}
-        value={appLock.delay}
-        onSelect={setLockDelay}
       />
 
       <ChoiceSheet

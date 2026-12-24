@@ -594,8 +594,8 @@ export const es = {
     // Face ID / Touch ID lock (services/appLock, components/AppLock, Settings)
     appLock: {
         row: (name) => `Bloquear con ${name}`,
-        ask: "Pedirlo",
-        delays: { 0: "Inmediatamente", 60: "Después de 1 minuto", 300: "Después de 5 minutos" },
+        when: "Cuándo bloquear",
+        delays: { 0: "Al salir", 60: "Tras 1 min", 300: "Tras 5 min" },
         methodsIOS: { face: "Face ID", fingerprint: "Touch ID", iris: "Optic ID", biometric: "Face ID", passcode: "código" },
         methodsAndroid: { face: "rostro", fingerprint: "huella", iris: "iris", biometric: "biometría", passcode: "PIN o patrón" },
         prompt: "Desbloquea Expensia",
@@ -1837,8 +1837,8 @@ export const en = {
     // Face ID / Touch ID lock (services/appLock, components/AppLock, Settings)
     appLock: {
         row: (name) => `Lock with ${name}`,
-        ask: "Require",
-        delays: { 0: "Immediately", 60: "After 1 minute", 300: "After 5 minutes" },
+        when: "When to lock",
+        delays: { 0: "When I leave", 60: "After 1 min", 300: "After 5 min" },
         methodsIOS: { face: "Face ID", fingerprint: "Touch ID", iris: "Optic ID", biometric: "Face ID", passcode: "passcode" },
         methodsAndroid: { face: "face unlock", fingerprint: "fingerprint", iris: "iris", biometric: "biometrics", passcode: "PIN or pattern" },
         prompt: "Unlock Expensia",
