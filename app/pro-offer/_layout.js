@@ -1,9 +1,9 @@
 import { Stack } from 'expo-router'
 
 /**
- * Expensia Pro's paywall as the onboarding's last step (ExpensiaContext.proOffer), shown once when
- * the server enforces plans: the paywall, then "Ya eres Pro" if they buy. Closing either goes on to
- * Summary.
+ * Expensia Pro's paywall right after the onboarding creates the user (ExpensiaContext.proOffer),
+ * shown once when the server enforces plans: the paywall, then "Ya eres Pro" if they buy. Closing
+ * either goes on to the Apple Pay step where it applies, else to Summary.
  */
 export default function ProOfferStack() {
   return (

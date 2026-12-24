@@ -27,7 +27,7 @@ export const STALE_TRANSACTION = 'STALE_TRANSACTION'
 
 
 // Where a paywall or a feature's sheet was opened from: its title, and the benefit it leads with
-export const SOURCES = ['onboarding', 'voice', 'photo', 'pdf', 'chat', 'sync', 'settings', 'form']
+export const SOURCES = ['onboarding', 'voice', 'photo', 'pdf', 'chat', 'sync', 'settings', 'form', 'ending']
 /** The sources that have a sheet of their own before the paywall */
 export const SHEET_SOURCES = ['voice', 'photo', 'pdf', 'chat', 'sync']
 
@@ -185,6 +185,19 @@ export function planState(subscription) {
 export const hasPro = (subscription) => {
   const { kind } = planState(subscription)
   return kind === 'trial' || kind === 'pro' || (kind === 'problem' && subscription?.status === 'grace')
+}
+
+/**
+ * When a plan that is paid for now ends without renewing: auto-renew is off, as the server has it
+ * from Apple (/me's willRenew) or as StoreKit on this iPhone says for the account's own
+ * subscription (`deviceWillRenew`, which changes the moment it is turned off in Apple's sheet,
+ * before Apple tells the server). Null while it renews, has no date, or already ended.
+ */
+export function endsAt(subscription, deviceWillRenew = null) {
+  if (!hasPro(subscription) || subscription?.status === 'grace') return null
+  if (subscription.willRenew !== false && deviceWillRenew !== false) return null
+  const until = subscription.expiresAt ? new Date(subscription.expiresAt) : null
+  return until && until.getTime() > Date.now() ? until : null
 }
 
 /**

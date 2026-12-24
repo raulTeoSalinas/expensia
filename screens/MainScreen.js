@@ -14,6 +14,7 @@ import MonthPickerSheet from '@components/summary/MonthPickerSheet'
 import CategoryBreakdown from '@components/summary/CategoryBreakdown'
 import PendingPaymentsNotice from '@components/summary/PendingPaymentsNotice'
 import BackupNotice from '@components/summary/BackupNotice'
+import ProEndingNotice from '@components/summary/ProEndingNotice'
 import { ExpensiaContext } from '@context/expensiaContext'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import { useAccounts, useCalendarDots, useMonthCategoryBreakdown, useMonthSummary } from '@hooks/queries'
@@ -367,6 +368,9 @@ const MainScreen = () => {
 
       {/* Signed in without Pro: where the data is, and the way back to the backup */}
       <BackupNotice />
+
+      {/* A plan that won't renew, in its last 3 days */}
+      <ProEndingNotice />
 
       {/* Apple Pay payments that came in without an account or a category */}
       <PendingPaymentsNotice />
