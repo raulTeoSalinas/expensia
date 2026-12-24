@@ -53,6 +53,7 @@ const SignInScreen = () => {
   return (
     <Screen
       contentStyle={{ gap: space.xl }}
+      avoidKeyboard
       footer={
         <>
           <Button title={t.signInBtn} loading={busy === 'email'} disabled={!email.trim() || !password || !!busy} onPress={signInEmail} />
