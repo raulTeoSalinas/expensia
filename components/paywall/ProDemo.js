@@ -4,7 +4,6 @@ import Animated, { cancelAnimation, Easing, useAnimatedReaction, useAnimatedStyl
 import { scheduleOnRN } from 'react-native-worklets'
 import Text from '@components/Text'
 import { McpRecorded } from '@components/McpSummaryWidget'
-import { BrandLogos } from '@components/McpBrandLogos'
 import Wordmark from '@components/Wordmark'
 import { MCP_ENABLED } from '@constants/features'
 import { ColorTile, Icon, LiquidOrb } from '@components/ui'
@@ -21,8 +20,8 @@ import { easeOutFn } from './motion'
 //   2. Photographed: a receipt is framed, a flash takes it and a scan line reads it.
 //   3. Imported: a bank statement is read and several expenses land in the list at once.
 //   4. Asked: a question types itself, the orb thinks and answers with an amount.
-//   5. Elsewhere (only with the MCP switch on): in a neutral chat frame labeled "In Claude or
-//      ChatGPT", a question gets Expensia's summary card as the answer; every other loop, a
+//   5. Elsewhere (only with the MCP switch on): in a neutral chat frame labeled "In your AI
+//      assistant", a question gets Expensia's summary card as the answer; every other loop, a
 //      request to record an expense gets Expensia's "Registrado" line instead.
 // One clock (0 → 1) drives every part on the UI thread; each scene reads its own share of it,
 // and each part its own window of that share. The paywall shares the clock to light the
@@ -627,7 +626,7 @@ function SummaryCard({ clock, colors, w, tall }) {
 
 // Room the full summary card needs; below it the card is one compact row
 const CARD_TALL = 92
-// The frame's header with "In Claude or ChatGPT", and the question's bubble
+// The frame's header with "In your AI assistant", and the question's bubble
 const FRAME_HEAD = 24
 const ASK_H = 32
 
@@ -680,21 +679,8 @@ function Elsewhere({ clock, full, height, inputY, colors, t, write }) {
             backgroundColor: colors.background,
           }}
         >
-          <View
-            style={{
-              height: FRAME_HEAD,
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: space.s,
-              paddingHorizontal: space.m,
-              borderBottomWidth: 1,
-              borderBottomColor: colors.separator,
-            }}
-          >
-            <View style={{ flexShrink: 1 }}>{label}</View>
-            {/* The two logos, small, on the frame's header; the frame itself copies neither app */}
-            <BrandLogos size={9} />
+          <View style={{ height: FRAME_HEAD, justifyContent: 'center', paddingHorizontal: space.m, borderBottomWidth: 1, borderBottomColor: colors.separator }}>
+            {label}
           </View>
         </View>
       ) : (

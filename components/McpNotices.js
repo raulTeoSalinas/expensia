@@ -1,8 +1,7 @@
 import { View } from 'react-native'
 import Animated, { FadeIn, FadeOut, useReducedMotion } from 'react-native-reanimated'
 import Text from './Text'
-import { BrandLogos } from './McpBrandLogos'
-import { HapticPressable, Icon, Panel } from '@components/ui'
+import { HapticPressable, Icon, IconBadge, Panel } from '@components/ui'
 import { useSubscription } from '@context/subscriptionContext'
 import { useColors } from '@context/themeContext'
 import { useHasMcpConnection, useMcpPrefs, useOpenConnections } from '@hooks/useMcp'
@@ -12,7 +11,7 @@ import { hasPro } from '../services/subscriptionService'
 import { radius, space } from '@theme/tokens'
 import { MCP_ENABLED } from '../constants/features'
 
-// The invitations to use Expensia in Claude and ChatGPT. Both stop once the account has a
+// The invitations to use Expensia in ChatGPT, Claude and other AI assistants. Both stop once the account has a
 // connection, and neither shows with MCP_ENABLED off.
 
 /** Whether the credits notice is due: few credits left, no connection, not done this cycle */
@@ -47,7 +46,7 @@ function CloseButton({ label, onPress }) {
 }
 
 /**
- * "Nuevo · Expensia ahora funciona en Claude y ChatGPT", on Resumen and in the empty chat.
+ * "Nuevo · Expensia ahora funciona en ChatGPT, Claude y otros asistentes", on Resumen and in the empty chat.
  * Conectar opens Conexiones (or the Pro sheet / "Crea tu cuenta" first). Closed once, it's gone
  * from both places for good; it also goes away once the account has a connection.
  */
@@ -57,6 +56,7 @@ export function McpNewCard({ style, quietForCredits = false }) {
 }
 
 function NewCard({ style, quietForCredits }) {
+  const colors = useColors()
   const reduce = useReducedMotion()
   const t = useTranslation().connections.newCard
   const { ready, cardClosed, closeCard } = useMcpPrefs()
@@ -72,9 +72,8 @@ function NewCard({ style, quietForCredits }) {
     <Animated.View entering={reduce ? undefined : FadeIn} exiting={reduce ? undefined : FadeOut} style={style}>
       <Panel padding={space.l} gap={0}>
         <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: space.m }}>
+          <IconBadge icon="bubble.left.and.text.bubble.right.fill" md="forum" color={colors.highlight} size={36} />
           <View style={{ flex: 1, gap: 4, alignItems: 'flex-start' }}>
-            {/* Both logos lead the card, in place of an icon */}
-            <BrandLogos size={15} style={{ marginBottom: space.s }} />
             <Text variant="caption2" weight="bold" color="tint" style={{ letterSpacing: 1.2, textTransform: 'uppercase' }}>
               {t.kicker}
             </Text>
@@ -97,7 +96,7 @@ function NewCard({ style, quietForCredits }) {
 
 /**
  * The credit meter's notice when 20 credits or fewer are left and the account has no connection:
- * "Te quedan N créditos. En Claude o ChatGPT puedes preguntarle a Expensia sin gastar créditos."
+ * "Te quedan N créditos. Desde ChatGPT, Claude u otro asistente de IA puedes preguntarle a Expensia sin gastar créditos."
  * Once per credits cycle (`cycle`, when the credits renew; the trial has one bag, until its end):
  * closing it or tapping Conectar ends it until the next one. CreditMeter shows it in place of its
  * own "pocos créditos" notice. { due, remaining, cycle }
