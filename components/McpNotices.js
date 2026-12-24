@@ -1,7 +1,8 @@
 import { View } from 'react-native'
 import Animated, { FadeIn, FadeOut, useReducedMotion } from 'react-native-reanimated'
 import Text from './Text'
-import { HapticPressable, Icon, IconBadge, Panel } from '@components/ui'
+import { BrandLogos } from './McpBrandLogos'
+import { HapticPressable, Icon, Panel } from '@components/ui'
 import { useSubscription } from '@context/subscriptionContext'
 import { useColors } from '@context/themeContext'
 import { useHasMcpConnection, useMcpPrefs, useOpenConnections } from '@hooks/useMcp'
@@ -56,7 +57,6 @@ export function McpNewCard({ style, quietForCredits = false }) {
 }
 
 function NewCard({ style, quietForCredits }) {
-  const colors = useColors()
   const reduce = useReducedMotion()
   const t = useTranslation().connections.newCard
   const { ready, cardClosed, closeCard } = useMcpPrefs()
@@ -72,8 +72,9 @@ function NewCard({ style, quietForCredits }) {
     <Animated.View entering={reduce ? undefined : FadeIn} exiting={reduce ? undefined : FadeOut} style={style}>
       <Panel padding={space.l} gap={0}>
         <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: space.m }}>
-          <IconBadge icon="bubble.left.and.text.bubble.right.fill" md="forum" color={colors.highlight} size={36} />
           <View style={{ flex: 1, gap: 4, alignItems: 'flex-start' }}>
+            {/* Both logos lead the card, in place of an icon */}
+            <BrandLogos size={15} style={{ marginBottom: space.s }} />
             <Text variant="caption2" weight="bold" color="tint" style={{ letterSpacing: 1.2, textTransform: 'uppercase' }}>
               {t.kicker}
             </Text>

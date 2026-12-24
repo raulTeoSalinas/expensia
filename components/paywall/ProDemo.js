@@ -4,6 +4,7 @@ import Animated, { cancelAnimation, Easing, useAnimatedReaction, useAnimatedStyl
 import { scheduleOnRN } from 'react-native-worklets'
 import Text from '@components/Text'
 import { McpRecorded } from '@components/McpSummaryWidget'
+import { BrandLogos } from '@components/McpBrandLogos'
 import Wordmark from '@components/Wordmark'
 import { MCP_ENABLED } from '@constants/features'
 import { ColorTile, Icon, LiquidOrb } from '@components/ui'
@@ -679,8 +680,21 @@ function Elsewhere({ clock, full, height, inputY, colors, t, write }) {
             backgroundColor: colors.background,
           }}
         >
-          <View style={{ height: FRAME_HEAD, justifyContent: 'center', paddingHorizontal: space.m, borderBottomWidth: 1, borderBottomColor: colors.separator }}>
-            {label}
+          <View
+            style={{
+              height: FRAME_HEAD,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: space.s,
+              paddingHorizontal: space.m,
+              borderBottomWidth: 1,
+              borderBottomColor: colors.separator,
+            }}
+          >
+            <View style={{ flexShrink: 1 }}>{label}</View>
+            {/* The two logos, small, on the frame's header; the frame itself copies neither app */}
+            <BrandLogos size={9} />
           </View>
         </View>
       ) : (
