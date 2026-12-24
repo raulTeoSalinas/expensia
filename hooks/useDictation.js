@@ -1,30 +1,30 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Linking } from 'react-native'
-import {
-  addSpeechListener,
-  cancelSpeech,
-  hasMedia,
-  isSpeechAvailable,
-  mediaErrorCode,
-  requestSpeechPermissions,
-  speechPermissions,
-  startSpeech,
-  stopSpeech,
-} from '../modules/expensia-media'
+import { ExpoSpeechRecognitionModule as Speech } from 'expo-speech-recognition'
 import haptics from '@utils/haptics'
 import { showAlert } from '@utils/keyboard'
 
-// The languages dictation tries, in order, for the app's language: the first this phone can
-// recognize without the network wins
-const LOCALES = { es: ['es-MX', 'es-US', 'es-ES'], en: ['en-US', 'en-GB'] }
+// The language dictation listens in, for the app's language
+const LOCALES = { es: 'es-MX', en: 'en-US' }
 
 // A dictation ends by itself after this long, so a forgotten mic doesn't stay on
 const MAX_MS = 60_000
 
+// What the recognizer says when it can't listen on this phone (with requiresOnDeviceRecognition
+// iOS answers not-allowed rather than use the network; permissions are checked before starting)
+const UNAVAILABLE = ['not-allowed', 'language-not-supported', 'service-not-allowed']
+// Nothing heard, or the user stopped before anything was: just the end
+const SILENT = ['aborted', 'no-speech']
+
+/** Listens to the microphone's level while dictating, 0 (silence) to 1; returns the subscription */
+export const addDictationLevelListener = (listener) =>
+  Speech.addListener('volumechange', (e) => listener(Math.max(0, Math.min(1, (e.value ?? 0) / 10))))
+
 /**
- * Dictation into the chat's composer, on the phone only (modules/expensia-media): no audio leaves
- * it. What is heard is added after the text already there, for the user to check before sending.
- * The user typing meanwhile ends it and keeps what they typed.
+ * Dictation into the chat's composer, on the phone only (expo-speech-recognition with
+ * requiresOnDeviceRecognition): no audio leaves it. What is heard is added after the text already
+ * there, for the user to check before sending. The user typing meanwhile ends it and keeps what
+ * they typed.
  *
  * `getText` / `setText` read and write the composer; `t` is chatScreen.voice.
  */
@@ -36,6 +36,8 @@ export function useDictation({ lang, getText, setText, t }) {
   const timer = useRef(null)
   const setTextRef = useRef(setText)
   setTextRef.current = setText
+  const tRef = useRef(t)
+  tRef.current = t
 
   const finish = useCallback(() => {
     clearTimeout(timer.current)
@@ -44,32 +46,31 @@ export function useDictation({ lang, getText, setText, t }) {
   }, [])
 
   useEffect(() => {
-    const sub = addSpeechListener((e) => {
-      if (e.type === 'level') return
-      if (e.type === 'partial' || e.type === 'final') {
+    const subs = [
+      Speech.addListener('result', (e) => {
         if (!live.current) return
-        const heard = (e.text ?? '').trim()
+        const heard = (e.results?.[0]?.transcript ?? '').trim()
         if (heard) setTextRef.current(base.current ? `${base.current} ${heard}` : heard)
-        return
-      }
-      if (e.type === 'error') {
-        if (live.current) {
-          haptics.error()
-          showAlert(t.failedTitle, t.failedBody)
-        }
+      }),
+      Speech.addListener('error', (e) => {
+        const wasLive = live.current
         finish()
-        return
-      }
-      if (e.type === 'end') finish()
-    })
-    return () => sub.remove()
-  }, [finish, t])
+        if (!wasLive || SILENT.includes(e.error)) return
+        const text = tRef.current
+        if (UNAVAILABLE.includes(e.error)) return showAlert(text.unavailableTitle, text.unavailableBody)
+        haptics.error()
+        showAlert(text.failedTitle, e.error === 'audio-capture' ? text.noMicrophoneBody : text.failedBody)
+      }),
+      Speech.addListener('end', finish),
+    ]
+    return () => subs.forEach((s) => s.remove())
+  }, [finish])
 
   // Leaving the chat ends it
   useEffect(
     () => () => {
       clearTimeout(timer.current)
-      if (live.current) cancelSpeech()?.catch?.(() => {})
+      if (live.current) Speech.abort()
     },
     [],
   )
@@ -81,53 +82,44 @@ export function useDictation({ lang, getText, setText, t }) {
     ])
 
   const start = async () => {
-    // A build from before the module, or Android
-    if (!hasMedia()) return showAlert(t.unavailableTitle, t.unavailableBody)
-
-    let perms = speechPermissions()
-    if (perms.microphone === 'undetermined' || perms.speech === 'undetermined') perms = await requestSpeechPermissions()
-    if (perms.microphone !== 'granted' || perms.speech !== 'granted') {
+    // Microphone and speech recognition, asked together the first time
+    let perms = await Speech.getPermissionsAsync()
+    if (!perms.granted && perms.canAskAgain) perms = await Speech.requestPermissionsAsync()
+    if (!perms.granted) {
       haptics.warning()
       return askForSettings()
     }
-
-    const locale = (LOCALES[lang] ?? LOCALES.es).find(isSpeechAvailable)
-    if (!locale) return showAlert(t.unavailableTitle, t.unavailableBody)
+    if (!Speech.isRecognitionAvailable()) return showAlert(t.unavailableTitle, t.unavailableBody)
 
     base.current = (getText() ?? '').trimEnd()
     live.current = true
     setListening(true)
     haptics.light()
-    try {
-      await startSpeech(locale)
-      timer.current = setTimeout(() => void stop(), MAX_MS)
-    } catch (e) {
-      finish()
-      const code = mediaErrorCode(e)
-      if (code === 'not_authorized') return askForSettings()
-      if (code === 'unavailable') return showAlert(t.unavailableTitle, t.unavailableBody)
-      haptics.error()
-      showAlert(t.failedTitle, code === 'no_microphone' ? t.noMicrophoneBody : t.failedBody)
-    }
+    Speech.start({
+      lang: LOCALES[lang] ?? LOCALES.es,
+      interimResults: true,
+      continuous: true,
+      // Never the network: no audio leaves the phone
+      requiresOnDeviceRecognition: true,
+      addsPunctuation: true,
+      volumeChangeEventOptions: { enabled: true, intervalMillis: 100 },
+    })
+    timer.current = setTimeout(() => stop(), MAX_MS)
   }
 
   // Stops listening; the last words still land, then it ends
-  const stop = async () => {
+  const stop = () => {
     clearTimeout(timer.current)
-    if (!listening && !live.current) return
+    if (!live.current) return
     haptics.light()
-    try {
-      await stopSpeech()
-    } catch {
-      finish()
-    }
+    Speech.stop()
   }
 
   // The user typed, or sent: keep the text as it is and drop anything still coming
   const detach = () => {
     if (!live.current) return
     finish()
-    cancelSpeech()?.catch?.(() => {})
+    Speech.abort()
   }
 
   const toggle = () => (listening ? stop() : start())

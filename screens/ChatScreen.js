@@ -42,8 +42,7 @@ import { signedAmount } from '@components/AccountSheet'
 import { formatMoney } from '@components/ui/Money'
 import DraftCard from '@components/chat/DraftCard'
 import BatchCard from '@components/chat/BatchCard'
-import { useDictation } from '@hooks/useDictation'
-import { addSpeechListener } from '../modules/expensia-media'
+import { addDictationLevelListener, useDictation } from '@hooks/useDictation'
 import { useChatAttachment } from '@hooks/useChatAttachment'
 import { stash } from '@utils/routeHandoff'
 import { isCardPayment, savedIds, savable } from '../services/chatBatch'
@@ -210,11 +209,6 @@ function PdfLabel({ attachment, t, onTint }) {
         <Text variant="footnote" weight="bold" numberOfLines={1} style={{ color: ink }}>
           {attachment.name}
         </Text>
-        {attachment.pages ? (
-          <Text variant="caption" numberOfLines={1} style={{ color: ink, opacity: 0.75 }}>
-            {t.pdfPages(attachment.pages)}
-          </Text>
-        ) : null}
       </View>
     </View>
   )
@@ -296,7 +290,7 @@ function MicButton({ listening, onPress, disabled, t }) {
       setLevel(0)
       return undefined
     }
-    const sub = addSpeechListener((e) => e.type === 'level' && setLevel(e.level ?? 0))
+    const sub = addDictationLevelListener(setLevel)
     return () => sub.remove()
   }, [listening])
   return (
