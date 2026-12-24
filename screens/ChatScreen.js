@@ -671,9 +671,13 @@ const ChatScreen = () => {
       return
     }
 
+    // Not answered (no connection, a server error): the same, so sending it again adds it once and
+    // the next request's history never carries it twice
     const { data, errorType } = res
     if (errorType || !data?.reply) {
       haptics.error()
+      setMessages((prev) => prev.filter((m) => m.id !== userMsg.id))
+      setInputText((current) => current || content)
       setError(t.errorGeneric)
       return
     }
