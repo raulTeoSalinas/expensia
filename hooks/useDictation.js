@@ -21,23 +21,16 @@ const SILENT = ['aborted', 'no-speech']
 // Two pieces of text with a space between them, when both have something
 const join = (a, b) => (a && b ? `${a} ${b}` : a || b)
 
-// Lowercase, without accents or punctuation, to compare what the recognizer heard
+// The same words, whatever the case, accents or punctuation
 const plain = (s) =>
   s
     .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^\p{L}\p{N} ]/gu, '')
+    .replace(/\s+/g, ' ')
     .trim()
-
-// Whether a new transcript starts over instead of continuing the last one: iOS revises the words
-// it already heard ("gaste" to "Gasté 30"), but a new start begins with other words
-export function startsOver(previous, next) {
-  const a = plain(previous)
-  const b = plain(next)
-  const n = Math.min(8, a.length, b.length)
-  return n > 0 && a.slice(0, n) !== b.slice(0, n)
-}
+const same = (a, b) => plain(a) === plain(b)
 
 /** Listens to the microphone's level while dictating, 0 (silence) to 1; returns the subscription */
 export const addDictationLevelListener = (listener) =>
@@ -57,7 +50,9 @@ export function useDictation({ lang, getText, setText, t }) {
   // stretch being heard now
   const base = useRef('')
   const segment = useRef('')
-  // What this dictation's final results said, in case a later one repeats it
+  // This dictation's stretches already kept (all of them, and the last one): the end of the
+  // dictation may send the last one, or all of it, again
+  const heardSoFar = useRef('')
   const lastFinal = useRef('')
   // Off once the user types, or the dictation is cancelled: results still on their way are dropped
   const live = useRef(false)
@@ -80,18 +75,20 @@ export function useDictation({ lang, getText, setText, t }) {
     const subs = [
       Speech.addListener('result', (e) => {
         if (!live.current) return
+        // On iOS 18 and later a pause ends a stretch with a final result, and what follows is a new
+        // stretch on its own ("gasté 30 pesos", a pause, "en mi American Express"): each final
+        // stretch is kept, and the next one is added after it
         let heard = (e.results?.[0]?.transcript ?? '').trim()
-        // A transcript that carries on from a stretch already kept repeats it: only the rest is new
-        if (!segment.current && lastFinal.current && heard.toLowerCase().startsWith(lastFinal.current.toLowerCase())) {
-          heard = heard.slice(lastFinal.current.length).trim()
+        if (!segment.current && heardSoFar.current) {
+          // The closing result may repeat the last stretch, or all of them
+          if (e.isFinal && (same(heard, lastFinal.current) || same(heard, heardSoFar.current))) return
+          if (heard.toLowerCase().startsWith(heardSoFar.current.toLowerCase())) heard = heard.slice(heardSoFar.current.length).trim()
         }
         if (!heard) return
-        // After a pause iOS may start the transcript over while the mic stays open ("gasté 30 pesos",
-        // a pause, then only "en mi American Express"): keep the part already heard and add the new one
-        if (segment.current && startsOver(segment.current, heard)) base.current = join(base.current, segment.current)
         if (e.isFinal) {
           base.current = join(base.current, heard)
-          lastFinal.current = join(lastFinal.current, heard)
+          heardSoFar.current = join(heardSoFar.current, heard)
+          lastFinal.current = heard
           segment.current = ''
           setTextRef.current(base.current)
           return
@@ -117,6 +114,7 @@ export function useDictation({ lang, getText, setText, t }) {
         if (fallingBack.current) {
           fallingBack.current = false
           segment.current = ''
+          heardSoFar.current = ''
           lastFinal.current = ''
           if (live.current) return listen(false)
         }
@@ -168,6 +166,7 @@ export function useDictation({ lang, getText, setText, t }) {
 
     base.current = (getText() ?? '').trimEnd()
     segment.current = ''
+    heardSoFar.current = ''
     lastFinal.current = ''
     live.current = true
     fallingBack.current = false
