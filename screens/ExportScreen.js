@@ -4,6 +4,8 @@ import { Stack } from 'expo-router'
 import { useQuery } from '@tanstack/react-query'
 import Text from '@components/Text'
 import ModalDate from '@components/ModalDate'
+import AccountTile from '@components/AccountTile'
+import { useAccountBadges } from '@components/TransactionCard'
 import { Button, Chip, ChipGroup, HapticPressable, Icon, ListRow, Panel, Screen, Separator, Toggle } from '@components/ui'
 import { useColors } from '@context/themeContext'
 import { useSubscription } from '@context/subscriptionContext'
@@ -71,6 +73,7 @@ export default function ExportScreen() {
   const pickingRef = useRef(null)
   pickingRef.current = picking
   const [allAccounts, setAllAccounts] = useState(true)
+  const accountBadge = useAccountBadges()
   const [picked, setPicked] = useState(() => new Set())
   const [format, setFormat] = useState('csv')
   const [busy, setBusy] = useState(false)
@@ -178,6 +181,7 @@ export default function ExportScreen() {
 
       <Panel label={t.accounts} gap={space.xs}>
         <ListRow
+          leading={<Icon name="wallet.bifold" md="account_balance_wallet" size={20} color={colors.secondaryLabel} style={{ width: 30 }} />}
           title={t.allAccounts}
           trailing={
             <Toggle
@@ -194,7 +198,7 @@ export default function ExportScreen() {
         {!allAccounts
           ? accounts.map((a) => (
               <View key={a.id}>
-                <Separator />
+                <Separator inset={44} />
                 <HapticPressable
                   haptic="selection"
                   pressScale={0.98}
@@ -204,6 +208,10 @@ export default function ExportScreen() {
                   accessibilityState={{ checked: picked.has(a.id) }}
                 >
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, paddingVertical: space.m, minHeight: 52 }}>
+                    {/* The account's logo or icon, as in Cartera */}
+                    <View style={{ width: 30, alignItems: 'center' }}>
+                      <AccountTile {...(accountBadge(a.id) ?? {})} size={28} iconSize={15} />
+                    </View>
                     <Text variant="body" numberOfLines={1} style={{ flex: 1 }}>
                       {a.name}
                     </Text>
