@@ -260,7 +260,7 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
   const t = useTranslation().subscription
   const focused = useIsFocused()
   const { isLoggedIn, backendUser } = useAuth()
-  const { subscription, planCredits, loading, canBuy, canManage, phase, purchase, restore, manage, appleIdTaken, offerState, retryOffer } = useSubscription()
+  const { subscription, planCredits, loading, canBuy, canManage, phase, purchase, restore, manage, appleIdTaken, offerState, retryOffer, endsAt } = useSubscription()
   const { products, monthly, annual, trialDaysOf } = useProOffer()
   const verified = isLoggedIn && backendUser?.emailVerified !== false
 
@@ -412,7 +412,8 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
   const footer = active ? (
     <>
       {subscription?.source === 'app_store' && canManage ? (
-        <Button title={t.manage} variant={billing ? 'primary' : 'glass'} onPress={() => manage().catch(() => {})} />
+        // The way back for a plan that won't renew, as much as for a payment to fix
+        <Button title={t.manage} variant={billing || endsAt ? 'primary' : 'glass'} onPress={() => manage().catch(() => {})} />
       ) : null}
       <Button title={t.close} variant="plain" onPress={close} />
     </>
@@ -511,8 +512,13 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
             <Card style={{ gap: space.xs }}>
               <Text variant="headline">{billing ? t.billingTitle : t.activeTitle}</Text>
               <Text variant="subhead" color="secondaryLabel" style={state.kind === 'problem' ? { color: colors.warning } : null}>
-                {planLabel(subscription, lang)}
+                {planLabel(subscription, lang, endsAt)}
               </Text>
+              {endsAt ? (
+                <Text variant="footnote" color="secondaryLabel">
+                  {t.endsHint}
+                </Text>
+              ) : null}
               {state.kind === 'problem' ? (
                 <Text variant="footnote" color="secondaryLabel">
                   {t.problemHint}

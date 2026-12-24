@@ -30,8 +30,10 @@ export function openProSheet(source) {
 }
 
 /** Free, Trial until X, Pro until X, Payment issue */
-export function planLabel(subscription, lang) {
+export function planLabel(subscription, lang, ends = null) {
   const t = (lang === 'en' ? en : es).subscription
+  // Auto-renew off: the date it ends, the same for a trial and a paid plan
+  if (ends) return t.statusEnds(formatPlanDate(ends, lang))
   const { kind, until } = planState(subscription)
   switch (kind) {
     case 'trial':

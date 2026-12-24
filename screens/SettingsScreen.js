@@ -66,7 +66,7 @@ const SettingsScreen = () => {
   const t = strings.settingsScreen
   const tPro = strings.subscription
   const lang = user?.language === 'en' ? 'en' : 'es'
-  const { subscription, loading: planLoading, canBuy, canManage, phase, restore, manage, syncPaused: syncPausedNow, hasCloudData } = useSubscription()
+  const { subscription, loading: planLoading, canBuy, canManage, phase, restore, manage, syncPaused: syncPausedNow, hasCloudData, endsAt } = useSubscription()
   const verified = isLoggedIn && !needsVerification
   const syncPaused = verified && syncPausedNow && !syncing
   const plan = planState(verified ? subscription : null)
@@ -331,7 +331,7 @@ const SettingsScreen = () => {
             subtitle={
               verified && planLoading
                 ? '…'
-                : [planLabel(verified ? subscription : null, lang), verified && showCredits(subscription) ? tPro.credits(subscription.credits.remaining) : null]
+                : [planLabel(verified ? subscription : null, lang, endsAt), verified && showCredits(subscription) ? tPro.credits(subscription.credits.remaining) : null]
                     .filter(Boolean)
                     .join(' · ')
             }
@@ -345,7 +345,7 @@ const SettingsScreen = () => {
               <ListRow
                 leading={<Badge icon="creditcard.fill" md="credit_card" color={colors.highlight} />}
                 title={tPro.manage}
-                subtitle={plan.kind === 'problem' ? tPro.problemHint : undefined}
+                subtitle={plan.kind === 'problem' ? tPro.problemHint : endsAt ? tPro.endsHint : undefined}
                 subtitleLines={2}
                 chevron
                 onPress={() => manage().catch(() => {})}

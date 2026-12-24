@@ -17,6 +17,7 @@ import {
   PLAN_CREDITS,
   PRODUCT_IDS,
   STALE_TRANSACTION,
+  endsAt,
   hasPro,
   isTransientError,
   TRANSACTION_OTHER_ACCOUNT,
@@ -405,6 +406,30 @@ export function SubscriptionProvider({ children }) {
     })
   }, [])
 
+  // Whether this account's own subscription renews, as StoreKit on this iPhone has it (its renewal
+  // info): turning auto-renew off in Apple's sheet shows here at once, while the server's
+  // willRenew waits for Apple's notification. Null when this Apple ID has no subscription of the
+  // account's (bought elsewhere, another Apple ID, the mock store): /me alone decides then.
+  const [deviceWillRenew, setDeviceWillRenew] = useState(null)
+  const readRenewal = useCallback(async () => {
+    const account = String(userIdRef.current ?? '').toLowerCase()
+    if (!account || !store.storeAvailable()) return setDeviceWillRenew(null)
+    const active = await store.activeSubscriptions().catch(() => [])
+    const mine = active.find((p) => String(p.appAccountToken ?? '').toLowerCase() === account)
+    const flag = mine?.renewalInfoIOS?.willAutoRenew
+    setDeviceWillRenew(typeof flag === 'boolean' ? flag : null)
+  }, [])
+  useEffect(() => {
+    void readRenewal()
+    return onForeground(() => void readRenewal())
+  }, [owner, readRenewal])
+  // Apple's sheet to cancel or turn the plan back on: when it closes, read both answers again
+  const manage = useCallback(async () => {
+    await store.openManageSubscriptions()
+    void readRenewal()
+    void qc.invalidateQueries({ queryKey: keyRef.current })
+  }, [readRenewal, qc])
+
   /**
    * Buys a product for the signed-in account. Resolves { ok } | { cancelled } | { deferred } |
    * { otherAccount } | { later } | { error }.
@@ -566,7 +591,9 @@ export function SubscriptionProvider({ children }) {
         purchase,
         restore,
         appleIdTaken,
-        manage: store.openManageSubscriptions,
+        manage,
+        // When the plan ends because auto-renew is off (Settings, the paywall, Home's last days)
+        endsAt: owner ? endsAt(subscription, deviceWillRenew) : null,
         syncPaused,
       }}
     >
