@@ -68,10 +68,12 @@ function useProviderSignInState() {
 
   // An account that never confirmed its email gets a session too: it goes on to the code step.
   const finish = async (session) => {
-    await begin(session)
+    // The user chose to stay out (another account's data on this iPhone): nothing more happens
+    if (!(await begin(session))) return false
     haptics.success()
     if (session.user?.emailVerified === false) router.replace('/auth/verify')
     else leave(session.user?.name)
+    return true
   }
 
   // account_exists_link_required: can that account sign in some way here to link this token?
@@ -117,7 +119,7 @@ function useProviderSignInState() {
     const signedIn = (session.user?.email ?? '').trim().toLowerCase()
     if (session.created || !tokenOwner || tokenOwner !== signedIn) {
       setLink(null)
-      await finish(session)
+      if (!(await finish(session))) return
       Toast.show({ type: 'info', text1: t.linkFailedTitle(name), text2: t.linkOtherAccount(name) })
       return
     }
@@ -125,7 +127,7 @@ function useProviderSignInState() {
     try {
       const { user } = await withRetries(() => linkIdentity({ provider, ...credential, locale: language }, session.accessToken))
       setLink(null)
-      await finish({ ...session, user: user ?? session.user })
+      if (!(await finish({ ...session, user: user ?? session.user }))) return
       Toast.show({ type: 'success', text1: t.linkedTitle(name), text2: t.linkedSub(name) })
     } catch (e) {
       if (e?.code === 'invalid_token' || e?.code === 'busy') {
@@ -144,7 +146,7 @@ function useProviderSignInState() {
         return
       }
       setLink(null)
-      await finish(session)
+      if (!(await finish(session))) return
       Toast.show({ type: 'info', text1: t.linkFailedTitle(name), text2: authErrorMessage(e, t, { provider }) })
     }
   }

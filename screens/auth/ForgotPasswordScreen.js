@@ -52,7 +52,7 @@ const ForgotPasswordScreen = () => {
     resetReady &&
     run(async () => {
       const session = await resetPassword({ email: email.trim(), code: code.trim(), newPassword: password })
-      await begin(session)
+      if (!(await begin(session))) return
       haptics.success()
       leave(session.user?.name)
     })

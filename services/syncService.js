@@ -1344,19 +1344,94 @@ export async function wipeLocalData() {
   clearCapture()
 }
 
-// Another account logs in on this device: drop what belongs to the previous one
-// (everything that was synced or waiting to sync) and keep rows created without
-// a session, which pushLocalOnly then uploads to the new account.
-export async function dropOtherAccountData() {
+// ─── Another account signs in on this device ─────────────────────────────────
+// What it finds of the previous account is in two kinds. Rows that reached the cloud (they have a
+// backendId) are still there under that account: they leave the device. Rows that never went up
+// (no backendId: made without a session, saved without Pro, rejected, or offline) exist nowhere
+// else, so they are never deleted without asking (authContext.startSession asks).
+
+// What never went up, by kind. Transactions are what the prompt names; accounts and categories
+// only when there is no transaction.
+export async function countNeverUploaded() {
+  const row = await queryOneSQL(
+    `SELECT
+       (SELECT COUNT(*) FROM transactions WHERE backendId IS NULL) AS transactions,
+       (SELECT COUNT(*) FROM accounts WHERE backendId IS NULL) AS accounts,
+       (SELECT COUNT(*) FROM custom_categories WHERE backendId IS NULL) AS categories`
+  )
+  return { transactions: row?.transactions ?? 0, accounts: row?.accounts ?? 0, categories: row?.categories ?? 0 }
+}
+
+// Turns what never went up into rows made without a session, which pushLocalOnly uploads to the
+// account signing in, with what they need to go up whole: their account and custom category, and
+// the other half of a transfer, even when those reached the previous account's cloud (they go up
+// as copies; the balance stays as the user saw it). A row the server may already know by its id
+// (it had a backendId, or its create went out with no answer) gets a new one: the server keeps
+// each clientId once, for whichever account sent it first.
+async function keepNeverUploaded(tx) {
+  // The other half of a transfer goes with its half. A copy is marked createSent = 1: the server
+  // knows its id, so it gets a new one below.
+  await tx.run(
+    `UPDATE transactions SET backendId = NULL, createSent = 1
+     WHERE backendId IS NOT NULL AND transferId IN
+       (SELECT transferId FROM transactions WHERE backendId IS NULL AND transferId IS NOT NULL)`
+  )
+  await tx.run(
+    `UPDATE accounts SET backendId = NULL, createSent = 1
+     WHERE backendId IS NOT NULL AND id IN (SELECT accountId FROM transactions WHERE backendId IS NULL)`
+  )
+  await tx.run(
+    `UPDATE custom_categories SET backendId = NULL, createSent = 1
+     WHERE backendId IS NOT NULL AND id IN
+       (SELECT customCategoryId FROM transactions WHERE backendId IS NULL AND customCategoryId IS NOT NULL)`
+  )
+  // From here on every row to keep has no backendId. Those the server may know by id get a new one.
+  for (const { id } of await tx.query('SELECT id FROM accounts WHERE backendId IS NULL AND createSent = 1')) {
+    const fresh = generateId()
+    await tx.run('UPDATE accounts SET id = ? WHERE id = ?', [fresh, id])
+    await tx.run('UPDATE transactions SET accountId = ? WHERE accountId = ?', [fresh, id])
+  }
+  for (const { id } of await tx.query('SELECT id FROM custom_categories WHERE backendId IS NULL AND createSent = 1')) {
+    const fresh = generateId()
+    await tx.run('UPDATE custom_categories SET id = ? WHERE id = ?', [fresh, id])
+    await tx.run('UPDATE transactions SET customCategoryId = ? WHERE customCategoryId = ?', [fresh, id])
+  }
+  for (const { id } of await tx.query('SELECT id FROM transactions WHERE backendId IS NULL AND createSent = 1')) {
+    await tx.run('UPDATE transactions SET id = ? WHERE id = ?', [generateId(), id])
+  }
+  for (const table of ['accounts', 'transactions', 'custom_categories']) {
+    await tx.run(`UPDATE ${table} SET syncStatus = 'local', createSent = 0 WHERE backendId IS NULL`)
+  }
+}
+
+// Clears the previous account's data for the one signing in. `neverUploaded`: 'keep' moves what
+// never went up to the new account (keepNeverUploaded); 'discard' deletes it too, only once the
+// user chose that. What reached the cloud always goes.
+export async function dropOtherAccountData(neverUploaded = 'keep') {
   cancelSync()
-  await exclusive(async () => {
-    await runSQL('DELETE FROM sync_queue')
-    await runSQL('DELETE FROM sync_tombstones')
-    await runSQL("DELETE FROM accounts WHERE syncStatus != 'local'")
-    await runSQL("DELETE FROM transactions WHERE syncStatus != 'local'")
-    await runSQL("DELETE FROM custom_categories WHERE syncStatus != 'local'")
-    await runSQL('UPDATE transactions SET customCategoryId = NULL WHERE customCategoryId NOT IN (SELECT id FROM custom_categories)')
-  })
+  await exclusive(() => inTransaction(async (tx) => {
+    if (neverUploaded === 'keep') await keepNeverUploaded(tx)
+    const gone = neverUploaded === 'keep' ? 'WHERE backendId IS NOT NULL' : ''
+    await tx.run('DELETE FROM sync_queue')
+    await tx.run('DELETE FROM sync_tombstones')
+    await tx.run(`DELETE FROM transactions ${gone}`)
+    await tx.run(`DELETE FROM accounts ${gone}`)
+    await tx.run(`DELETE FROM custom_categories ${gone}`)
+    await tx.run('UPDATE transactions SET customCategoryId = NULL WHERE customCategoryId NOT IN (SELECT id FROM custom_categories)')
+  }))
+}
+
+// What signing in does with the previous account's data. `ask(counts)` is called only when
+// something never went up, and answers 'keep', 'discard', or null to stay out. Returns false when
+// the user chose to stay out: then nothing on the device changed.
+export async function switchAccountData(ask) {
+  // Unreadable (it never is in practice): keep it, which loses nothing
+  const counts = await countNeverUploaded().catch(() => null)
+  const found = !!counts && counts.transactions + counts.accounts + counts.categories > 0
+  const choice = found ? await ask(counts) : 'keep'
+  if (choice !== 'keep' && choice !== 'discard') return false
+  await dropOtherAccountData(choice)
+  return true
 }
 
 // ─── Sending changes right away (after each save) ─────────────────────────────

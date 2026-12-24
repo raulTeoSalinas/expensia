@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useRef } from 'r
 import { useQueryClient } from '@tanstack/react-query'
 import * as authService from '../services/authService'
 import { fetchUser, refreshTokens } from '../services/apiService'
-import { dropOtherAccountData, initialSync, isSyncPaused, pauseSync, syncAll, wipeLocalData } from '../services/syncService'
+import { initialSync, isSyncPaused, pauseSync, switchAccountData, syncAll, wipeLocalData } from '../services/syncService'
 import { fetchSubscription, hasPro, subscriptionKey } from '../services/subscriptionService'
 import Toast from 'react-native-toast-message'
 import { es, en } from '../utils/languages'
@@ -159,17 +159,35 @@ export function AuthContextProvider({ children }) {
     })
   }, [isLoggedIn])
 
-  // Every way in (password, Apple, sign-up, a verified email, a password reset) ends here
-  // with the API's session: { user, accessToken, refreshToken }. The account has no language
-  // of its own, so the screen that signs in says which one to greet in. `onboarding`: a new
-  // account with no profile on the device yet, which the onboarding will create.
+  // Another account's data is on the device. What it never uploaded exists nowhere else, so the
+  // user decides: 'keep' (it goes up to this account), 'discard', or null to stay signed out.
+  function askNeverUploaded(counts, language) {
+    const t = (language === 'en' ? en : es).accountSwitch
+    return new Promise((resolve) => {
+      showAlert(t.title(counts), t.body, [
+        { text: t.keep, onPress: () => resolve('keep') },
+        { text: t.discard, style: 'destructive', onPress: () => resolve('discard') },
+        { text: t.cancel, style: 'cancel', onPress: () => resolve(null) },
+      ], { cancelable: true, onDismiss: () => resolve(null) })
+    })
+  }
+
+  // Every way in (password, Apple, sign-up, a verified email, a password reset, saving an
+  // invisible account) ends here with the API's session: { user, accessToken, refreshToken }.
+  // The account has no language of its own, so the screen that signs in says which one to greet
+  // in. `onboarding`: a new account with no profile on the device yet, which the onboarding will
+  // create. Returns false when the user chose to stay out (nothing was stored or changed).
   async function startSession(session, { language, onboarding = false } = {}) {
     const { user, accessToken, refreshToken } = session
-    if (onboarding) await markOnboarding(user.id)
-    // Data left by a different account (its session expired without a logout) must
-    // not be uploaded to this one. Rows created without a session stay and go up.
+    // Data left by a different account (its session ended without a logout): what reached its
+    // cloud leaves the device. What never went up is never deleted without asking.
     const owner = await authService.getDataOwner().catch(() => null)
-    if (owner && owner !== String(user.id)) await dropOtherAccountData()
+    if (owner && owner !== String(user.id)) {
+      if (!(await switchAccountData((counts) => askNeverUploaded(counts, language)))) return false
+      // The lists on screen still show the previous account's rows
+      qc.invalidateQueries()
+    }
+    if (onboarding) await markOnboarding(user.id)
     await authService.setDataOwner(user.id)
     await authService.saveTokens(accessToken, refreshToken)
     await authService.saveBackendUser(user)
@@ -191,12 +209,13 @@ export function AuthContextProvider({ children }) {
 
     // Until the email is verified the API refuses data routes, so syncing would only fail.
     // The verify screen calls back here with the verified session.
-    if (user?.emailVerified === false) return
+    if (user?.emailVerified === false) return true
 
     // The sign-in screen closes now: with thousands of rows the sync takes a while, so it runs
     // in the background behind a "Syncing…" indicator (useSyncing) and the app stays usable.
     const t = (language === 'en' ? en : es).toast
     void syncAfterSignIn(user.id, t)
+    return true
   }
 
   /**
