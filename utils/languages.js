@@ -987,8 +987,10 @@ export const es = {
     },
     // Home's one-time card after the 10th expense typed by hand (never had Pro)
     tenthExpense: {
-        body: 'Llevas 10 gastos. Dicta el siguiente con ExpensIA.',
-        action: 'Probar ExpensIA',
+        // The body ends in the ExpensIA wordmark: lead + mark + end (the label spells it out)
+        lead: 'Llevas 10 gastos. Dicta el siguiente con ',
+        end: '.',
+        action: 'Probar',
         hide: 'Cerrar',
     },
     // Pay first, account later: Pro bought without an account (an invisible one) and saving it
@@ -2003,8 +2005,9 @@ export const en = {
         close: 'Close',
     },
     tenthExpense: {
-        body: "That's 10 expenses. Dictate the next one with ExpensAI.",
-        action: 'Try ExpensAI',
+        lead: "That's 10 expenses. Dictate the next one with ",
+        end: '.',
+        action: 'Try it',
         hide: 'Close',
     },
     guest: {
