@@ -995,7 +995,7 @@ export const es = {
     guest: {
         saveStep: 'Ya eres Pro',
         welcomeAction: { title: 'Guarda tu cuenta', body: 'Para respaldar y usar el chat' },
-        deleteSub: 'Borra tu compra sin cuenta del servidor; tus gastos se quedan aquí',
+        deleteSub: 'Tus gastos se quedan en este iPhone',
         deleteBody: 'Se borra del servidor tu Pro sin cuenta. Tus gastos se quedan en este iPhone. Apple sigue cobrando la suscripción: para dejar de pagar, cancélala en Gestionar suscripción.',
         saveStepLater: 'Expensia Pro',
         saveTitle: 'Guarda tu ',
@@ -2010,7 +2010,7 @@ export const en = {
     guest: {
         saveStep: "You're Pro",
         welcomeAction: { title: 'Save your account', body: 'To back up and use the chat' },
-        deleteSub: 'Removes your purchase without an account from the server; your expenses stay here',
+        deleteSub: 'Your expenses stay on this iPhone',
         deleteBody: "Your Pro without an account is removed from the server. Your expenses stay on this iPhone. Apple keeps charging the subscription: to stop paying, cancel it in Manage subscription.",
         saveStepLater: 'Expensia Pro',
         saveTitle: 'Save your ',
