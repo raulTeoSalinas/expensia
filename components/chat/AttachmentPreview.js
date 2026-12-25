@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ActivityIndicator, Modal, Platform, ScrollView, useWindowDimensions, View } from 'react-native'
-import { WebView } from 'react-native-webview'
+import { ActivityIndicator, Modal, Platform, ScrollView, TurboModuleRegistry, useWindowDimensions, View } from 'react-native'
 import { Image } from 'expo-image'
 import * as FileSystem from 'expo-file-system/legacy'
 import * as Sharing from 'expo-sharing'
@@ -14,6 +13,11 @@ import { whileSystemUI } from '../../services/appLock'
 import { showAlert } from '@utils/keyboard'
 import haptics from '@utils/haptics'
 import { space } from '@theme/tokens'
+
+// The PDF view, only on an iOS build that has react-native-webview's native side: importing it
+// without that throws (it asks for RNCWebViewModule at once), which would take the chat down on
+// a dev client or build from before the module. Without it, the PDF shows its card.
+const WebView = Platform.OS === 'ios' && TurboModuleRegistry.get('RNCWebViewModule') ? require('react-native-webview').WebView : null
 
 // What the share sheet is told the file is: it offers "Guardar imagen" for a photo and
 // "Guardar en Archivos" for both
@@ -158,9 +162,9 @@ function ZoomableImage({ attachment, label }) {
 // The whole PDF, every page, scrolling from one to the next and zooming with a pinch: iOS draws it
 // in a web view (WKWebView, the same PDF view Safari and Files use, which draws pages as they
 // come into view, so a long statement opens at once). Android's web view doesn't draw PDFs: there,
-// and if iOS can't open it, the file's card and the way to Descargar.
+// on a build without the module, and if iOS can't open it, the file's card and the way to Descargar.
 function PdfDocument({ attachment, t, colors }) {
-  const [failed, setFailed] = useState(Platform.OS !== 'ios')
+  const [failed, setFailed] = useState(!WebView)
   const [loading, setLoading] = useState(true)
   if (failed) {
     return (
