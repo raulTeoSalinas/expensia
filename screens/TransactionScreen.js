@@ -33,10 +33,10 @@ import { QK, useAccounts, useTransaction, useCustomCategories } from '@hooks/que
 import { pendingFormOpened } from '../services/applePayCapture'
 import { matchesId } from '../services/aiContext'
 import { endActivities } from '../modules/expensia-capture'
-import Category, { PICKABLE_CATEGORIES, isAdjustmentCategory } from '@utils/category'
+import Category, { PICKABLE_CATEGORIES, UNCATEGORIZED_ICON, isAdjustmentCategory } from '@utils/category'
 import { sortAccountsByName } from '@utils/sortAccountsByName'
 import { sortCategoriesByDisplayName } from '@utils/sortCategoriesByDisplayName'
-import { accountColorMap, accountInk, categoryColor, categoryInk, inkOn, palette } from '@theme/colors'
+import { accountColorMap, accountInk, categoryColor, categoryInk, inkOn } from '@theme/colors'
 import AccountTile from '@components/AccountTile'
 import TransferDetail from '@components/TransferDetail'
 import AdjustmentDetail from '@components/AdjustmentDetail'
@@ -515,7 +515,8 @@ const TransactionScreen = () => {
     const title = idTransactionClicked
         ? (isIncome ? t.editIncome : t.editExpense)
         : (isIncome ? t.newIncome : t.newExpense)
-    const categoryName = selectedCategory ? (lang === 'en' ? selectedCategory.nameEN : selectedCategory.nameES) : '—'
+    // No category yet (saved by the MCP, ExpensIA's chat or the screenshot review, or an Apple Pay payment): says so
+    const categoryName = selectedCategory ? (lang === 'en' ? selectedCategory.nameEN : selectedCategory.nameES) : strings.uncategorized.name
 
     // A transfer or card payment isn't edited here: its two halves go together (TransferDetail)
     if (existingTx && isTransferCategory(existingTx.globalCategoryId)) {
@@ -656,9 +657,9 @@ const TransactionScreen = () => {
                     index={2}
                     label={t.categoryLabel}
                     value={categoryName}
-                    icon={selectedCategory?.icon || 'shape-outline'}
-                    iconColor={selectedCategory ? categoryColor(selectedCategory) : (isIncome ? colors.incomeFill : colors.expenseFill)}
-                    iconInk={selectedCategory ? categoryInk(selectedCategory) : (isIncome ? colors.onTint : palette.white)}
+                    icon={selectedCategory ? selectedCategory.icon || 'shape-outline' : UNCATEGORIZED_ICON}
+                    iconColor={selectedCategory ? categoryColor(selectedCategory) : colors.uncategorized}
+                    iconInk={selectedCategory ? categoryInk(selectedCategory) : inkOn(colors.uncategorized)}
                     onPress={() => setModalSelectCategoryVisible(true)}
                 />
                 <Rule />

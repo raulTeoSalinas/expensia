@@ -1,15 +1,15 @@
-import { use, useMemo, useState } from 'react'
+import { use, useEffect, useMemo, useState } from 'react'
 import { ActivityIndicator, SectionList, View } from 'react-native'
-import { Stack } from 'expo-router'
+import { Stack, useLocalSearchParams } from 'expo-router'
 import SegmentedControl from '@expo/ui/community/segmented-control'
 import Text from '@components/Text'
 import SettingsButton from '@components/SettingsButton'
 import TransactionCard, { useAccountBadges } from '@components/TransactionCard'
-import { isUncountedCategory } from '@utils/category'
+import { UNCATEGORIZED_ID, isUncountedCategory } from '@utils/category'
 import FilterSheet, { DEFAULT_FILTERS, countActiveFilters } from '@components/FilterSheet'
 import { Icon, Money, screenBackground } from '@components/ui'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
-import { useAccounts, useCustomCategories, useFilteredTransactions, useTransactionSearch, useTransactions } from '@hooks/queries'
+import { lastDayOfMonthIso, useAccounts, useCustomCategories, useFilteredTransactions, useTransactionSearch, useTransactions } from '@hooks/queries'
 import { formatDayHeader, groupByDay } from '@utils/dates'
 import haptics from '@utils/haptics'
 import { useColors } from '@context/themeContext'
@@ -34,6 +34,14 @@ const TransactionsScreen = () => {
   const [search, setSearch] = useState('')
   const [filters, setFilters] = useState(DEFAULT_FILTERS)
   const [filterVisible, setFilterVisible] = useState(false)
+
+  // From Resumen's "3 gastos sin categoría · Categorizar": that month's movements with no category.
+  // `at` changes on every tap, so a second tap applies the filter again after it was cleared.
+  const { uncategorized, at } = useLocalSearchParams()
+  useEffect(() => {
+    if (typeof uncategorized !== 'string' || !/^\d{4}-\d{2}$/.test(uncategorized)) return
+    setFilters({ ...DEFAULT_FILTERS, categoryId: UNCATEGORIZED_ID, dateFrom: `${uncategorized}-01`, dateTo: lastDayOfMonthIso(uncategorized) })
+  }, [uncategorized, at])
 
   const { data: customCats = [] } = useCustomCategories()
   const { data: accounts = [] } = useAccounts()
@@ -172,6 +180,7 @@ const TransactionsScreen = () => {
         customCats={customCats}
         accounts={accounts}
         strings={strings.filterSheet}
+        uncategorizedLabel={strings.uncategorized.name}
         language={lang}
       />
     </>
