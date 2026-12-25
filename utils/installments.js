@@ -191,3 +191,25 @@ export function cardInstallments(plans, cutoffDay, dueDay, today) {
 export const canHavePlan = ({ type, account, globalCategoryId, transferId }) =>
   type === 'e' && !!account?.isCC && !transferId &&
   !['transfer_out', 'transfer_in', 'adjustment_in', 'adjustment_out'].includes(globalCategoryId)
+
+// A statement's days for its card, from /bank-parse's `statement { cutoffDate, dueDate }`
+// (YYYY-MM-DD each, or null): { cutoffDay, dueDay }, or null when it doesn't print a cutoff date.
+const dayOfIso = (date) => {
+  const m = typeof date === 'string' ? date.match(/^\d{4}-\d{2}-(\d{2})$/) : null
+  const day = m ? Number(m[1]) : null
+  return isValidDay(day) ? day : null
+}
+export function statementDays(statement) {
+  const cutoffDay = dayOfIso(statement?.cutoffDate)
+  return cutoffDay ? { cutoffDay, dueDay: dayOfIso(statement?.dueDate) } : null
+}
+
+// A statement row's plan, from /bank-parse (`installments`, and `installmentAmount` only with
+// interest): { installments, installmentAmount }, or null when it has none or doesn't fit the price.
+export function importedPlan({ installments, installmentAmount }, price) {
+  const months = Number(installments)
+  if (!isValidInstallments(months)) return null
+  const typed = installmentAmount != null ? Number(installmentAmount) : null
+  const monthly = typed != null && isValidInstallmentAmount(Number(price), months, typed) ? storedInstallmentAmount(Number(price), months, typed) : null
+  return { installments: months, installmentAmount: monthly }
+}

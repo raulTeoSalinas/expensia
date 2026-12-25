@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url'
 const root = path.resolve(import.meta.dirname, '..')
 const {
   baseInstallment, cardInstallments, dueDateAfter, firstStatement, hasPendingPayments, isValidInstallmentAmount,
-  latestStatement, planSummary, statementDate,
+  importedPlan, latestStatement, planSummary, statementDate, statementDays,
 } = await import(pathToFileURL(path.join(root, 'utils/installments.js')).href)
 
 let failures = 0
@@ -183,6 +183,26 @@ scenario('Only a plan with payments to go keeps the cutoff day', () => {
   eq(hasPendingPayments(plan('2025-01-10', 1200, 3), CUTOFF, TODAY), false, 'finished')
   eq(hasPendingPayments(plan('2026-10-14', 12000, 12, { installmentsSettledAt: '2026-12-20' }), CUTOFF, TODAY), false, 'settled')
   eq(hasPendingPayments(plan('2026-10-14', 12000, 12), null, TODAY), false, 'no cutoff day')
+})
+
+scenario("A statement's dates as its card's days (/bank-parse)", () => {
+  const both = statementDays({ cutoffDate: '2026-11-15', dueDate: '2026-12-05' })
+  eq(both?.cutoffDay, 15, 'cutoff 15')
+  eq(both?.dueDay, 5, 'due 5')
+  eq(statementDays({ cutoffDate: '2026-11-30', dueDate: null })?.dueDay, null, 'no due date')
+  eq(statementDays({ cutoffDate: null, dueDate: '2026-12-05' }), null, 'no cutoff date: nothing')
+  eq(statementDays(null), null, 'no statement')
+  eq(statementDays({ cutoffDate: '2026-11-15T00:00:00Z' }), null, 'not YYYY-MM-DD')
+})
+
+scenario("A statement row's plan", () => {
+  eq(importedPlan({ installments: 12 }, 12000)?.installments, 12, '12 MSI')
+  eq(importedPlan({ installments: 12 }, 12000)?.installmentAmount, null, 'no interest: automatic')
+  eq(importedPlan({ installments: 12, installmentAmount: 1150 }, 12000)?.installmentAmount, 1150, 'with interest keeps it')
+  eq(importedPlan({ installments: 3, installmentAmount: 333.34 }, 1000)?.installmentAmount, null, 'within a cent: automatic')
+  eq(importedPlan({ installments: 12, installmentAmount: 13000 }, 12000)?.installmentAmount, null, 'over the price: automatic')
+  eq(importedPlan({ installments: 1 }, 500), null, '1 month: none')
+  eq(importedPlan({}, 500), null, 'no plan')
 })
 
 console.log(failures ? `\n${failures} failure(s) in ${cases} cases` : `\nAll ${cases} cases pass`)

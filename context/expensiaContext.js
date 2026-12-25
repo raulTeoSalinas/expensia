@@ -581,20 +581,32 @@ const ExpensiaContextProvider = ({ children }) => {
   }
 
   // Bulk insert (bank screenshot flow): one balance update, one invalidation, one toast.
-  async function addTransactionsBulk(items, accountId) {
+  // A statement's rows may carry a plan (`item.plan`, /bank-parse's installments) and the card its
+  // days (`days`, the statement's cutoff for a card without one): the days are written and staged
+  // first, so the card's cutoff reaches the server before the purchases a meses.
+  async function addTransactionsBulk(items, accountId, { days = null } = {}) {
     let inserted = []
+    let daysSet = false
     try {
       // All the rows and the balance land together, or none of them
       await withBalance(async (tx) => {
+        if (days) {
+          const set = await writeCardDays(tx, accountId, days)
+          if (isLoggedIn) await stageChange(tx, 'account', 'UPDATE', accountId, set)
+          daysSet = true
+        }
+        const account = items.some((i) => i.plan) ? await tx.queryOne('SELECT isCC, cutoffDay FROM accounts WHERE id = ?', [accountId]) : null
         const rows = []
         for (const item of items) {
           const id = generateId()
           const parsed = parseFloat(item.amount)
+          const [installments, installmentAmount] = planValues(item.plan, { type: item.type, amount: parsed, account, globalCategoryId: item.globalCategoryId })
           await tx.run(
-            `INSERT INTO transactions (id, type, amount, date, description, accountId, globalCategoryId, customCategoryId, syncStatus)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO transactions (id, type, amount, date, description, accountId, globalCategoryId, customCategoryId,
+               installments, installmentAmount, syncStatus)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [id, item.type, parsed, item.date, item.description ?? null, accountId,
-             item.globalCategoryId ?? null, item.customCategoryId ?? null, isLoggedIn ? 'pending' : 'local']
+             item.globalCategoryId ?? null, item.customCategoryId ?? null, installments, installmentAmount, isLoggedIn ? 'pending' : 'local']
           )
           rows.push({ ...item, id, amount: parsed })
           if (isLoggedIn) await stageChange(tx, 'transaction', 'CREATE', id)
@@ -609,8 +621,11 @@ const ExpensiaContextProvider = ({ children }) => {
       void noteSaves(inserted.length)
 
       if (isLoggedIn) {
-        // One run for all of them, behind the save
-        sendChange('transaction', inserted.map(t => t.id), invalidateTransactionQueries)
+        // One run for all of them, behind the save: the queue goes in order, the card's days first
+        sendChange('transaction', inserted.map(t => t.id), () => {
+          invalidateTransactionQueries()
+          if (daysSet) invalidateAccountQueries()
+        })
       } else {
         showToast(null, false, logout, toastT())
       }

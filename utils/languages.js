@@ -482,6 +482,19 @@ export const es = {
         typeIncome: "Ingreso",
         accountLabel: "Cuenta",
         severalAccounts: "Varias cuentas",
+        // Purchases a meses from a statement (/bank-parse)
+        planOff: "Sin meses",
+        planToggleA11y: (tag, on) => on ? `${tag}. Toca para guardarla sin meses` : `Sin meses. Toca para guardarla a ${tag}`,
+        plansTitle: (n) => n === 1 ? "1 compra a meses" : `${n} compras a meses`,
+        plansCutoff: (card, days) => days.dueDay
+            ? `El estado de cuenta dice que ${card} corta el día ${days.cutoffDay} y se paga el ${days.dueDay}. Lo guardamos en la tarjeta con las compras.`
+            : `El estado de cuenta dice que ${card} corta el día ${days.cutoffDay}. Lo guardamos en la tarjeta con las compras.`,
+        plansPicked: (card, days) => `${card} corta el día ${days.cutoffDay}. Lo guardamos en la tarjeta con las compras.`,
+        plansNoCutoff: (card) => `${card} no tiene día de corte: sin él, estas compras se guardan como gastos normales.`,
+        plansChange: "Cambiar",
+        plansSkip: "No guardarlo",
+        plansSetCutoff: "Poner día de corte",
+        plansNotCard: "Esta cuenta no es tarjeta de crédito: las compras se guardan sin meses.",
     },
     transactionScreen: {
         adjustment: {
@@ -1886,6 +1899,19 @@ export const en = {
         typeIncome: "Income",
         accountLabel: "Account",
         severalAccounts: "Several accounts",
+        // Purchases in installments from a statement (/bank-parse)
+        planOff: "No installments",
+        planToggleA11y: (tag, on) => on ? `${tag}. Tap to save it without installments` : `No installments. Tap to save it in ${tag}`,
+        plansTitle: (n) => n === 1 ? "1 purchase in installments" : `${n} purchases in installments`,
+        plansCutoff: (card, days) => days.dueDay
+            ? `The statement says ${card} closes on day ${days.cutoffDay} and is due on day ${days.dueDay}. We save it on the card with the purchases.`
+            : `The statement says ${card} closes on day ${days.cutoffDay}. We save it on the card with the purchases.`,
+        plansPicked: (card, days) => `${card} closes on day ${days.cutoffDay}. We save it on the card with the purchases.`,
+        plansNoCutoff: (card) => `${card} has no closing day: without it, these purchases are saved as regular expenses.`,
+        plansChange: "Change",
+        plansSkip: "Don't save it",
+        plansSetCutoff: "Set closing day",
+        plansNotCard: "This account isn't a credit card: the purchases are saved without installments.",
     },
     transactionScreen: {
         adjustment: {

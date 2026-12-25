@@ -537,7 +537,7 @@ export default function IATransactionsScreen() {
       haptics.success()
       router.push({
         pathname: '/batch-review',
-        params: { transactionsKey: stash(result.transactions), accountId: String(bankAccount.id), accountName: bankAccount.name },
+        params: { transactionsKey: stash({ rows: result.transactions, statement: result.statement ?? null }), accountId: String(bankAccount.id), accountName: bankAccount.name },
       })
     } catch (e) {
       if (handlePlanError(e, lang, 'pdf')) return

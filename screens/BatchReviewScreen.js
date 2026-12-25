@@ -9,6 +9,8 @@ import ModalSelectCategory from '@components/ModalSelectCategory'
 import ModalConfirm from '@components/ModalConfirm'
 import ModalSelect from '@components/ModalSelect'
 import AccountTile from '@components/AccountTile'
+import CutoffSheet from '@components/installments/CutoffSheet'
+import PlanTag, { rowPlan } from '@components/installments/PlanTag'
 import { signedAmount } from '@components/AccountSheet'
 import { Button, ColorTile, Glass, HapticPressable, Icon, Money, formatMoney, screenBackground, useKeyboardDone } from '@components/ui'
 import Category from '@utils/category'
@@ -18,6 +20,7 @@ import { ExpensiaContext } from '@context/expensiaContext'
 import { useAccounts, useCustomCategories } from '@hooks/queries'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import { formatDayHeader, formatLocalDate } from '@utils/dates'
+import { canHavePlan, importedPlan, statementDays } from '@utils/installments'
 import { showAlert } from '@utils/keyboard'
 import { matchesId } from '../services/aiContext'
 import { adjustmentDelta, freshLists } from '../services/chatDrafts'
@@ -115,7 +118,9 @@ async function offerStatementAdjustment(statement, statementAccount, draftIds, a
 }
 
 // The review of several transactions at once. The IA screen's bank mode hands over the parsed rows
-// (`transactionsKey`) and an account; every row is saved to it.
+// and the statement's dates (`transactionsKey`: { rows, statement }) and an account; every row is
+// saved to it. A statement's purchase a meses comes with its plan ("12 MSI", tap to save it without
+// months); on a card without a cutoff day the statement's is offered, saved on the card with them.
 //
 // The chat hands over { drafts, statement, onSaved } instead (`batchKey`, services/chatBatch,
 // contrato-chat-imagenes-lotes-pdf.md): each row has a check in place of the trash, and only the
@@ -143,7 +148,10 @@ const BatchReviewScreen = () => {
   const fromChat = batchKey != null
   const handoffKey = fromChat ? batchKey : transactionsKey
   // Read once (a refresh may release it early); drop the handed-off copy when this closes
-  const [handoff] = useState(() => peek(handoffKey) ?? (fromChat ? {} : []))
+  const [handoff] = useState(() => peek(handoffKey) ?? {})
+  // The IA import's rows and its statement's dates (an older handoff was the bare rows)
+  const importRows = fromChat ? NO_DRAFTS : Array.isArray(handoff) ? handoff : handoff.rows ?? NO_DRAFTS
+  const importStatement = fromChat || Array.isArray(handoff) ? null : handoff.statement ?? null
   useEffect(() => () => release(handoffKey), [handoffKey])
   const accountId = accountIdParam != null && /^\d+$/.test(String(accountIdParam)) ? Number(accountIdParam) : accountIdParam
   // The IA import's account, until the user moves the batch to another
@@ -153,7 +161,7 @@ const BatchReviewScreen = () => {
 
   // Resolve backend category ids to local objects once on mount
   const [rows, setRows] = useState(() =>
-    (fromChat ? handoff.drafts ?? NO_DRAFTS : handoff).map((d, i) => {
+    (fromChat ? handoff.drafts ?? NO_DRAFTS : importRows).map((d, i) => {
       const t = fromChat ? d.transaction ?? {} : d
       let category = null
       if (t.globalCategoryId) {
@@ -173,6 +181,9 @@ const BatchReviewScreen = () => {
         // The check when the user set it by hand. From the chat: the draft's id and account
         // (accountPick: a local one picked here), and whether it's a card's payment
         picked: null,
+        // A statement's purchase a meses (the chat's drafts carry none); planOn: the user's choice
+        plan: fromChat ? null : importedPlan(t, t.amount),
+        planOn: true,
         ...(fromChat ? { draftId: String(d.id), accountRef: t.accountId ?? null, accountPick: null, payment: isCardPayment(d) } : {}),
       }
     })
@@ -253,6 +264,7 @@ const BatchReviewScreen = () => {
     haptics.selection()
     if (!fromChat) {
       setBatchAccountId(account.id)
+      setDaysPick(undefined) // days picked here were for the other card
       return
     }
     const next = rows.map((r) => (key == null || r.localKey === key ? { ...r, accountPick: account.id } : r))
@@ -303,6 +315,18 @@ const BatchReviewScreen = () => {
   const chosen = rows.filter(isOn)
   const rowValid = (r) => isValidAmount(r.amountText) && (!fromChat || (!!r.date && !!accountOf(r)))
   const allValid = chosen.length > 0 && chosen.every(rowValid)
+
+  // Purchases a meses (IA import): the checked rows whose plan is on, when the batch goes to a card.
+  // A card without a cutoff day gets the statement's (`daysPick` undefined), ones picked here, or
+  // none (null): without one they're saved as regular expenses, as in the form.
+  const [daysPick, setDaysPick] = useState(undefined)
+  const [cutoffOpen, setCutoffOpen] = useState(false)
+  const canPlan = (r) => !fromChat && !!r.plan && canHavePlan({ type: r.type, account: batchAccount, globalCategoryId: r.category?.isCustom ? null : r.category?.id })
+  const planRows = chosen.filter((r) => canPlan(r) && r.planOn)
+  const needsCutoff = !!batchAccount?.isCC && !batchAccount?.cutoffDay
+  const newDays = needsCutoff ? (daysPick === undefined ? statementDays(importStatement) : daysPick) : null
+  const plansSaved = planRows.length > 0 && (!needsCutoff || !!newDays)
+  const plansOffCard = !fromChat && !!batchAccount && !batchAccount.isCC && chosen.some((r) => r.plan && r.type === 'e')
 
   const netTotal = chosen.reduce((sum, r) => {
     const n = parseFloat(r.amountText)
@@ -369,8 +393,9 @@ const BatchReviewScreen = () => {
         description: r.description?.trim() || null,
         globalCategoryId: r.category && !r.category.isCustom ? r.category.id : null,
         customCategoryId: r.category?.isCustom ? r.category.id : null,
+        plan: plansSaved && canPlan(r) && r.planOn ? r.plan : null,
       }))
-      await addTransactionsBulk(items, batchAccountId)
+      await addTransactionsBulk(items, batchAccountId, { days: plansSaved && needsCutoff ? newDays : null })
       haptics.success()
       router.dismissAll()
     } catch {
@@ -467,6 +492,31 @@ const BatchReviewScreen = () => {
           </Glass>
         ) : null}
 
+        {plansOffCard ? (
+          <Glass radius={radius.xxl} style={{ padding: space.xl }}>
+            <Text variant="subhead" color="secondaryLabel">{strings.plansNotCard}</Text>
+          </Glass>
+        ) : planRows.length && needsCutoff ? (
+          <Glass radius={radius.xxl} style={{ padding: space.xl, gap: space.m }}>
+            <View style={{ gap: space.xs }}>
+              <Text variant="subhead" weight="bold">{strings.plansTitle(planRows.length)}</Text>
+              <Text variant="subhead" color="secondaryLabel">
+                {newDays ? (daysPick ? strings.plansPicked : strings.plansCutoff)(batchAccountName, newDays) : strings.plansNoCutoff(batchAccountName)}
+              </Text>
+            </View>
+            <View style={{ flexDirection: 'row', gap: space.s }}>
+              <MetaChip md={{ sf: 'calendar', md: 'event' }} onPress={() => setCutoffOpen(true)}>
+                {newDays ? strings.plansChange : strings.plansSetCutoff}
+              </MetaChip>
+              {newDays ? (
+                <MetaChip md={{ sf: 'xmark', md: 'close' }} onPress={() => setDaysPick(null)}>
+                  {strings.plansSkip}
+                </MetaChip>
+              ) : null}
+            </View>
+          </Glass>
+        ) : null}
+
         {rows.length === 0 ? (
           <View style={{ alignItems: 'center', gap: space.m, paddingVertical: space.xxxl }}>
             <Icon name="doc.text.magnifyingglass" md="find_in_page" size={44} color={colors.tertiaryLabel} weight="light" />
@@ -528,6 +578,28 @@ const BatchReviewScreen = () => {
                       style={{ flex: 1, ...font('600'), fontSize: 26, lineHeight: 37, letterSpacing: -0.5, fontVariant: ['tabular-nums'], color: valid ? colors.label : colors.danger, paddingVertical: 2 }}
                     />
                   </View>
+                  {canPlan(row) ? (() => {
+                    const tagPlan = rowPlan({ amount: parseFloat(row.amountText) || 0, ...row.plan })
+                    const tag = translation.installments.tag(tagPlan?.months ?? row.plan.installments, !!tagPlan?.withInterest)
+                    return (
+                      <HapticPressable
+                        haptic="selection"
+                        pressScale={0.95}
+                        onPress={() => updateRow(row.localKey, { planOn: !row.planOn })}
+                        accessibilityRole="button"
+                        accessibilityLabel={strings.planToggleA11y(tag, row.planOn)}
+                        style={{ justifyContent: 'center', opacity: row.planOn && on && !plansSaved ? 0.5 : 1 }}
+                      >
+                        {row.planOn ? (
+                          <PlanTag months={tagPlan?.months ?? row.plan.installments} withInterest={!!tagPlan?.withInterest} size="m" />
+                        ) : (
+                          <View style={{ paddingVertical: 7, paddingHorizontal: space.m, borderRadius: radius.capsule, backgroundColor: colors.surfaceStrong }}>
+                            <Text variant="footnote" weight="medium" color="secondaryLabel" numberOfLines={1}>{strings.planOff}</Text>
+                          </View>
+                        )}
+                      </HapticPressable>
+                    )
+                  })() : null}
                   <HapticPressable
                     haptic="none"
                     hitSlop={10}
@@ -636,6 +708,18 @@ const BatchReviewScreen = () => {
         selectedValue={accountRowKey === WHOLE_BATCH ? headerAccount ?? {} : accountRowKey ? accountOf(rows.find((r) => r.localKey === accountRowKey) ?? {}) ?? {} : {}}
         handleSelectedModal={(a) => {
           if (accountRowKey) moveRows(a, accountRowKey === WHOLE_BATCH ? null : accountRowKey)
+        }}
+      />
+      <CutoffSheet
+        visible={cutoffOpen}
+        onClose={() => setCutoffOpen(false)}
+        cardName={batchAccountName}
+        cutoffDay={newDays?.cutoffDay ?? null}
+        dueDay={newDays?.dueDay ?? null}
+        saveLabel={translation.installments.saveDays}
+        onSave={(days) => {
+          setDaysPick(days)
+          setCutoffOpen(false)
         }}
       />
       <ModalConfirm
