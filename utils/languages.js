@@ -1004,7 +1004,6 @@ export const es = {
                 missingTitle: 'Este archivo ya no está en el teléfono',
                 missingBody: 'Expensia no guarda una copia de lo que mandas al chat, y iOS lo borró para liberar espacio. Vuelve a adjuntarlo si lo necesitas.',
                 pdfNoPreview: 'No se puede mostrar este PDF aquí. Descárgalo para verlo completo.',
-                pdfFirstPage: 'Vista previa de la primera página. Descárgalo para verlo completo.',
             },
         },
         // Several drafts at once (services/chatBatch): a card in the chat, reviewed in a sheet
@@ -2331,7 +2330,6 @@ export const en = {
                 missingTitle: "This file isn't on your phone anymore",
                 missingBody: "Expensia doesn't keep a copy of what you send in the chat, and iOS deleted it to free up space. Attach it again if you need it.",
                 pdfNoPreview: "This PDF can't be shown here. Download it to see all of it.",
-                pdfFirstPage: 'A preview of the first page. Download it to see all of it.',
             },
         },
         batch: {

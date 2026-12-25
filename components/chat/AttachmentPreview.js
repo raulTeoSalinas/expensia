@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { ActivityIndicator, Modal, ScrollView, useWindowDimensions, View } from 'react-native'
+import { ActivityIndicator, Modal, Platform, ScrollView, useWindowDimensions, View } from 'react-native'
+import { WebView } from 'react-native-webview'
 import { Image } from 'expo-image'
 import * as FileSystem from 'expo-file-system/legacy'
 import * as Sharing from 'expo-sharing'
@@ -13,9 +14,6 @@ import { whileSystemUI } from '../../services/appLock'
 import { showAlert } from '@utils/keyboard'
 import haptics from '@utils/haptics'
 import { space } from '@theme/tokens'
-
-// A PDF page is paper whatever the theme
-const PAPER = '#ffffff'
 
 // What the share sheet is told the file is: it offers "Guardar imagen" for a photo and
 // "Guardar en Archivos" for both
@@ -49,7 +47,7 @@ async function namedCopy(attachment) {
 
 /**
  * A photo or PDF the user sent in the chat, full screen: Descargar (the share sheet, which saves
- * it to Photos or Files) and Cerrar. Both zoom with a pinch; the PDF shows its first page.
+ * it to Photos or Files) and Cerrar. Both zoom with a pinch; the PDF shows every page.
  * If the file is gone, a clear message instead. `attachment` null: closed.
  */
 export default function AttachmentPreview({ attachment, onClose }) {
@@ -91,7 +89,8 @@ export default function AttachmentPreview({ attachment, onClose }) {
         <StatusBar style={colors.scheme === 'light' ? 'dark' : 'light'} />
         {visible ? (
           <>
-            <View style={{ flex: 1, paddingTop: insets.top + 56, paddingBottom: insets.bottom }}>
+            {/* The PDF's pages scroll on to the screen's bottom edge; the photo and the messages stay above the home bar */}
+            <View style={{ flex: 1, paddingTop: insets.top + 56, paddingBottom: present && attachment.type === 'pdf' ? 0 : insets.bottom }}>
               {present === null ? (
                 <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
                   <ActivityIndicator color={colors.secondaryLabel} />
@@ -101,7 +100,7 @@ export default function AttachmentPreview({ attachment, onClose }) {
               ) : attachment.type === 'image' ? (
                 <ZoomableImage attachment={attachment} label={t.photo} />
               ) : (
-                <PdfPage attachment={attachment} t={t} colors={colors} />
+                <PdfDocument attachment={attachment} t={t} colors={colors} />
               )}
             </View>
             {/* Descargar on the left, the file's name, Cerrar on the right as on the app's sheets */}
@@ -156,14 +155,13 @@ function ZoomableImage({ attachment, label }) {
   )
 }
 
-// The PDF's first page, drawn by expo-image on a white page of its own proportions, zooming like
-// the photo; under it, that the rest is in the download. If it can't be drawn, the file's card.
-// (Every page needs a PDF view, a native module the app doesn't have.)
-function PdfPage({ attachment, t, colors }) {
-  const { width } = useWindowDimensions()
-  const [failed, setFailed] = useState(false)
-  // US Letter until the file says otherwise
-  const [ratio, setRatio] = useState(612 / 792)
+// The whole PDF, every page, scrolling from one to the next and zooming with a pinch: iOS draws it
+// in a web view (WKWebView, the same PDF view Safari and Files use, which draws pages as they
+// come into view, so a long statement opens at once). Android's web view doesn't draw PDFs: there,
+// and if iOS can't open it, the file's card and the way to Descargar.
+function PdfDocument({ attachment, t, colors }) {
+  const [failed, setFailed] = useState(Platform.OS !== 'ios')
+  const [loading, setLoading] = useState(true)
   if (failed) {
     return (
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.m, paddingHorizontal: space.xxl }}>
@@ -177,33 +175,32 @@ function PdfPage({ attachment, t, colors }) {
       </View>
     )
   }
-  const pageWidth = width - space.l * 2
+  // The web view may read only the PDF's own folder
+  const folder = attachment.uri.slice(0, attachment.uri.lastIndexOf('/') + 1)
   return (
     <View style={{ flex: 1 }}>
-      <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: space.l }}
-        maximumZoomScale={4}
-        minimumZoomScale={1}
-        bouncesZoom
-        centerContent
-        showsHorizontalScrollIndicator={false}
-        showsVerticalScrollIndicator={false}
-      >
-        <View style={{ width: pageWidth, aspectRatio: ratio, backgroundColor: PAPER, borderRadius: 4, borderWidth: 1, borderColor: colors.separator, overflow: 'hidden' }}>
-          <Image
-            source={{ uri: attachment.uri }}
-            contentFit="contain"
-            onLoad={(e) => e.source?.width && e.source?.height && setRatio(e.source.width / e.source.height)}
-            onError={() => setFailed(true)}
-            accessibilityLabel={attachment.name}
-            style={{ flex: 1 }}
-          />
+      <WebView
+        source={{ uri: attachment.uri }}
+        originWhitelist={['file://*']}
+        allowFileAccess
+        allowingReadAccessToURL={folder}
+        onLoadEnd={() => setLoading(false)}
+        onError={() => setFailed(true)}
+        onHttpError={() => setFailed(true)}
+        // Nothing in a PDF opens another page in here
+        onShouldStartLoadWithRequest={(req) => req.url.startsWith('file://')}
+        accessibilityLabel={attachment.name}
+        style={{ flex: 1, backgroundColor: colors.background }}
+      />
+      {/* Over the web view until the first pages are drawn */}
+      {loading ? (
+        <View
+          pointerEvents="none"
+          style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background }}
+        >
+          <ActivityIndicator color={colors.secondaryLabel} />
         </View>
-      </ScrollView>
-      <Text variant="footnote" color="secondaryLabel" style={{ textAlign: 'center', paddingHorizontal: space.xxl, paddingBottom: space.m }}>
-        {t.pdfFirstPage}
-      </Text>
+      ) : null}
     </View>
   )
 }
