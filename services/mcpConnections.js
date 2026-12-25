@@ -48,6 +48,10 @@ function fail(res) {
 const server = {
   async list() {
     const res = await callAPI('/api/mcp/connections')
+    // 404: an API without the MCP routes yet (the app can ship before the backend). No route, no
+    // connection could have been made, so it is the empty list, not an error. The route itself
+    // never answers 404 (a missing account is 403 ACCOUNT_REQUIRED).
+    if (res.status === 404) return []
     if (res.errorType) fail(res)
     return res.data?.connections ?? []
   },
