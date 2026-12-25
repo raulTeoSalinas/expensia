@@ -48,6 +48,7 @@ const MAP = {
   'shape-outline': ['square.grid.2x2', 'category'],
   'tag-outline': ['tag.fill', 'sell'],
   'help-circle-outline': ['questionmark.circle', 'help'],
+  help: ['questionmark', 'question_mark'],
   gamepad: ['gamecontroller.fill', 'sports_esports'],
   // Accounts
   bank: ['building.columns.fill', 'account_balance'],

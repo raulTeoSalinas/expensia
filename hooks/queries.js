@@ -1,7 +1,7 @@
 import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { querySQL, queryOneSQL } from '../services/db'
 import Colors from '../constants/colors'
-import Category, { TRANSFER_CATEGORY_IDS, TRANSFER_FILTER_ID, UNCOUNTED_CATEGORY_IDS } from '../utils/category'
+import Category, { TRANSFER_CATEGORY_IDS, TRANSFER_FILTER_ID, UNCATEGORIZED_ID, UNCOUNTED_CATEGORY_IDS } from '../utils/category'
 import { normalizeText } from '@utils/normalizeText'
 
 // For a transfer row: 1 when it is a card payment (either half is in a credit card). A pair finds
@@ -14,6 +14,9 @@ const TRANSFER_IS_CARD = `CASE
 
 // Totals and charts: transfers and balance adjustments are neither spending nor income
 const UNCOUNTED_EXCLUSION = `AND (globalCategoryId IS NULL OR globalCategoryId NOT IN (${UNCOUNTED_CATEGORY_IDS.map(() => '?').join(',')}))`
+
+// Neither a built-in nor a custom category (an empty string counts as none)
+const UNCATEGORIZED_SQL = "NULLIF(t.globalCategoryId, '') IS NULL AND NULLIF(t.customCategoryId, '') IS NULL"
 
 // ─── Query Keys ──────────────────────────────────────────────────────────────
 
@@ -147,6 +150,8 @@ export function useTransactionSearch(text, filters = {}) {
     // "Transferencias": both halves, sent and received
     conditions.push(`t.globalCategoryId IN (${TRANSFER_CATEGORY_IDS.map(() => '?').join(', ')})`)
     params.push(...TRANSFER_CATEGORY_IDS)
+  } else if (categoryId === UNCATEGORIZED_ID) {
+    conditions.push(`(${UNCATEGORIZED_SQL})`)
   } else if (categoryId) {
     conditions.push(categoryIsCustom ? 't.customCategoryId = ?' : 't.globalCategoryId = ?')
     params.push(categoryId)
@@ -197,6 +202,8 @@ export function useFilteredTransactions(filters = {}, { enabled = true } = {}) {
     // "Transferencias": both halves, sent and received
     conditions.push(`t.globalCategoryId IN (${TRANSFER_CATEGORY_IDS.map(() => '?').join(', ')})`)
     params.push(...TRANSFER_CATEGORY_IDS)
+  } else if (categoryId === UNCATEGORIZED_ID) {
+    conditions.push(`(${UNCATEGORIZED_SQL})`)
   } else if (categoryId) {
     conditions.push(categoryIsCustom ? 't.customCategoryId = ?' : 't.globalCategoryId = ?')
     params.push(categoryId)
@@ -356,7 +363,7 @@ export function useMonthCategoryBreakdown(month) {
 
       const rows = await querySQL(
         `SELECT type,
-           COALESCE(globalCategoryId, customCategoryId, 'unknown') AS categoryId,
+           COALESCE(NULLIF(globalCategoryId, ''), NULLIF(customCategoryId, ''), '${UNCATEGORIZED_ID}') AS categoryId,
            SUM(amount) as total
          FROM transactions
          WHERE date >= ? AND date < ?
@@ -366,12 +373,37 @@ export function useMonthCategoryBreakdown(month) {
         [start, next, ...UNCOUNTED_CATEGORY_IDS]
       )
 
+      // Largest first, except "Sin categoría", which always goes last
       const typeI = {}, typeE = {}
-      for (const row of rows) {
+      const ordered = [...rows.filter((r) => r.categoryId !== UNCATEGORIZED_ID), ...rows.filter((r) => r.categoryId === UNCATEGORIZED_ID)]
+      for (const row of ordered) {
         if (row.type === 'i') typeI[row.categoryId] = row.total
         else typeE[row.categoryId] = row.total
       }
       return { typeI, typeE }
+    },
+    staleTime: 0,
+  })
+}
+
+/**
+ * How many expenses and incomes in `month` have no category, for the notice on Resumen. Its key
+ * starts like the breakdown's, so the same invalidation refreshes it.
+ */
+export function useUncategorizedCount(month) {
+  return useQuery({
+    queryKey: ['monthCategoryBreakdown', month, 'uncategorized'],
+    queryFn: async () => {
+      const rows = await querySQL(
+        `SELECT t.type, COUNT(*) AS n
+         FROM transactions t
+         WHERE t.date >= ? AND t.date <= ? AND ${UNCATEGORIZED_SQL}
+         GROUP BY t.type`,
+        [`${month}-01`, lastDayOfMonthIso(month)]
+      )
+      const count = { e: 0, i: 0 }
+      for (const row of rows) if (row.type === 'e' || row.type === 'i') count[row.type] = row.n
+      return count
     },
     staleTime: 0,
   })

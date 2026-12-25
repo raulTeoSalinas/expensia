@@ -42,4 +42,10 @@ export const PICKABLE_CATEGORIES = Category.filter((c) => !c.isTransfer && !c.is
 // The Filters option that shows both halves of every transfer (both transfer categories)
 export const TRANSFER_FILTER_ID = 'transfers'
 
+// A movement with neither a built-in nor a custom category (the MCP, ExpensIA's chat and the
+// screenshot review can save one): the breakdown's key and the Filters option for them
+export const UNCATEGORIZED_ID = 'uncategorized'
+export const UNCATEGORIZED_ICON = 'help'
+export const isUncategorized = (tx) => !tx?.globalCategoryId && !tx?.customCategoryId
+
 export default Category

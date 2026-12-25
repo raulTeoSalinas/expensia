@@ -5,11 +5,11 @@ import Animated, { Easing, FadeIn, FadeOut, LinearTransition } from 'react-nativ
 import Text from '@components/Text'
 import { HapticPressable, Icon, MappedIcon, Money } from '@components/ui'
 import Donut from './Donut'
-import Category from '@utils/category'
+import Category, { UNCATEGORIZED_ICON, UNCATEGORIZED_ID } from '@utils/category'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import { useCustomCategories, usePieChartCategoryTransactions } from '@hooks/queries'
 import { useColors } from '@context/themeContext'
-import { expenseSpectrum, incomeSpectrum, palette, pickedColor } from '@theme/colors'
+import { expenseSpectrum, incomeSpectrum, inkOn, palette, pickedColor } from '@theme/colors'
 import { radius, space } from '@theme/tokens'
 
 /** Text tab with an underline in its own color; replaces the gray segmented control. */
@@ -63,16 +63,20 @@ export default function CategoryBreakdown({ breakdown, month }) {
   const keys = Object.keys(data)
   const values = Object.values(data)
   const total = values.reduce((s, v) => s + v, 0)
-  // The type's ramp by position, except custom categories with a picked color, which keep it
+  // The type's ramp by position, except custom categories with a picked color, which keep it, and
+  // "Sin categoría" (always last), which is a neutral gray off both ramps
   const segmentColors = useMemo(() => {
-    const ramp = spectrum(type, keys.length)
-    return keys.map((key, i) => pickedColor(customCats.find((c) => c.id === key)?.color, type === 'i' ? 'income' : 'expense') ?? ramp[i])
-  }, [type, keys.join('|'), customCats])
+    const ramp = spectrum(type, keys.filter((key) => key !== UNCATEGORIZED_ID).length)
+    return keys.map((key, i) =>
+      key === UNCATEGORIZED_ID ? colors.uncategorized : pickedColor(customCats.find((c) => c.id === key)?.color, type === 'i' ? 'income' : 'expense') ?? ramp[i]
+    )
+  }, [type, keys.join('|'), customCats, colors.scheme])
 
-  const categoryIsCustom = selected ? !Category.some((c) => c.id === selected.key) : false
+  const categoryIsCustom = selected && selected.key !== UNCATEGORIZED_ID ? !Category.some((c) => c.id === selected.key) : false
   const { data: drill = [], isPending } = usePieChartCategoryTransactions(month, type, selected?.key ?? null, categoryIsCustom)
 
   const describe = (key) => {
+    if (key === UNCATEGORIZED_ID) return { name: strings.uncategorized.name, icon: UNCATEGORIZED_ICON }
     const builtIn = Category.find((c) => c.id === key)
     if (builtIn) return { name: lang === 'en' ? builtIn.nameEN : builtIn.nameES, icon: builtIn.icon }
     const custom = customCats.find((c) => c.id === key)
@@ -142,7 +146,7 @@ export default function CategoryBreakdown({ breakdown, month }) {
                         backgroundColor: segmentColors[i],
                       }}
                     >
-                      <MappedIcon name={icon} size={16} color={type === 'e' ? palette.white : colors.onTint} />
+                      <MappedIcon name={icon} size={16} color={key === UNCATEGORIZED_ID ? inkOn(colors.uncategorized) : type === 'e' ? palette.white : colors.onTint} />
                     </View>
                     <Text variant="subhead" weight={expanded ? 'medium' : undefined} numberOfLines={1} style={{ flex: 1 }}>
                       {name}

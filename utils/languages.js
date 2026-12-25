@@ -159,6 +159,14 @@ export const es = {
         title: "Transacciones",
         filters: "Filtros",
     },
+    // Movements without a category (from the MCP, ExpensIA's chat or the screenshot review)
+    uncategorized: {
+        name: "Sin categoría",
+        // "3 gastos sin categoría", "1 ingreso sin categoría", "2 gastos y 1 ingreso sin categoría"
+        notice: (e, i) => [e ? `${e} ${e === 1 ? 'gasto' : 'gastos'}` : null, i ? `${i} ${i === 1 ? 'ingreso' : 'ingresos'}` : null].filter(Boolean).join(' y ') + ' sin categoría',
+        action: "Categorizar",
+        hint: "Muestra los movimientos de este mes que no tienen categoría",
+    },
     pieChartCategory: {
         loadingList: "Cargando…",
         emptyList: "Sin movimientos este mes.",
@@ -1494,6 +1502,12 @@ export const en = {
         emptyHint: "Tap + to record your first transaction.",
         title: "Transactions",
         filters: "Filters",
+    },
+    uncategorized: {
+        name: "No category",
+        notice: (e, i) => [e ? `${e} ${e === 1 ? 'expense' : 'expenses'}` : null, i ? `${i} ${i === 1 ? 'income entry' : 'income entries'}` : null].filter(Boolean).join(' and ') + ' without a category',
+        action: "Categorize",
+        hint: "Shows this month's movements that have no category",
     },
     pieChartCategory: {
         loadingList: "Loading…",

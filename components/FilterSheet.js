@@ -4,7 +4,7 @@ import SegmentedControl from '@expo/ui/community/segmented-control'
 import Text from '@components/Text'
 import { Button, Chip, ChipGroup, FieldLabel, GlassIconButton, HapticPressable, Icon, Sheet } from '@components/ui'
 import { useColors } from '@context/themeContext'
-import Category, { PICKABLE_CATEGORIES, TRANSFER_FILTER_ID } from '@utils/category'
+import Category, { PICKABLE_CATEGORIES, TRANSFER_FILTER_ID, UNCATEGORIZED_ICON, UNCATEGORIZED_ID } from '@utils/category'
 import haptics from '@utils/haptics'
 import { formatDayHeader } from '@utils/dates'
 import getCurrentDate from '@utils/getCurrentDay'
@@ -61,7 +61,7 @@ function DateField({ icon, md, label, value, onPress, lang }) {
   )
 }
 
-export default function FilterSheet({ visible, onClose, filters, onApply, customCats = [], accounts = [], strings, language = 'es' }) {
+export default function FilterSheet({ visible, onClose, filters, onApply, customCats = [], accounts = [], strings, uncategorizedLabel, language = 'es' }) {
   const colors = useColors()
   const [draft, setDraft] = useState(DEFAULT_FILTERS)
   const [dateFromVisible, setDateFromVisible] = useState(false)
@@ -161,6 +161,13 @@ export default function FilterSheet({ visible, onClose, filters, onApply, custom
               icon="bank-transfer"
               selected={draft.categoryId === TRANSFER_FILTER_ID}
               onPress={() => set({ categoryId: TRANSFER_FILTER_ID, categoryIsCustom: false })}
+            />
+            {/* Movements with no category, in any type */}
+            <Chip
+              label={uncategorizedLabel}
+              icon={UNCATEGORIZED_ICON}
+              selected={draft.categoryId === UNCATEGORIZED_ID}
+              onPress={() => set({ categoryId: UNCATEGORIZED_ID, categoryIsCustom: false })}
             />
             {allCategories.map((cat) => (
               <Chip

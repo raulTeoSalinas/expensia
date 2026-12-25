@@ -6,11 +6,11 @@ import SyncStatusIcon from './SyncStatusIcon'
 import AccountTile from './AccountTile'
 import { ColorTile, HapticPressable, Money } from '@components/ui'
 import { useColors } from '@context/themeContext'
-import Category, { isAdjustmentCategory } from '@utils/category'
+import Category, { UNCATEGORIZED_ICON, isAdjustmentCategory } from '@utils/category'
 import { isTransferCategory } from '@utils/transfers'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import { useAccounts } from '@hooks/queries'
-import { accountColorMap, accountInk, categoryColor, flattenOver, palette, pickedColor } from '@theme/colors'
+import { accountColorMap, accountInk, categoryColor, flattenOver, inkOn, palette, pickedColor } from '@theme/colors'
 import { radius, space } from '@theme/tokens'
 
 const CORNERS = {
@@ -66,7 +66,7 @@ const TransactionCard = ({
   const strings = useTranslation()
   const lang = useLanguage()
 
-  const { categoryName, categoryIcon, categoryFill } = useMemo(() => {
+  const { categoryName, categoryIcon, categoryFill, uncategorized } = useMemo(() => {
     if (globalCategoryId) {
       const cat = Category.find((c) => c.id === globalCategoryId)
       return {
@@ -82,8 +82,9 @@ const TransactionCard = ({
         categoryFill: categoryColor({ id: customCategoryId, type, isCustom: true, color: customCategoryColor }),
       }
     }
-    return { categoryName: '', categoryIcon: 'help-circle-outline', categoryFill: colors.surfaceStrong }
-  }, [globalCategoryId, customCategoryId, customCategoryName, customCategoryIcon, customCategoryColor, lang, type, colors.scheme])
+    // No category (the MCP, ExpensIA's chat or the screenshot review can save one like that): says so
+    return { categoryName: strings.uncategorized.name, categoryIcon: UNCATEGORIZED_ICON, categoryFill: colors.uncategorized, uncategorized: true }
+  }, [globalCategoryId, customCategoryId, customCategoryName, customCategoryIcon, customCategoryColor, lang, type, colors.scheme, strings])
 
   const isIncome = type === 'i'
   // A half of a transfer or card payment is neither spent nor earned: neutral arrows, the amount in
@@ -109,7 +110,7 @@ const TransactionCard = ({
           {isTransfer || isAdjustment ? (
             <ColorTile color={colors.surfaceStrong} size={TILE} icon={isTransfer ? 'bank-transfer' : categoryIcon} iconSize={19} ink={colors.label} />
           ) : (
-            <ColorTile color={categoryFill} size={TILE} icon={categoryIcon} iconSize={19} ink={pickedColor(customCategoryId ? customCategoryColor : null, isIncome ? 'income' : 'expense') ? undefined : isIncome ? colors.onTint : palette.white} />
+            <ColorTile color={categoryFill} size={TILE} icon={categoryIcon} iconSize={19} ink={uncategorized ? inkOn(categoryFill) : pickedColor(customCategoryId ? customCategoryColor : null, isIncome ? 'income' : 'expense') ? undefined : isIncome ? colors.onTint : palette.white} />
           )}
           {account ? (
             // The account's name is already in the subtitle, so the badge stays out of the row's label.

@@ -64,6 +64,8 @@ const dark = {
   surfaceStrong: 'rgba(255, 255, 255, 0.09)',
   surfacePressed: 'rgba(255, 255, 255, 0.13)',
   surfaceSolid: palette.petrol800,
+  // A movement without a category: a solid neutral gray, off both the expense and the income ramps
+  uncategorized: '#6e8480',
   separator: 'rgba(255, 255, 255, 0.08)',
   border: 'rgba(255, 255, 255, 0.10)',
   sheetTint: 'rgba(6, 27, 32, 0.6)',
@@ -172,6 +174,7 @@ const light = {
   surfaceStrong: 'rgba(6, 27, 32, 0.06)',
   surfacePressed: 'rgba(6, 27, 32, 0.1)',
   surfaceSolid: '#ffffff',
+  uncategorized: '#a2b1ad',
   separator: 'rgba(6, 27, 32, 0.09)',
   border: 'rgba(6, 27, 32, 0.08)',
   sheetTint: 'rgba(255, 255, 255, 0.6)',

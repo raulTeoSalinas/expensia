@@ -13,6 +13,7 @@ import MonthCalendar from '@components/summary/MonthCalendar'
 import MonthPickerSheet from '@components/summary/MonthPickerSheet'
 import CategoryBreakdown from '@components/summary/CategoryBreakdown'
 import PendingPaymentsNotice from '@components/summary/PendingPaymentsNotice'
+import UncategorizedNotice from '@components/summary/UncategorizedNotice'
 import BackupNotice from '@components/summary/BackupNotice'
 import GuestNotice from '@components/summary/GuestNotice'
 import TenthExpenseNotice from '@components/summary/TenthExpenseNotice'
@@ -383,6 +384,9 @@ const MainScreen = () => {
 
       {/* Apple Pay payments that came in without an account or a category */}
       <PendingPaymentsNotice />
+
+      {/* This month's movements with no category, and the way to categorize them */}
+      <UncategorizedNotice />
 
       {accounts.length > 0 ? <HeroSection accounts={accounts} strings={strings} /> : null}
 
