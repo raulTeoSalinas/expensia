@@ -21,6 +21,7 @@ import {
     MappedIcon,
     Screen,
     formatAmountInput,
+    formatMoney,
     parseAmountInput,
     useKeyboardDoneVisible,
 } from '@components/ui'
@@ -46,6 +47,15 @@ import { useAuth } from '@context/authContext'
 import { useSubscription } from '@context/subscriptionContext'
 import { countManualExpense, TENTH_EXPENSE_QUERY } from '@utils/tenthExpense'
 import { hasPro } from '../services/subscriptionService'
+import InstallmentsField, { draftMonths } from '@components/installments/InstallmentsField'
+import CutoffSheet from '@components/installments/CutoffSheet'
+import PlanCard from '@components/installments/PlanCard'
+import PlanTag from '@components/installments/PlanTag'
+import { showAlert } from '@utils/keyboard'
+import {
+    INSTALLMENT_CHOICES, baseInstallment, canHavePlan, hasPlan, interestOf, isValidInstallmentAmount, isValidInstallments,
+    planSummary, storedInstallmentAmount,
+} from '@utils/installments'
 import { font, space } from '@theme/tokens'
 
 // Editorial spec sheet: each field is a numbered small-caps label over a large value, set
@@ -149,7 +159,7 @@ const TransactionScreen = () => {
     const colors = useColors()
     const params = useLocalSearchParams()
     const route = { params }
-    const { addTransaction, editTransaction, removeTransaction, user } = use(ExpensiaContext)
+    const { addTransaction, editTransaction, removeTransaction, settleInstallments, setCardDays, user } = use(ExpensiaContext)
     const { data: accounts = [] } = useAccounts()
     const { data: customCats = [], isSuccess: customCatsReady } = useCustomCategories()
     const qc = useQueryClient()
@@ -261,6 +271,15 @@ const TransactionScreen = () => {
     const [prefilled, setPrefilled] = useState(false)
     // Whether the account, category or date was picked by hand (the ExpensIA row hides then)
     const [picked, setPicked] = useState(false)
+    // Compras a meses: the form's plan (InstallmentsField), the cutoff sheet when the card has no
+    // cutoff day yet (save waits on it), or when changing it from the plan's detail
+    const [plan, setPlan] = useState({ on: false, months: 12, other: false, otherText: '', monthlyText: '' })
+    const [planError, setPlanError] = useState(null)
+    const [cutoffSheet, setCutoffSheet] = useState(null) // null | 'save' | 'edit'
+    const changePlan = (patch) => {
+        setPlanError(null)
+        setPlan((p) => ({ ...p, ...patch }))
+    }
 
     // Resolved last-used account object for the current type (null if deleted or not set)
     const lastUsedAccount = useMemo(() => {
@@ -357,6 +376,18 @@ const TransactionScreen = () => {
         setText(formatAmountInput(String(existingTx.amount)) ?? String(existingTx.amount))
         setSelectedDate(existingTx.date)
         setTxtDescription(existingTx.description ?? '')
+        if (hasPlan(existingTx)) {
+            const n = Number(existingTx.installments)
+            const typed = existingTx.installmentAmount != null ? Number(existingTx.installmentAmount) : null
+            const withInterest = typed != null && interestOf(Number(existingTx.amount), n, typed) > 0
+            setPlan({
+                on: true,
+                months: INSTALLMENT_CHOICES.includes(n) ? n : 12,
+                other: !INSTALLMENT_CHOICES.includes(n),
+                otherText: INSTALLMENT_CHOICES.includes(n) ? '' : String(n),
+                monthlyText: withInterest ? formatAmountInput(String(typed)) ?? '' : '',
+            })
+        }
 
         const account = accounts.find(a => a.id === existingTx.accountId)
         if (account) setSelectedValue(account)
@@ -418,7 +449,18 @@ const TransactionScreen = () => {
         leave()
     }
 
-    const handleSaveAndGoBack = async () => {
+    // A plan only on an expense in a credit card (not a transfer or an adjustment)
+    const planAllowed = canHavePlan({
+        type: typeTrans,
+        account: selectedValue,
+        globalCategoryId: selectedCategory && !selectedCategory.isCustom ? selectedCategory.id : null,
+    })
+    const planOn = plan.on && planAllowed
+    const formatMoneyText = (n) => formatMoney(n)
+
+    // skipPlan: "Ahora no" on the cutoff sheet saves it as a regular expense; cutoffKnown: the
+    // card's cutoff day was just saved there (the accounts query may not have it yet)
+    const handleSaveAndGoBack = async ({ skipPlan = false, cutoffKnown = !!selectedValue?.cutoffDay } = {}) => {
         if (text === '' || text === '.' || !parseAmountInput(text)) {
             setTxtEmptyLoad(true)
             requestAnimationFrame(() => setTxtEmptyLoad(false))
@@ -437,11 +479,36 @@ const TransactionScreen = () => {
             return
         }
         const amount = text.replace(/,/g, '')
-        setIsSaving(true)
 
         const isGlobalCat = selectedCategory && Category.some(c => c.id === selectedCategory.id)
         const globalCategoryId = isGlobalCat ? selectedCategory.id : null
         const customCategoryId = !isGlobalCat && selectedCategory ? selectedCategory.id : null
+
+        // The plan (compras a meses): checked here, and a card without a cutoff day asks for it
+        // first (the cutoff sheet saves it and comes back here, or saves a regular expense)
+        let planToSave = null
+        if (planOn && !skipPlan) {
+            const n = draftMonths(plan)
+            const price = parseFloat(amount)
+            if (!isValidInstallments(n)) {
+                haptics.error()
+                setPlanError(strings.installments.invalidMonths)
+                return
+            }
+            const typed = plan.monthlyText ? parseAmountInput(plan.monthlyText) : null
+            if (typed != null && !isValidInstallmentAmount(price, n, typed)) {
+                haptics.error()
+                setPlanError(strings.installments.invalidMonthly(formatMoneyText(baseInstallment(price, n)), formatMoneyText(price)))
+                return
+            }
+            if (!cutoffKnown) {
+                haptics.light()
+                setCutoffSheet('save')
+                return
+            }
+            planToSave = { installments: n, installmentAmount: storedInstallmentAmount(price, n, typed) }
+        }
+        setIsSaving(true)
 
         try {
             if (!idTransactionClicked) {
@@ -457,6 +524,7 @@ const TransactionScreen = () => {
                         customCategoryId,
                         description: txtDescription,
                         pendingId,
+                        plan: planToSave,
                     })
                 } catch (e) {
                     // The chat draft was already saved from its card: nothing to add
@@ -486,7 +554,9 @@ const TransactionScreen = () => {
                     date: selectedDate,
                     globalCategoryId,
                     customCategoryId,
-                    description: txtDescription
+                    description: txtDescription,
+                    // Set, changed or taken off here; off too when the row can no longer carry it
+                    plan: planToSave,
                 })
             }
             // Persist last-used account for this type (fire-and-forget, never blocks save)
@@ -569,6 +639,45 @@ const TransactionScreen = () => {
         else router.push({ pathname: '/paywall', params: { source: 'form' } })
     }
 
+    // The saved plan's detail (edit mode): from the row as stored, on its card's cutoff day now
+    const planCard = idTransactionClicked && existingTx && hasPlan(existingTx)
+        ? accounts.find((a) => a.id === existingTx.accountId) ?? null
+        : null
+    // A plan that saving would take off: the row moved to an account that isn't a card, or to income
+    const planDropped = idTransactionClicked && existingTx && hasPlan(existingTx) && !planAllowed
+    // (hidden while it's about to go: only the warning below speaks of it then)
+    const savedPlan = planCard && !planDropped ? planSummary(existingTx, planCard.cutoffDay, getCurrentDate()) : null
+    const settle = () => {
+        haptics.warning()
+        showAlert(strings.installments.settleTitle, strings.installments.settleBody, [
+            { text: strings.installments.cancel, style: 'cancel' },
+            {
+                text: strings.installments.settleConfirm,
+                isPreferred: true,
+                onPress: () => {
+                    settleInstallments(existingTx.id, getCurrentDate()).then(() => haptics.success()).catch(() => {})
+                },
+            },
+        ])
+    }
+    const saveCardDays = async (days) => {
+        const mode = cutoffSheet
+        const card = mode === 'edit' ? planCard : selectedValue
+        if (!card) return
+        try {
+            await setCardDays(card.id, days)
+        } catch {
+            return // the toast said it failed; the sheet stays to try again
+        }
+        setCutoffSheet(null)
+        if (mode === 'save') {
+            setSelectedValue((v) => (v && v.id === card.id ? { ...v, ...days } : v))
+            handleSaveAndGoBack({ cutoffKnown: !!days.cutoffDay })
+        } else {
+            haptics.success()
+        }
+    }
+
     return (
         // The scroll view makes room for the keyboard and brings the focused field above it (the
         // description, on a small phone too). The header's height goes in as padding rather than an
@@ -596,7 +705,7 @@ const TransactionScreen = () => {
                     tintColor={isIncome ? colors.incomeStrong : colors.expenseStrong}
                     disabled={isSaving}
                     accessibilityLabel={t.saveBtn}
-                    onPress={handleSaveAndGoBack}
+                    onPress={() => handleSaveAndGoBack()}
                 />
             </Stack.Toolbar>
 
@@ -606,6 +715,7 @@ const TransactionScreen = () => {
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s }}>
                         <Icon name={isIncome ? 'arrow.down.left' : 'arrow.up.right'} md={isIncome ? 'south_west' : 'north_east'} size={12} color={tone} weight="bold" />
                         <Text variant="caption2" style={{ color: tone, letterSpacing: 1.6, textTransform: 'uppercase' }}>{title}</Text>
+                        {savedPlan ? <PlanTag months={savedPlan.months} withInterest={savedPlan.withInterest} style={{ marginLeft: space.xs }} /> : null}
                     </View>
                 ) : null}
                 <AmountInput
@@ -642,6 +752,17 @@ const TransactionScreen = () => {
                 </View>
             ) : null}
 
+            {savedPlan ? (
+                <PlanCard
+                    summary={savedPlan}
+                    cardName={planCard.name}
+                    cutoffDay={planCard.cutoffDay}
+                    onSettle={settle}
+                    onUndoSettle={() => settleInstallments(existingTx.id, null).then(() => haptics.success()).catch(() => {})}
+                    onEditCutoff={() => setCutoffSheet('edit')}
+                />
+            ) : null}
+
             <View onLayout={(e) => { box.current.fields = e.nativeEvent.layout.y }}>
                 <Field
                     index={1}
@@ -665,6 +786,28 @@ const TransactionScreen = () => {
                 <Rule />
                 <Field index={3} label={t.dateLabel} value={formatDayHeader(selectedDate, lang)} onPress={() => setModalDateVisible(true)} />
                 <Rule />
+                {planAllowed ? (
+                    <>
+                        <InstallmentsField
+                            index={4}
+                            draft={plan}
+                            onChange={changePlan}
+                            price={parseAmountInput(text) || 0}
+                            date={selectedDate}
+                            cutoffDay={selectedValue?.cutoffDay ?? null}
+                            error={planError}
+                        />
+                        <Rule />
+                    </>
+                ) : planDropped ? (
+                    <>
+                        <View style={{ flexDirection: 'row', gap: space.s, paddingVertical: space.l }}>
+                            <Icon name="exclamationmark.triangle.fill" md="warning" size={14} color={colors.warning} />
+                            <Text variant="footnote" weight="medium" style={{ flex: 1 }}>{strings.installments.planDropped}</Text>
+                        </View>
+                        <Rule />
+                    </>
+                ) : null}
                 <View
                     onLayout={(e) => {
                         const { y, height } = e.nativeEvent.layout
@@ -673,7 +816,7 @@ const TransactionScreen = () => {
                     }}
                     style={{ gap: space.s, paddingTop: space.l, paddingBottom: space.l }}
                 >
-                    <FieldLabel index={4} label={t.noteLabel} />
+                    <FieldLabel index={planAllowed ? 5 : 4} label={t.noteLabel} />
                     <TextInput
                         ref={noteInputRef}
                         value={txtDescription}
@@ -758,6 +901,16 @@ const TransactionScreen = () => {
                 selectedDate={selectedDate}
                 setSelectedDate={(d) => { setPicked(true); setSelectedDate(d) }}
                 title={t.dateLabel}
+            />
+            <CutoffSheet
+                visible={cutoffSheet != null}
+                onClose={() => setCutoffSheet(null)}
+                cardName={(cutoffSheet === 'edit' ? planCard?.name : selectedValue?.name) ?? ''}
+                cutoffDay={(cutoffSheet === 'edit' ? planCard?.cutoffDay : selectedValue?.cutoffDay) ?? null}
+                dueDay={(cutoffSheet === 'edit' ? planCard?.dueDay : selectedValue?.dueDay) ?? null}
+                saveLabel={cutoffSheet === 'edit' ? strings.installments.saveDays : undefined}
+                onSave={saveCardDays}
+                onSkip={cutoffSheet === 'save' ? () => { setCutoffSheet(null); handleSaveAndGoBack({ skipPlan: true }) } : undefined}
             />
             <ModalDelete
                 title={strings.modalDelete.titleDeleteTran}

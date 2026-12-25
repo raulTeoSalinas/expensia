@@ -152,6 +152,7 @@ export function cardInstallments(plans, cutoffDay, dueDay, today) {
   if (!isValidDay(Number(cutoffDay))) return null
   const statement = latestStatement(cutoffDay, today)
   let due = 0
+  let dueCount = 0
   let remaining = 0
   const active = []
   for (const tx of plans) {
@@ -162,7 +163,10 @@ export function cardInstallments(plans, cutoffDay, dueDay, today) {
     if (summary.remaining > 0) active.push({ tx, summary })
     for (let k = 1; k <= summary.months; k++) {
       const date = statementDate(tx.date, cutoffDay, k)
-      if (date === statement) due += cents(summary.amounts[k - 1])
+      if (date === statement) {
+        due += cents(summary.amounts[k - 1])
+        dueCount++
+      }
       if (date >= statement) break
     }
   }
@@ -170,6 +174,8 @@ export function cardInstallments(plans, cutoffDay, dueDay, today) {
     statement,
     dueDate: dueDateAfter(statement, dueDay),
     due: pesos(due),
+    // How many plans have a payment on S
+    dueCount,
     remaining: pesos(remaining),
     plans: active,
   }

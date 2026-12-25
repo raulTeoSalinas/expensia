@@ -329,7 +329,8 @@ const ExpensiaContextProvider = ({ children }) => {
       } else {
         showToast(null, false, logout, toastT())
       }
-    } catch {
+    } catch (e) {
+      if (e?.message === CUTOFF_IN_USE) throw e
       showToast('LOCAL_ERROR', isLoggedIn, logout, toastT())
       throw new Error('Failed to update account')
     }
@@ -682,8 +683,11 @@ const ExpensiaContextProvider = ({ children }) => {
           ? { installments: old.installments, installmentAmount: old.installmentAmount }
           : plan
         const [installments, installmentAmount] = planValues(kept, { type, account, globalCategoryId })
-        // Its settled day stays with the same plan; a new or no plan starts over
-        const settledAt = installments != null && plan === undefined ? old.installmentsSettledAt ?? null : null
+        // Its settled day stays while the plan is the same (months and monthly payment); a changed
+        // or no plan starts over
+        const samePlan = installments != null && Number(old.installments) === installments
+          && (old.installmentAmount == null ? null : Number(old.installmentAmount)) === installmentAmount
+        const settledAt = samePlan ? old.installmentsSettledAt ?? null : null
 
         const reverseDelta = old.type === 'i' ? -parseFloat(old.amount) : parseFloat(old.amount)
         await tx.run('UPDATE accounts SET amount = amount + ? WHERE id = ?', [reverseDelta, old.accountId])

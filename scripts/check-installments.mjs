@@ -122,6 +122,7 @@ scenario('Card with plans 1, 6, 7 and 8 together', () => {
   ]
   const card = cardInstallments(plans, CUTOFF, null, TODAY)
   eq(card.due, 2150, 'due on S')
+  eq(card.dueCount, 2, 'plans due on S')
   eq(card.remaining, 9000 + 10350 + 12000, 'remaining')
   eq(card.dueDate, null, 'no due date without dueDay')
   eq(card.plans.length, 3, 'active plans')
