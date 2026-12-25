@@ -6,14 +6,14 @@ import Foundation
 // never in the widget: Shortcuts must run this action in the app's process, the only one that can
 // start a Live Activity.
 
-/// "Registrar pago con Apple Pay": the Shortcuts action for the Wallet "Transaction" automation.
+/// "Registrar pago con tarjeta": the Shortcuts action for the Wallet "Transaction" automation.
 /// Saves the payment in the App Group for the app to import and shows the activity with the
 /// category buttons. Runs without opening the app; nothing is saved as an expense until the user
 /// opens it and taps Save.
 @available(iOS 17.0, *)
 struct LogApplePayPaymentIntent: AppIntent, LiveActivityIntent {
-  static var title: LocalizedStringResource = "Log Apple Pay payment"
-  static var description = IntentDescription("Saves a payment made with Apple Pay so you can file it in Expensia.")
+  static var title: LocalizedStringResource = "Log card payment"
+  static var description = IntentDescription("Saves a card payment so you can file it in Expensia.")
   static var openAppWhenRun: Bool = false
 
   // Text, not a number: Wallet's "Amount" can arrive with a currency sign ("MX$85.00")

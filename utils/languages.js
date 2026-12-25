@@ -870,7 +870,7 @@ export const es = {
         guideSteps: [
             "Abre la app Atajos, toca + y luego Editar (arriba a la derecha).",
             "Toca Automatización y elige Wallet.",
-            "Busca Expensia y toca Registrar pago con Apple Pay.",
+            "Busca Expensia y toca Registrar pago con tarjeta.",
             "En cada campo elige Transacción: Cantidad, Comercio y Tarjeta o pase.",
             "Abre las opciones de Wallet: Automatización activada, Notificar apagado.",
             "Listo. Al pagar, toca la notificación en tu pantalla bloqueada para registrarlo.",
@@ -2203,7 +2203,7 @@ export const en = {
         guideSteps: [
             "Open the Shortcuts app, tap + and then Edit (top right).",
             "Tap Automation and choose Wallet.",
-            "Search for Expensia and tap Log Apple Pay payment.",
+            "Search for Expensia and tap Log card payment.",
             "In each field pick Transaction: Amount, Merchant and Card or Pass.",
             "Open Wallet's options: Automation on, Notify off.",
             "Done. When you pay, tap the notification on your Lock Screen to log it.",

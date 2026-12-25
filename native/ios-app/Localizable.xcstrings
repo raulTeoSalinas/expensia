@@ -1,22 +1,22 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "Log Apple Pay payment": {
+    "Log card payment": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Registrar pago con Apple Pay"
+            "value": "Registrar pago con tarjeta"
           }
         }
       }
     },
-    "Saves a payment made with Apple Pay so you can file it in Expensia.": {
+    "Saves a card payment so you can file it in Expensia.": {
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Guarda un pago hecho con Apple Pay para que lo registres en Expensia."
+            "value": "Guarda un pago con tarjeta para que lo registres en Expensia."
           }
         }
       }
