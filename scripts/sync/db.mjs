@@ -16,6 +16,9 @@ const file = path.join(dir, 'expensia.db')
 process.on('exit', () => rmSync(dir, { recursive: true, force: true }))
 let db = null
 
+// services/db.js's INSTALLMENT_COLUMNS, read from its source (it imports expo-sqlite)
+const INSTALLMENT_COLUMNS = Function(`return ${src.slice(src.indexOf('{', src.indexOf('INSTALLMENT_COLUMNS =')), src.indexOf('\n}\n', src.indexOf('INSTALLMENT_COLUMNS =')) + 2)}`)()
+
 // A fresh, empty database for each case
 export function resetDB() {
   db?.close()
@@ -31,6 +34,9 @@ export function resetDB() {
     }
     if (table !== 'transactions' && !columns.includes('color')) db.exec(`ALTER TABLE ${table} ADD COLUMN color TEXT`)
     if (table === 'transactions' && !columns.includes('transferId')) db.exec('ALTER TABLE transactions ADD COLUMN transferId TEXT')
+    for (const [column, type] of INSTALLMENT_COLUMNS[table] ?? []) {
+      if (!columns.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
+    }
   }
 }
 

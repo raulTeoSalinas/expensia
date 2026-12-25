@@ -1,0 +1,138 @@
+#!/usr/bin/env node
+// Checks the installment plan math (utils/installments.js) on the contract's 8 cases, the same
+// ones the API's src/lib/installments.ts runs. Today is 2026-12-25 unless a case says otherwise;
+// cutoff day 15, due day 5.
+// Run: npm run check:installments
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+const root = path.resolve(import.meta.dirname, '..')
+const {
+  baseInstallment, cardInstallments, firstStatement, planSummary, statementDate,
+} = await import(pathToFileURL(path.join(root, 'utils/installments.js')).href)
+
+let failures = 0
+let cases = 0
+const eq = (actual, expected, message) => {
+  if (actual !== expected) {
+    failures++
+    console.log(`    FAIL ${message}: got ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`)
+  }
+}
+function scenario(name, fn) {
+  cases++
+  console.log(`  ${name}`)
+  try {
+    fn()
+  } catch (e) {
+    failures++
+    console.log(`    FAIL threw: ${e.stack ?? e}`)
+  }
+}
+
+const TODAY = '2026-12-25'
+const CUTOFF = 15
+const DUE = 5
+const plan = (date, amount, installments, extra = {}) => ({
+  date, amount, installments, installmentAmount: null, installmentsSettledAt: null, ...extra,
+})
+
+scenario('1. Bought the day before the cutoff, 12 MSI', () => {
+  const tx = plan('2026-10-14', 12000, 12)
+  const s = planSummary(tx, CUTOFF, TODAY)
+  eq(s.first, '2026-10-15', 'first statement')
+  eq(s.paid, 3, 'paid')
+  eq(s.remaining, 9000, 'remaining')
+  eq(s.last, '2027-09-15', 'last statement')
+  eq(s.monthly, 1000, 'monthly')
+  eq(s.withInterest, false, 'no interest')
+  const card = cardInstallments([tx], CUTOFF, DUE, TODAY)
+  eq(card.statement, '2026-12-15', 'S')
+  eq(card.due, 1000, 'due on S')
+  eq(card.dueDate, '2027-01-05', 'due date')
+})
+
+scenario('2. Bought on the cutoff day: it goes on that statement', () => {
+  eq(firstStatement('2026-10-15', CUTOFF), '2026-10-15', 'first statement')
+})
+
+scenario('3. Bought the day after the cutoff', () => {
+  const s = planSummary(plan('2026-10-16', 12000, 12), CUTOFF, TODAY)
+  eq(s.first, '2026-11-15', 'first statement')
+  eq(s.paid, 2, 'paid')
+  eq(s.remaining, 10000, 'remaining')
+})
+
+scenario('4. Cutoff 31 in February, then March', () => {
+  eq(firstStatement('2027-02-10', 31), '2027-02-28', 'first statement')
+  eq(statementDate('2027-02-10', 31, 2), '2027-03-31', 'second statement')
+})
+
+scenario('5. 1000 in 3: the last payment takes the cent', () => {
+  const tx = plan('2026-10-14', 1000, 3)
+  eq(baseInstallment(1000, 3), 333.33, 'base')
+  const s = planSummary(tx, CUTOFF, TODAY)
+  eq(s.amounts[2], 333.34, 'last payment')
+  eq(s.paid, 3, 'paid')
+  eq(s.remaining, 0, 'remaining')
+  const earlier = planSummary(tx, CUTOFF, '2026-11-20')
+  eq(earlier.paid, 2, 'paid on 2026-11-20')
+  eq(earlier.remaining, 333.34, 'remaining on 2026-11-20')
+})
+
+scenario('6. With interest: 1150 a month', () => {
+  const s = planSummary(plan('2026-10-14', 12000, 12, { installmentAmount: 1150 }), CUTOFF, TODAY)
+  eq(s.total, 13800, 'total')
+  eq(s.interest, 1800, 'interest')
+  eq(s.withInterest, true, 'with interest')
+  eq(s.paid, 3, 'paid')
+  eq(s.remaining, 10350, 'remaining')
+})
+
+scenario('7. Like 1, settled on 2026-12-20', () => {
+  const tx = plan('2026-10-14', 12000, 12, { installmentsSettledAt: '2026-12-20' })
+  const s = planSummary(tx, CUTOFF, TODAY)
+  eq(s.paid, 12, 'paid')
+  eq(s.remaining, 0, 'remaining')
+  eq(s.next, null, 'no next payment')
+  const card = cardInstallments([tx], CUTOFF, DUE, TODAY)
+  eq(card.due, 0, 'not in what is due')
+  eq(card.remaining, 0, 'nothing left on the card')
+})
+
+scenario('8. Bought after S: nothing due yet', () => {
+  const tx = plan('2026-12-20', 12000, 12)
+  const s = planSummary(tx, CUTOFF, TODAY)
+  eq(s.first, '2027-01-15', 'first statement')
+  eq(s.paid, 0, 'paid')
+  eq(s.remaining, 12000, 'remaining')
+  const card = cardInstallments([tx], CUTOFF, DUE, TODAY)
+  eq(card.statement, '2026-12-15', 'S')
+  eq(card.due, 0, 'not in what is due')
+})
+
+// Beyond the contract's table: the card sums its plans, and a stored amount equal to the base
+// is still MSI
+scenario('Card with plans 1, 6, 7 and 8 together', () => {
+  const plans = [
+    plan('2026-10-14', 12000, 12),
+    plan('2026-10-14', 12000, 12, { installmentAmount: 1150 }),
+    plan('2026-10-14', 12000, 12, { installmentsSettledAt: '2026-12-20' }),
+    plan('2026-12-20', 12000, 12),
+  ]
+  const card = cardInstallments(plans, CUTOFF, null, TODAY)
+  eq(card.due, 2150, 'due on S')
+  eq(card.remaining, 9000 + 10350 + 12000, 'remaining')
+  eq(card.dueDate, null, 'no due date without dueDay')
+  eq(card.plans.length, 3, 'active plans')
+})
+
+scenario('A stored amount equal to the base is MSI', () => {
+  const s = planSummary(plan('2026-10-14', 1000, 3, { installmentAmount: 333.33 }), CUTOFF, TODAY)
+  eq(s.withInterest, false, 'no interest')
+  eq(s.interest, 0, 'interest')
+  eq(s.amounts[2], 333.34, 'last payment')
+})
+
+console.log(failures ? `\n${failures} failure(s) in ${cases} cases` : `\nAll ${cases} cases pass`)
+process.exit(failures ? 1 : 0)

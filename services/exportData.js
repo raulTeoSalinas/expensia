@@ -90,6 +90,7 @@ export async function loadExportRows(range, accountIds = null) {
   const a = accountWhere(accountIds)
   return querySQL(
     `SELECT t.id, t.type, t.amount, t.date, t.description, t.accountId, t.globalCategoryId, t.customCategoryId, t.transferId,
+       t.installments, t.installmentAmount, t.installmentsSettledAt,
        a.name AS accountName, a.isCC AS accountIsCC, ${TRANSFER_IS_CARD} AS transferIsCard,
        c.name AS customCategoryName
      FROM transactions t

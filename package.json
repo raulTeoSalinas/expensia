@@ -12,7 +12,8 @@
     "check:account-switch": "node scripts/check-account-switch.mjs",
     "check:export": "node scripts/check-export.mjs",
     "check:statement-balance": "node scripts/check-statement-balance.mjs",
-    "check:import-duplicates": "node scripts/check-import-duplicates.mjs"
+    "check:import-duplicates": "node scripts/check-import-duplicates.mjs",
+    "check:installments": "node scripts/check-installments.mjs"
   },
   "dependencies": {
     "@bacons/apple-targets": "^5.0.0",

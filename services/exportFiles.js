@@ -48,7 +48,20 @@ function columns(row, t, lang) {
     category: categoryName(row, lang),
     account: row.accountName ?? '',
     type: t.kinds[rowKind(row)],
+    ...planColumns(row),
   }
+}
+
+// A purchase's plan (compras a meses): its months, the monthly payment (the one typed, else the
+// automatic price ÷ months, cut to cents as utils/installments does) and the day it was settled.
+// Empty for a row without a plan.
+function planColumns(row) {
+  const months = row.installments != null ? Number(row.installments) : null
+  if (!months) return { months: null, monthly: null, settled: '' }
+  const monthly = row.installmentAmount != null
+    ? Number(row.installmentAmount)
+    : Math.floor(Math.round(Math.abs(Number(row.amount)) * 100) / months) / 100
+  return { months, monthly, settled: row.installmentsSettledAt ? String(row.installmentsSettledAt).slice(0, 10) : '' }
 }
 
 // ─── CSV ──────────────────────────────────────────────────────────────────────
@@ -68,10 +81,13 @@ function csvText(value) {
  */
 export function toCSV(data, t, lang) {
   const c = t.columns
-  const lines = [[c.date, c.description, c.amount, c.category, c.account, c.type].map(csvText).join(',')]
+  const lines = [[c.date, c.description, c.amount, c.category, c.account, c.type, c.months, c.monthly, c.settled].map(csvText).join(',')]
   for (const row of data.rows) {
     const col = columns(row, t, lang)
-    lines.push([csvText(col.date), csvText(col.description), col.amount.toFixed(2), csvText(col.category), csvText(col.account), csvText(col.type)].join(','))
+    lines.push([
+      csvText(col.date), csvText(col.description), col.amount.toFixed(2), csvText(col.category), csvText(col.account), csvText(col.type),
+      col.months ?? '', col.monthly != null ? col.monthly.toFixed(2) : '', col.settled,
+    ].join(','))
   }
   return `\uFEFF${lines.join('\r\n')}\r\n`
 }
@@ -166,13 +182,17 @@ function sheetXML(rows, { widths = [], freeze = false, first = false }, strings)
 
 function transactionSheet(rows, t, lang, withAccount) {
   const c = t.columns
-  const header = [c.date, c.description, c.amount, c.category, ...(withAccount ? [c.account] : []), c.type].map((v) => ({ v, s: S.header }))
+  const header = [c.date, c.description, c.amount, c.category, ...(withAccount ? [c.account] : []), c.type, c.months, c.monthly, c.settled]
+    .map((v) => ({ v, s: S.header }))
   const out = [header]
   for (const row of rows) {
     const col = columns(row, t, lang)
-    out.push([{ d: col.date }, col.description, { v: col.amount, s: S.money }, col.category, ...(withAccount ? [col.account] : []), col.type])
+    out.push([
+      { d: col.date }, col.description, { v: col.amount, s: S.money }, col.category, ...(withAccount ? [col.account] : []), col.type,
+      col.months ?? '', col.monthly != null ? { v: col.monthly, s: S.money } : '', col.settled ? { d: col.settled } : '',
+    ])
   }
-  return { rows: out, widths: withAccount ? [12, 38, 14, 20, 20, 18] : [12, 38, 14, 20, 18], freeze: true }
+  return { rows: out, widths: [12, 38, 14, 20, ...(withAccount ? [20] : []), 18, 8, 14, 12], freeze: true }
 }
 
 function summarySheet(data, t, lang) {

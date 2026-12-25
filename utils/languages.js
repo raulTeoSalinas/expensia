@@ -695,7 +695,7 @@ export const es = {
         errorTitle: "No se pudo exportar",
         errorBody: "Intenta de nuevo. Si sigue fallando, prueba con un periodo más corto.",
         shareTitle: "Compartir exportación",
-        columns: { date: "Fecha", description: "Descripción", amount: "Monto", category: "Categoría", account: "Cuenta", type: "Tipo" },
+        columns: { date: "Fecha", description: "Descripción", amount: "Monto", category: "Categoría", account: "Cuenta", type: "Tipo", months: "Meses", monthly: "Mensualidad", settled: "Liquidada" },
         kinds: { expense: "Gasto", income: "Ingreso", transfer: "Transferencia", cardPayment: "Pago de tarjeta", adjustment: "Ajuste de saldo" },
         file: {
             sheetTransactions: "Movimientos",
@@ -2036,7 +2036,7 @@ export const en = {
         errorTitle: "Couldn't export",
         errorBody: "Try again. If it keeps failing, try a shorter period.",
         shareTitle: "Share export",
-        columns: { date: "Date", description: "Description", amount: "Amount", category: "Category", account: "Account", type: "Type" },
+        columns: { date: "Date", description: "Description", amount: "Amount", category: "Category", account: "Account", type: "Type", months: "Months", monthly: "Monthly payment", settled: "Paid off" },
         kinds: { expense: "Expense", income: "Income", transfer: "Transfer", cardPayment: "Card payment", adjustment: "Balance adjustment" },
         file: {
             sheetTransactions: "Transactions",

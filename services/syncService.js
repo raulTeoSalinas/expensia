@@ -29,6 +29,42 @@ async function dequeue(id) {
   await runSQL('DELETE FROM sync_queue WHERE id = ?', [id])
 }
 
+// An account's values for the server. cutoffDay and dueDay (compras a meses) go with every
+// account; an API from before them ignores them.
+const accountBody = (row) => ({
+  name: row.name, icon: row.icon, isCC: !!row.isCC, color: row.color ?? null,
+  cutoffDay: row.cutoffDay ?? null, dueDay: row.dueDay ?? null,
+})
+
+// A purchase's plan (utils/installments.js) for the server: all three, null without a plan, so a
+// PATCH that takes the plan off also clears its amount and its settled day
+const planBody = (row) => {
+  const months = row.installments != null ? Number(row.installments) : null
+  return {
+    installments: months,
+    installmentAmount: months != null && row.installmentAmount != null ? Number(row.installmentAmount) : null,
+    installmentsSettledAt: months != null ? row.installmentsSettledAt ?? null : null,
+  }
+}
+
+// The plan the server sent, or undefined from an API from before plans (it sends none of the
+// three): then the row keeps the plan it has here
+function remotePlan(remote) {
+  if (!('installments' in remote)) return undefined
+  const months = remote.installments != null ? Number(remote.installments) : null
+  const day = remote.installmentsSettledAt
+  return {
+    installments: months,
+    installmentAmount: months != null && remote.installmentAmount != null ? Number(remote.installmentAmount) : null,
+    installmentsSettledAt: months != null && day ? String(day).slice(0, 10) : null,
+  }
+}
+
+// Same for an account's cutoff and due days
+const remoteDays = (acc) => ('cutoffDay' in acc || 'dueDay' in acc)
+  ? { cutoffDay: acc.cutoffDay ?? null, dueDay: acc.dueDay ?? null }
+  : undefined
+
 async function setStatus(entity, localId, status) {
   await runSQL(`UPDATE ${entityTable(entity)} SET syncStatus = ? WHERE id = ?`, [status, localId])
 }
@@ -51,7 +87,7 @@ const hasQueued = async (tx, entity, localId) =>
 async function updatePayloadIn(tx, entity, localId) {
   if (entity === 'transaction') return {}
   const row = await tx.queryOne(`SELECT * FROM ${entityTable(entity)} WHERE id = ?`, [localId])
-  if (entity === 'account') return { name: row.name, icon: row.icon, isCC: !!row.isCC, color: row.color ?? null }
+  if (entity === 'account') return accountBody(row)
   return { name: row.name, type: row.type, icon: row.icon, color: row.color ?? null }
 }
 
@@ -277,6 +313,7 @@ async function transactionPayload(localId) {
       idAccount: acc.backendId,
       idCustomCategory,
       idGlobalCategory: tx.globalCategoryId ?? null,
+      ...planBody(tx),
       // Only a transfer's halves carry it; the server takes it on create and keeps it (see updatePayload)
       ...(tx.transferId ? { transferId: tx.transferId } : {}),
     },
@@ -303,7 +340,7 @@ async function updatePayload(entity, localId) {
   const row = await queryOneSQL(`SELECT * FROM ${entityTable(entity)} WHERE id = ?`, [localId])
   if (!row) return null
   const version = Number(row.localVersion ?? 0)
-  if (entity === 'account') return { version, body: { name: row.name, icon: row.icon, isCC: !!row.isCC, color: row.color ?? null } }
+  if (entity === 'account') return { version, body: accountBody(row) }
   return { version, body: { name: row.name, type: row.type, icon: row.icon, color: row.color ?? null } }
 }
 
@@ -635,6 +672,7 @@ async function readAccountRows(acc, state, cancelled) {
 
 const TX_COLUMNS = `t.id, t.backendId, t.syncStatus, t.type, t.amount, t.date, t.description,
   t.accountId, t.globalCategoryId, t.customCategoryId, t.transferId,
+  t.installments, t.installmentAmount, t.installmentsSettledAt,
   EXISTS (SELECT 1 FROM sync_queue q WHERE q.entity = 'transaction' AND q.localId = t.id) AS queued`
 
 const placeholders = list => list.map(() => '?').join(', ')
@@ -674,19 +712,23 @@ async function upsertAccounts(tx, accounts) {
     if (!local) {
       if (await buryRemote(tx, 'account', acc, buried)) continue
       const id = generateId()
+      const days = remoteDays(acc)
       await tx.run(
-        'INSERT INTO accounts (id, backendId, name, icon, isCC, amount, color, syncStatus) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        [id, acc.id, acc.name, acc.icon, acc.isCC ? 1 : 0, acc.amount, remoteColor(acc, null), 'synced']
+        'INSERT INTO accounts (id, backendId, name, icon, isCC, amount, color, cutoffDay, dueDay, syncStatus) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [id, acc.id, acc.name, acc.icon, acc.isCC ? 1 : 0, acc.amount, remoteColor(acc, null), days?.cutoffDay ?? null, days?.dueDay ?? null, 'synced']
       )
       fresh.add(id)
       continue
     }
     const color = remoteColor(acc, local.color)
+    // From an API without them, the days stay as they are here
+    const days = remoteDays(acc) ?? { cutoffDay: local.cutoffDay ?? null, dueDay: local.dueDay ?? null }
     const same = local.name === acc.name && local.icon === acc.icon && !!local.isCC === !!acc.isCC && (local.color ?? null) === color
+      && (local.cutoffDay ?? null) === days.cutoffDay && (local.dueDay ?? null) === days.dueDay
     if (pullAction(local, same) === 'overwrite') {
       await tx.run(
-        `UPDATE accounts SET backendId = ?, name = ?, icon = ?, isCC = ?, color = ?, syncStatus = 'synced' WHERE id = ?`,
-        [acc.id, acc.name, acc.icon, acc.isCC ? 1 : 0, color, local.id]
+        `UPDATE accounts SET backendId = ?, name = ?, icon = ?, isCC = ?, color = ?, cutoffDay = ?, dueDay = ?, syncStatus = 'synced' WHERE id = ?`,
+        [acc.id, acc.name, acc.icon, acc.isCC ? 1 : 0, color, days.cutoffDay, days.dueDay, local.id]
       )
     } else if (!local.backendId) {
       await tx.run('UPDATE accounts SET backendId = ? WHERE id = ?', [acc.id, local.id])
@@ -810,6 +852,8 @@ async function writeTransactionPage(tx, acc, txList, seen, state) {
       accountId: accRow.id,
       globalCategoryId: remote.idGlobalCategory ?? remote.globalCategory?.id ?? null,
       customCategoryId: backendCatId ? categoryByBackendId.get(String(backendCatId)) ?? null : null,
+      // Compared and written only when the API sends the plan (remotePlan)
+      ...remotePlan(remote),
     }
     // Set on create and never changed, so it is not one of the values compared below: an API from
     // before transferId sends none, and must not take it off the rows that have one.
@@ -829,24 +873,32 @@ async function writeTransactionPage(tx, acc, txList, seen, state) {
       }
       await tx.run(
         `INSERT INTO transactions
-           (id, backendId, type, amount, date, description, accountId, globalCategoryId, customCategoryId, transferId, syncStatus)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')`,
+           (id, backendId, type, amount, date, description, accountId, globalCategoryId, customCategoryId, transferId,
+            installments, installmentAmount, installmentsSettledAt, syncStatus)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced')`,
         [generateId(), remote.id, values.type, values.amount, values.date, values.description,
-         values.accountId, values.globalCategoryId, values.customCategoryId, transferId]
+         values.accountId, values.globalCategoryId, values.customCategoryId, transferId,
+         values.installments ?? null, values.installmentAmount ?? null, values.installmentsSettledAt ?? null]
       )
       await shiftBalance(tx, accRow.id, txDelta(values), state.fresh)
       continue
     }
     const same = Object.entries(values).every(([k, v]) =>
-      k === 'amount' ? Number(local.amount) === v : (local[k] ?? null) === v)
+      k === 'amount' || k === 'installmentAmount' || k === 'installments'
+        ? (local[k] == null ? null : Number(local[k])) === v
+        : (local[k] ?? null) === v)
     if (pullAction(local, same) === 'overwrite') {
+      const plan = 'installments' in values
+        ? [values.installments, values.installmentAmount, values.installmentsSettledAt]
+        : [local.installments ?? null, local.installmentAmount ?? null, local.installmentsSettledAt ?? null]
       await tx.run(
         `UPDATE transactions
          SET backendId = ?, type = ?, amount = ?, date = ?, description = ?,
-             accountId = ?, globalCategoryId = ?, customCategoryId = ?, syncStatus = 'synced'
+             accountId = ?, globalCategoryId = ?, customCategoryId = ?,
+             installments = ?, installmentAmount = ?, installmentsSettledAt = ?, syncStatus = 'synced'
          WHERE id = ?`,
         [remote.id, values.type, values.amount, values.date, values.description,
-         values.accountId, values.globalCategoryId, values.customCategoryId, local.id]
+         values.accountId, values.globalCategoryId, values.customCategoryId, ...plan, local.id]
       )
       // Its old share leaves the account it was in, its new one goes to this one
       await shiftBalance(tx, local.accountId, -txDelta(local), state.fresh)
@@ -1177,7 +1229,7 @@ async function pushLocalOnly(cancelled = () => false) {
     const txs = await querySQL('SELECT type, amount FROM transactions WHERE accountId = ?', [acc.id])
     const opening = round2(Number(acc.amount) - txs.reduce((sum, tx) => sum + txDelta(tx), 0))
     const ok = await pushRow('account', acc.id, '/api/accounts', {
-      name: acc.name, icon: acc.icon, isCC: !!acc.isCC, amount: opening, color: acc.color ?? null,
+      ...accountBody(acc), amount: opening,
     }, Number(acc.localVersion ?? 0))
     if (!ok) return false
   }

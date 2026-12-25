@@ -2,6 +2,12 @@ import * as SQLite from 'expo-sqlite'
 
 let db = null
 
+// Columns for compras a meses, added to tables made before them (scripts/sync/db.mjs adds them too)
+export const INSTALLMENT_COLUMNS = {
+  accounts: [['cutoffDay', 'INTEGER'], ['dueDay', 'INTEGER']],
+  transactions: [['installments', 'INTEGER'], ['installmentAmount', 'REAL'], ['installmentsSettledAt', 'TEXT']],
+}
+
 export async function initDB() {
   db = await SQLite.openDatabaseAsync('expensia.db')
   await db.execAsync(`
@@ -110,6 +116,12 @@ export async function initDB() {
     // The two halves of a transfer or card payment share a transferId (a UUID); null otherwise
     if (table === 'transactions' && !columns.includes('transferId')) {
       await db.execAsync('ALTER TABLE transactions ADD COLUMN transferId TEXT')
+    }
+    // Compras a meses (utils/installments.js): a card's cutoff and due days (1–31, null when
+    // unknown), and a purchase's plan: its months (null: not a plan), the monthly payment the user
+    // typed (null: automatic, price ÷ months) and the day it was paid off early (null: active)
+    for (const [column, type] of INSTALLMENT_COLUMNS[table] ?? []) {
+      if (!columns.includes(column)) await db.execAsync(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
     }
   }
   await db.execAsync('CREATE INDEX IF NOT EXISTS idx_transactions_transfer ON transactions(transferId)')
