@@ -47,6 +47,50 @@ const planBody = (row) => {
   }
 }
 
+// Whether an upload carries the plan: only when it was set, changed or taken off here
+// (planChanged), or a create that has one. Otherwise the fields stay out and the server keeps the
+// plan it has, which may have been set elsewhere (Claude through MCP, another phone) since the
+// last pull: a PATCH of the note must not erase it.
+const sendsPlan = (row, create) => !!row.planChanged || (create && row.installments != null)
+
+// The codes a plan gets refused with (contrato-msi.md): the row itself is fine without it
+const PLAN_CODES = new Set(['cutoff_required', 'installments_not_allowed', 'invalid_installments', 'invalid_installment_amount'])
+const isPlanRefusal = (res) => res?.status === 422 && PLAN_CODES.has(res.errorCode)
+
+// A plan the server refused: the card lost its cutoff day or stopped being a card on another
+// device while this one was offline, or the plan doesn't fit any more. The purchase goes up
+// without it, and the user hears that its plan wasn't saved (onPlanDropped).
+//   sent with a plan     → the plan is dropped here and the row goes again without plan fields
+//   sent without fields  → the server holds a plan it won't keep: the row goes again with
+//                          installments: null (an UPDATE only)
+//   sent with null       → nothing left to try: false, and the row is rejected
+// Returns whether to send it again.
+async function dropRefusedPlan(localId, body, update, code) {
+  if (body?.installments != null) {
+    const row = await queryOneSQL('SELECT description FROM transactions WHERE id = ?', [localId])
+    if (!row) return false
+    await runSQL(
+      'UPDATE transactions SET installments = NULL, installmentAmount = NULL, installmentsSettledAt = NULL, planChanged = 0 WHERE id = ?',
+      [localId]
+    )
+    planDroppedListeners.forEach(listener => listener({ id: localId, description: row.description ?? null, code }))
+    return true
+  }
+  if (update && body && !('installments' in body)) {
+    await runSQL('UPDATE transactions SET planChanged = 1 WHERE id = ?', [localId])
+    return true
+  }
+  return false
+}
+
+const planDroppedListeners = new Set()
+
+// Called with { id, description, code } when an upload left a purchase's plan out (dropRefusedPlan)
+export function onPlanDropped(listener) {
+  planDroppedListeners.add(listener)
+  return () => planDroppedListeners.delete(listener)
+}
+
 // The plan the server sent, or undefined from an API from before plans (it sends none of the
 // three): then the row keeps the plan it has here
 function remotePlan(remote) {
@@ -116,9 +160,13 @@ async function settleCreated(tx, entity, localId, backendId, sentVersion) {
   const queued = await hasQueued(tx, entity, localId)
   const changed = sentVersion != null && Number(row.localVersion) !== Number(sentVersion)
   if (changed && !queued) await queueIn(tx, entity, 'UPDATE', localId, await updatePayloadIn(tx, entity, localId))
-  await tx.run(`UPDATE ${entityTable(entity)} SET syncStatus = ? WHERE id = ?`,
-    [changed || queued ? 'pending' : 'synced', localId])
+  const pending = changed || queued
+  await tx.run(`UPDATE ${entityTable(entity)} SET syncStatus = ?${pending ? '' : planSettled(entity)} WHERE id = ?`,
+    [pending ? 'pending' : 'synced', localId])
 }
+
+// A synced transaction's plan is the server's: planChanged goes back to 0
+const planSettled = (entity) => (entity === 'transaction' ? ', planChanged = 0' : '')
 
 // Notes that these rows' creates are going out, right before the request: from then on a delete
 // leaves a tombstone (stageChange). Returns the ids still here; one deleted before this isn't sent.
@@ -146,7 +194,7 @@ async function settleItem(item, backendId) {
     }
     const more = await hasQueued(tx, item.entity, item.localId)
     await tx.run(
-      `UPDATE ${entityTable(item.entity)} SET backendId = COALESCE(?, backendId)${more ? '' : ", syncStatus = 'synced'"} WHERE id = ?`,
+      `UPDATE ${entityTable(item.entity)} SET backendId = COALESCE(?, backendId)${more ? '' : `, syncStatus = 'synced'${planSettled(item.entity)}`} WHERE id = ?`,
       [backendId ?? null, item.localId]
     )
   })
@@ -284,12 +332,13 @@ function classify({ errorType, status, errorMessage, errorCode }) {
 // queued before its account reached the server still gets the account's backendId.
 // Returns null while the account (or custom category) still waits to be uploaded.
 
-async function transactionBody(localId) {
-  return (await transactionPayload(localId))?.body ?? null
+async function transactionBody(localId, create = false) {
+  return (await transactionPayload(localId, create))?.body ?? null
 }
 
-// The body and the localVersion it was built from (one read of the row)
-async function transactionPayload(localId) {
+// The body and the localVersion it was built from (one read of the row). create: a POST (or the
+// PATCH that replays one), which carries the row's plan if it has one (sendsPlan)
+async function transactionPayload(localId, create = false) {
   const tx = await queryOneSQL('SELECT * FROM transactions WHERE id = ?', [localId])
   if (!tx) return null
   const acc = await queryOneSQL('SELECT backendId, cutoffDay FROM accounts WHERE id = ?', [tx.accountId])
@@ -315,7 +364,7 @@ async function transactionPayload(localId) {
       idGlobalCategory: tx.globalCategoryId ?? null,
       // A plan on a card without a cutoff day (a finished one whose day was taken off) is left
       // out: the server keeps the one it has, and would refuse it sent (cutoff_required)
-      ...(tx.installments != null && !acc.cutoffDay ? {} : planBody(tx)),
+      ...(!sendsPlan(tx, create) || (tx.installments != null && !acc.cutoffDay) ? {} : planBody(tx)),
       // Only a transfer's halves carry it; the server takes it on create and keeps it (see updatePayload)
       ...(tx.transferId ? { transferId: tx.transferId } : {}),
     },
@@ -336,7 +385,8 @@ async function updateBody(entity, localId) {
 // An account's or category's values for a PATCH, and the localVersion they were read at
 async function updatePayload(entity, localId) {
   if (entity === 'transaction') {
-    const payload = await transactionPayload(localId)
+    // Used to replay a create this device made (settleReplay): its plan goes with it
+    const payload = await transactionPayload(localId, true)
     return payload && { ...payload, body: withoutTransferId(payload.body) }
   }
   const row = await queryOneSQL(`SELECT * FROM ${entityTable(entity)} WHERE id = ?`, [localId])
@@ -525,7 +575,7 @@ async function sendItem(item) {
   if (item.operation === 'DELETE') {
     body = undefined
   } else if (item.entity === 'transaction') {
-    body = await transactionBody(item.localId)
+    body = await transactionBody(item.localId, item.operation === 'CREATE')
     if (!body) return { outcome: 'wait' } // its account is not on the server yet
     if (item.operation !== 'CREATE') body = withoutTransferId(body)
   } else {
@@ -554,6 +604,11 @@ async function sendItem(item) {
 
   const outcome = classify(res)
   if (outcome === 'stop' || outcome === 'later') return { outcome, res }
+  // Refused for its plan alone: sent again without it (at most twice, see dropRefusedPlan)
+  if (outcome === 'rejected' && row && item.entity === 'transaction' && isPlanRefusal(res) &&
+      (await dropRefusedPlan(item.localId, body, item.operation === 'UPDATE', res.errorCode))) {
+    return sendItem(item)
+  }
   if (outcome === 'rejected') {
     if (row) await markFailed(item.entity, item.localId)
     await dequeue(item.id)
@@ -909,7 +964,7 @@ async function writeTransactionPage(tx, acc, txList, seen, state) {
         `UPDATE transactions
          SET backendId = ?, type = ?, amount = ?, date = ?, description = ?,
              accountId = ?, globalCategoryId = ?, customCategoryId = ?,
-             installments = ?, installmentAmount = ?, installmentsSettledAt = ?, syncStatus = 'synced'
+             installments = ?, installmentAmount = ?, installmentsSettledAt = ?, planChanged = 0, syncStatus = 'synced'
          WHERE id = ?`,
         [remote.id, values.type, values.amount, values.date, values.description,
          values.accountId, values.globalCategoryId, values.customCategoryId, ...plan, local.id]
@@ -1125,6 +1180,12 @@ async function pushRow(entity, localId, endpoint, body, version) {
     await inTransaction(tx => settleCreated(tx, entity, localId, backendId, version))
     return true
   }
+  // Refused for its plan alone: sent again without it
+  if (outcome === 'rejected' && entity === 'transaction' && isPlanRefusal(res) &&
+      (await dropRefusedPlan(localId, body, false, res.errorCode))) {
+    const again = await transactionPayload(localId, true)
+    return again ? pushRow(entity, localId, endpoint, again.body, again.version) : true
+  }
   if (outcome === 'rejected') {
     await markFailed(entity, localId)
     return true
@@ -1199,12 +1260,16 @@ async function pushBatch(batch) {
 
   const byId = new Map(rows.map(row => [row.id, row]))
   const replays = []
+  const planRefused = []
   await inTransaction(async (tx) => {
     for (const [i, result] of res.data.results.entries()) {
       // Results come in the order sent; clientId is null only for an invalid one
       const row = byId.get(result.clientId) ?? rows[i]
       if (!row) continue
-      if (result.status === 'rejected') {
+      if (result.status === 'rejected' && PLAN_CODES.has(result.code) && row.body.installments != null) {
+        // Refused for its plan alone: sent again on its own, without it (below)
+        planRefused.push({ row, code: result.code })
+      } else if (result.status === 'rejected') {
         await tx.run("UPDATE transactions SET syncStatus = 'failed' WHERE id = ?", [row.id])
       } else if (result.transaction?.id) {
         if (result.status === 'existing' && !sameTransaction(result.transaction, row.body)) {
@@ -1218,6 +1283,11 @@ async function pushBatch(batch) {
   })
   for (const { row, backendId } of replays) {
     if (!(await settleReplay('transaction', row.id, backendId))) return false
+  }
+  for (const { row, code } of planRefused) {
+    if (!(await dropRefusedPlan(row.id, row.body, false, code))) continue
+    const again = await transactionPayload(row.id, true)
+    if (again && !(await pushRow('transaction', row.id, '/api/transactions', again.body, again.version))) return false
   }
   return true
 }
@@ -1234,7 +1304,7 @@ async function pushLocalTransactions(cancelled) {
     return batchUnsupported ? pushTransactionsOneByOne(batch) : pushBatch(batch)
   }
   for (const tx of localTransactions) {
-    const payload = await transactionPayload(tx.id)
+    const payload = await transactionPayload(tx.id, true)
     if (!payload) continue // its account is not on the server yet
     rows.push({ id: tx.id, body: payload.body, version: payload.version })
     if (rows.length === BATCH_SIZE) {

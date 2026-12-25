@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url'
 const root = path.resolve(import.meta.dirname, '..')
 const {
   baseInstallment, cardInstallments, dueDateAfter, firstStatement, hasPendingPayments, isValidInstallmentAmount,
-  importedPlan, latestStatement, planSummary, statementDate, statementDays,
+  importedPlan, latestStatement, planSummary, samePlanTerms, showsCardInstallments, statementDate, statementDays,
 } = await import(pathToFileURL(path.join(root, 'utils/installments.js')).href)
 
 let failures = 0
@@ -203,6 +203,31 @@ scenario("A statement row's plan", () => {
   eq(importedPlan({ installments: 12, installmentAmount: 13000 }, 12000)?.installmentAmount, null, 'over the price: automatic')
   eq(importedPlan({ installments: 1 }, 500), null, '1 month: none')
   eq(importedPlan({}, 500), null, 'no plan')
+})
+
+scenario('The same plan whatever its stored amount says (a note edit keeps Liquidar)', () => {
+  const stored = plan('2026-10-14', 12000, 12, { installmentAmount: 1000, installmentsSettledAt: '2026-12-20' })
+  // The form loads a base amount as an empty field and saves it as null: still the same plan
+  eq(samePlanTerms(stored, { amount: 12000, installments: 12, installmentAmount: null }), true, '1000 stored = automatic')
+  eq(samePlanTerms(plan('2026-10-14', 1000, 3, { installmentAmount: 333.34 }), { amount: 1000, installments: 3, installmentAmount: null }), true, 'within a cent = automatic')
+  eq(samePlanTerms(stored, { amount: 12000, installments: 12, installmentAmount: 1150 }), false, 'with interest now: changed')
+  eq(samePlanTerms(plan('2026-10-14', 12000, 12, { installmentAmount: 1150 }), { amount: 12000, installments: 12, installmentAmount: 1150 }), true, 'same interest')
+  eq(samePlanTerms(plan('2026-10-14', 12000, 12, { installmentAmount: 1150 }), { amount: 12000, installments: 12, installmentAmount: null }), false, 'interest taken off: changed')
+  eq(samePlanTerms(stored, { amount: 12000, installments: 6, installmentAmount: null }), false, 'other months')
+  eq(samePlanTerms(stored, null), false, 'plan taken off')
+  eq(samePlanTerms(plan('2026-10-14', 12000, 12, { installmentAmount: 1150 }), { amount: 12500, installments: 12, installmentAmount: 1150 }), true, 'new price, same monthly with interest')
+})
+
+scenario("The month of a plan's last payment still shows what's due", () => {
+  // 3000 over 3, bought the day before the cutoff: statements 2026-10-15, 11-15, 12-15
+  const card = cardInstallments([plan('2026-10-14', 3000, 3)], CUTOFF, DUE, TODAY)
+  eq(card.due, 1000, 'due on S: the last payment')
+  eq(card.plans.length, 0, 'no plan left to list')
+  eq(card.remaining, 0, 'nothing left')
+  eq(showsCardInstallments(card), true, 'the box shows')
+  eq(showsCardInstallments(cardInstallments([plan('2026-09-14', 3000, 3)], CUTOFF, DUE, TODAY)), false, 'a month later: gone')
+  eq(showsCardInstallments(cardInstallments([plan('2026-10-14', 12000, 12)], CUTOFF, DUE, TODAY)), true, 'running plan')
+  eq(showsCardInstallments(null), false, 'no cutoff day')
 })
 
 console.log(failures ? `\n${failures} failure(s) in ${cases} cases` : `\nAll ${cases} cases pass`)

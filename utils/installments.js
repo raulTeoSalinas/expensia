@@ -187,6 +187,21 @@ export function cardInstallments(plans, cutoffDay, dueDay, today) {
   }
 }
 
+// Whether the card sheet shows its "Meses sin intereses" box: while a plan is running, and also in
+// the month of a plan's last payment (nothing left to list, but that payment is still due)
+export const showsCardInstallments = (status) => !!status && (status.plans.length > 0 || status.due > 0)
+
+// Two plans are the same when they have the same months and charge the same: a stored monthly
+// payment within a cent of the base is the automatic one (storedInstallmentAmount), so 1000 stored
+// on 12000 over 12 is the same plan as none stored. Each is { amount, installments, installmentAmount }.
+const chargedCents = (price, n, amount) => (amount != null && interestOf(price, n, Number(amount)) > 0 ? cents(amount) : null)
+export function samePlanTerms(a, b) {
+  if (!hasPlan(a) || !hasPlan(b)) return false
+  const n = Number(a.installments)
+  if (Number(b.installments) !== n) return false
+  return chargedCents(Number(a.amount), n, a.installmentAmount) === chargedCents(Number(b.amount), n, b.installmentAmount)
+}
+
 // Who can carry a plan: an expense on a credit card that isn't half of a transfer or an adjustment
 export const canHavePlan = ({ type, account, globalCategoryId, transferId }) =>
   type === 'e' && !!account?.isCC && !transferId &&

@@ -5,7 +5,11 @@ let db = null
 // Columns for compras a meses, added to tables made before them (scripts/sync/db.mjs adds them too)
 export const INSTALLMENT_COLUMNS = {
   accounts: [['cutoffDay', 'INTEGER'], ['dueDay', 'INTEGER']],
-  transactions: [['installments', 'INTEGER'], ['installmentAmount', 'REAL'], ['installmentsSettledAt', 'TEXT']],
+  // planChanged: the plan was set, changed or taken off on this device and the server may not have
+  // it yet. Only then does an upload carry the plan fields (services/syncService.js planFields), so
+  // a plan set elsewhere (Claude, another phone) isn't erased by an edit made here before a pull.
+  transactions: [['installments', 'INTEGER'], ['installmentAmount', 'REAL'], ['installmentsSettledAt', 'TEXT'],
+    ['planChanged', 'INTEGER NOT NULL DEFAULT 0']],
 }
 
 export async function initDB() {

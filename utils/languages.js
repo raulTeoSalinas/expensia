@@ -927,6 +927,11 @@ export const es = {
         loginSyncingSub: "Tus datos se sincronizan en segundo plano",
         loginSyncLaterTitle: "Falta sincronizar algunos datos",
         loginSyncLaterSub: "Se reintentará cuando vuelvas a la app",
+        // A purchase a meses the server refused for its plan: it was saved without months
+        planDroppedTitle: (description) => description ? `"${description}" se guardó sin meses` : "Una compra se guardó sin meses",
+        planDroppedSub: (code) => code === 'cutoff_required'
+            ? "La tarjeta ya no tiene día de corte"
+            : code === 'installments_not_allowed' ? "La cuenta ya no admite compras a meses" : "El plan ya no era válido",
     },
     filterSheet: {
         title: "Filtros",
@@ -2341,6 +2346,10 @@ export const en = {
         loginSyncingSub: "Your data is syncing in the background",
         loginSyncLaterTitle: "Some data hasn't synced yet",
         loginSyncLaterSub: "We'll try again when you come back to the app",
+        planDroppedTitle: (description) => description ? `"${description}" was saved without installments` : "A purchase was saved without installments",
+        planDroppedSub: (code) => code === 'cutoff_required'
+            ? "The card no longer has a statement day"
+            : code === 'installments_not_allowed' ? "The account no longer takes installment purchases" : "The plan was no longer valid",
     },
     filterSheet: {
         title: "Filters",
