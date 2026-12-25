@@ -50,7 +50,7 @@ import { hasPro } from '../services/subscriptionService'
 import InstallmentsField, { draftMonths } from '@components/installments/InstallmentsField'
 import CutoffSheet from '@components/installments/CutoffSheet'
 import PlanCard from '@components/installments/PlanCard'
-import PlanTag from '@components/installments/PlanTag'
+import PlanTag, { rowPlan } from '@components/installments/PlanTag'
 import { showAlert } from '@utils/keyboard'
 import {
     INSTALLMENT_CHOICES, baseInstallment, canHavePlan, hasPlan, interestOf, isValidInstallmentAmount, isValidInstallments,
@@ -457,6 +457,18 @@ const TransactionScreen = () => {
     })
     const planOn = plan.on && planAllowed
     const formatMoneyText = (n) => formatMoney(n)
+    // The plan this row already has, left as it was, on the same card: it is kept as the server
+    // keeps it, without asking for a cutoff day the card may no longer have (a finished plan whose
+    // cutoff day was taken off shows only its tag)
+    const keptPlanAsIs = (() => {
+        if (!planOn || !idTransactionClicked || !existingTx || !hasPlan(existingTx)) return false
+        if (existingTx.accountId !== selectedValue?.id) return false
+        const n = Number(existingTx.installments)
+        const stored = existingTx.installmentAmount != null ? Number(existingTx.installmentAmount) : null
+        const shown = stored != null && interestOf(Number(existingTx.amount), n, stored) > 0 ? stored : null
+        const typed = plan.monthlyText ? parseAmountInput(plan.monthlyText) : null
+        return draftMonths(plan) === n && (typed ?? null) === shown
+    })()
 
     // skipPlan: "Ahora no" on the cutoff sheet saves it as a regular expense; cutoffKnown: the
     // card's cutoff day was just saved there (the accounts query may not have it yet)
@@ -501,12 +513,15 @@ const TransactionScreen = () => {
                 setPlanError(strings.installments.invalidMonthly(formatMoneyText(baseInstallment(price, n)), formatMoneyText(price)))
                 return
             }
-            if (!cutoffKnown) {
+            if (!cutoffKnown && keptPlanAsIs) {
+                planToSave = undefined // kept as it is (editTransaction)
+            } else if (!cutoffKnown) {
                 haptics.light()
                 setCutoffSheet('save')
                 return
+            } else {
+                planToSave = { installments: n, installmentAmount: storedInstallmentAmount(price, n, typed) }
             }
-            planToSave = { installments: n, installmentAmount: storedInstallmentAmount(price, n, typed) }
         }
         setIsSaving(true)
 
@@ -647,6 +662,8 @@ const TransactionScreen = () => {
     const planDropped = idTransactionClicked && existingTx && hasPlan(existingTx) && !planAllowed
     // (hidden while it's about to go: only the warning below speaks of it then)
     const savedPlan = planCard && !planDropped ? planSummary(existingTx, planCard.cutoffDay, getCurrentDate()) : null
+    // Its tag needs no cutoff day: a plan on a card without one shows only this
+    const tagPlan = planCard && !planDropped ? rowPlan(existingTx) : null
     const settle = () => {
         haptics.warning()
         showAlert(strings.installments.settleTitle, strings.installments.settleBody, [
@@ -715,7 +732,7 @@ const TransactionScreen = () => {
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s }}>
                         <Icon name={isIncome ? 'arrow.down.left' : 'arrow.up.right'} md={isIncome ? 'south_west' : 'north_east'} size={12} color={tone} weight="bold" />
                         <Text variant="caption2" style={{ color: tone, letterSpacing: 1.6, textTransform: 'uppercase' }}>{title}</Text>
-                        {savedPlan ? <PlanTag months={savedPlan.months} withInterest={savedPlan.withInterest} style={{ marginLeft: space.xs }} /> : null}
+                        {tagPlan ? <PlanTag months={tagPlan.months} withInterest={tagPlan.withInterest} style={{ marginLeft: space.xs }} /> : null}
                     </View>
                 ) : null}
                 <AmountInput
@@ -795,6 +812,7 @@ const TransactionScreen = () => {
                             price={parseAmountInput(text) || 0}
                             date={selectedDate}
                             cutoffDay={selectedValue?.cutoffDay ?? null}
+                            keptWithoutCutoff={keptPlanAsIs && !selectedValue?.cutoffDay}
                             error={planError}
                         />
                         <Rule />

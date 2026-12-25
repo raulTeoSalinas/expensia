@@ -292,7 +292,7 @@ async function transactionBody(localId) {
 async function transactionPayload(localId) {
   const tx = await queryOneSQL('SELECT * FROM transactions WHERE id = ?', [localId])
   if (!tx) return null
-  const acc = await queryOneSQL('SELECT backendId FROM accounts WHERE id = ?', [tx.accountId])
+  const acc = await queryOneSQL('SELECT backendId, cutoffDay FROM accounts WHERE id = ?', [tx.accountId])
   if (!acc?.backendId) return null
 
   let idCustomCategory = null
@@ -313,7 +313,9 @@ async function transactionPayload(localId) {
       idAccount: acc.backendId,
       idCustomCategory,
       idGlobalCategory: tx.globalCategoryId ?? null,
-      ...planBody(tx),
+      // A plan on a card without a cutoff day (a finished one whose day was taken off) is left
+      // out: the server keeps the one it has, and would refuse it sent (cutoff_required)
+      ...(tx.installments != null && !acc.cutoffDay ? {} : planBody(tx)),
       // Only a transfer's halves carry it; the server takes it on create and keeps it (see updatePayload)
       ...(tx.transferId ? { transferId: tx.transferId } : {}),
     },
@@ -505,6 +507,18 @@ async function sendItem(item) {
       [item.id]
     )
     if (earlier) return { outcome: 'wait' }
+  }
+
+  // A purchase a meses goes after the change to its card queued before it: the server needs the
+  // card's cutoff day first, or refuses the row (cutoff_required). That change may have to wait
+  // (its create, a 5xx); the ones behind it still go, but not this one.
+  if (item.entity === 'transaction' && item.operation !== 'DELETE' && row?.installments != null) {
+    const cardFirst = await queryOneSQL(
+      `SELECT 1 AS n FROM sync_queue WHERE entity = 'account' AND localId = ? AND operation IN ('CREATE', 'UPDATE')
+       AND id < ? LIMIT 1`,
+      [row.accountId, item.id]
+    )
+    if (cardFirst) return { outcome: 'wait' }
   }
 
   let body
@@ -1137,8 +1151,20 @@ function sameTransaction(remote, body) {
     (remote.description ?? null) === (body.description ?? null) &&
     (remote.idAccount ?? null) === body.idAccount &&
     (remote.idCustomCategory ?? remote.customCategory?.id ?? null) === (body.idCustomCategory ?? null) &&
-    (remote.idGlobalCategory ?? remote.globalCategory?.id ?? null) === (body.idGlobalCategory ?? null)
+    (remote.idGlobalCategory ?? remote.globalCategory?.id ?? null) === (body.idGlobalCategory ?? null) &&
+    samePlan(remote, body)
   )
+}
+
+// The plan as sent and as stored, when both carry it (an older API sends none; a body without one
+// leaves the server's as it is)
+function samePlan(remote, body) {
+  if (!('installments' in body)) return true
+  const there = remotePlan(remote)
+  if (!there) return true
+  return (there.installments ?? null) === (body.installments ?? null) &&
+    (there.installmentAmount ?? null) === (body.installmentAmount ?? null) &&
+    (there.installmentsSettledAt ?? null) === (body.installmentsSettledAt ?? null)
 }
 
 // One by one, as before the batch route existed. Returns false when the run must stop.

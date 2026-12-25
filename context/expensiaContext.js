@@ -11,7 +11,8 @@ import { es, en } from '../utils/languages'
 import { getAuthLanguage } from '@utils/authLanguage'
 import { findTransferPartner } from '@utils/transfers'
 import { isAdjustmentCategory } from '@utils/category'
-import { canHavePlan, hasPlan, isValidDay, isValidInstallments } from '@utils/installments'
+import { canHavePlan, hasPendingPayments, hasPlan, isValidDay, isValidInstallmentAmount, isValidInstallments } from '@utils/installments'
+import getCurrentDate from '@utils/getCurrentDay'
 import { noteSaves } from '@utils/proNudges'
 import { clearCapture, endActivities } from '../modules/expensia-capture'
 
@@ -37,17 +38,20 @@ const cardDays = (isCC, { cutoffDay, dueDay } = {}) =>
   isCC ? { cutoffDay: dayOrNull(cutoffDay), dueDay: dayOrNull(dueDay) } : { cutoffDay: null, dueDay: null }
 
 // Writes a card's days (each key given; one left out stays) and returns what it wrote. A card with
-// active plans keeps its cutoff day: taking it off throws CUTOFF_IN_USE (changing it is fine).
+// plans that still have payments to go keeps its cutoff day: taking it off throws CUTOFF_IN_USE
+// (changing it is fine). Finished plans don't count, and keep their fields (the API's rule 6).
 async function writeCardDays(tx, id, days) {
   const set = {}
   if ('cutoffDay' in days) set.cutoffDay = dayOrNull(days.cutoffDay)
   if ('dueDay' in days) set.dueDay = dayOrNull(days.dueDay)
   if ('cutoffDay' in set && set.cutoffDay == null) {
-    const active = await tx.queryOne(
-      'SELECT 1 AS n FROM transactions WHERE accountId = ? AND installments IS NOT NULL AND installmentsSettledAt IS NULL LIMIT 1',
+    const card = await tx.queryOne('SELECT cutoffDay FROM accounts WHERE id = ?', [id])
+    const plans = await tx.query(
+      'SELECT date, installments, installmentsSettledAt FROM transactions WHERE accountId = ? AND installments IS NOT NULL AND installmentsSettledAt IS NULL',
       [id]
     )
-    if (active) throw new Error(CUTOFF_IN_USE)
+    const today = getCurrentDate()
+    if (plans.some((p) => hasPendingPayments(p, card?.cutoffDay, today))) throw new Error(CUTOFF_IN_USE)
   }
   for (const [column, value] of Object.entries(set)) {
     await tx.run(`UPDATE accounts SET ${column} = ? WHERE id = ?`, [value, id])
@@ -56,14 +60,18 @@ async function writeCardDays(tx, id, days) {
 }
 
 // [installments, installmentAmount] to store for a plan, or [null, null] when there is none or
-// the row can't carry one (utils/installments canHavePlan; the card needs its cutoff day too)
-function planValues(plan, { type, account, globalCategoryId }) {
+// the row can't carry one (utils/installments canHavePlan). A new plan needs the card's cutoff
+// day; one the row already had (`kept`) stays without it, as the API keeps it (a finished plan on
+// a card whose cutoff day was taken off). A monthly amount that no longer fits the price goes back
+// to automatic and the plan stays (the contract's adjustment 2).
+function planValues(plan, { type, amount, account, globalCategoryId }, kept = false) {
   if (!plan || !hasPlan(plan)) return [null, null]
   const months = Number(plan.installments)
-  if (!isValidInstallments(months) || !account?.cutoffDay || !canHavePlan({ type, account: { isCC: !!account.isCC }, globalCategoryId })) {
+  if (!isValidInstallments(months) || (!kept && !account?.cutoffDay) || !canHavePlan({ type, account: { isCC: !!account?.isCC }, globalCategoryId })) {
     return [null, null]
   }
-  const monthly = plan.installmentAmount != null ? Math.round(Number(plan.installmentAmount) * 100) / 100 : null
+  let monthly = plan.installmentAmount != null ? Math.round(Number(plan.installmentAmount) * 100) / 100 : null
+  if (monthly != null && !isValidInstallmentAmount(Number(amount), months, monthly)) monthly = null
   return [months, monthly]
 }
 
@@ -535,7 +543,7 @@ const ExpensiaContextProvider = ({ children }) => {
       const delta = type === 'i' ? parseFloat(amount) : -parseFloat(amount)
       await withBalance(async (tx) => {
         const account = plan ? await tx.queryOne('SELECT isCC, cutoffDay FROM accounts WHERE id = ?', [accountId]) : null
-        const [installments, installmentAmount] = planValues(plan, { type, account, globalCategoryId })
+        const [installments, installmentAmount] = planValues(plan, { type, amount, account, globalCategoryId })
         if (givenId && (await tx.queryOne('SELECT id FROM transactions WHERE id = ?', [id]))) {
           throw new Error(ID_ALREADY_SAVED)
         }
@@ -679,10 +687,9 @@ const ExpensiaContextProvider = ({ children }) => {
         // Read inside the transaction: a sync may have just written this row
         const old = await tx.queryOne('SELECT * FROM transactions WHERE id = ?', [id])
         const account = await tx.queryOne('SELECT isCC, cutoffDay FROM accounts WHERE id = ?', [accountId])
-        const kept = plan === undefined && hasPlan(old)
-          ? { installments: old.installments, installmentAmount: old.installmentAmount }
-          : plan
-        const [installments, installmentAmount] = planValues(kept, { type, account, globalCategoryId })
+        const keeping = plan === undefined && hasPlan(old)
+        const kept = keeping ? { installments: old.installments, installmentAmount: old.installmentAmount } : plan
+        const [installments, installmentAmount] = planValues(kept, { type, amount, account, globalCategoryId }, keeping)
         // Its settled day stays while the plan is the same (months and monthly payment); a changed
         // or no plan starts over
         const samePlan = installments != null && Number(old.installments) === installments

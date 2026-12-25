@@ -24,7 +24,8 @@ import { useBankChoice } from '@components/BankPicker'
 import { CUTOFF_IN_USE, ExpensiaContext } from '@context/expensiaContext'
 import CutoffSheet from '@components/installments/CutoffSheet'
 import CardInstallments, { useCardInstallments } from '@components/installments/CardInstallments'
-import { isActivePlan } from '@utils/installments'
+import { hasPendingPayments } from '@utils/installments'
+import getCurrentDate from '@utils/getCurrentDay'
 import { useColors } from '@context/themeContext'
 import { useTranslation } from '@hooks/useTranslation'
 import { useAccounts } from '@hooks/queries'
@@ -117,8 +118,9 @@ export function useAccountSheet({ onCreated } = {}) {
   // The open card as it is now (a save since the sheet opened may have moved it) and its plans
   const liveCard = editing ? accounts.find((a) => a.id === editing.id) ?? editing : null
   const { plans, status: planStatus } = useCardInstallments(liveCard?.isCC ? { ...liveCard, ...days } : null)
-  // Its cutoff day can change but not go while a plan is active (the API refuses it too)
-  const cutoffLocked = plans.some(isActivePlan)
+  // Its cutoff day can change but not go while a plan has payments to go on the day it has saved
+  // (the API refuses it too); finished plans don't hold it
+  const cutoffLocked = plans.some((p) => hasPendingPayments(p, liveCard?.cutoffDay, getCurrentDate()))
   const showDays = editing ? !!editing.isCC : isCC
   const daysChanged = editing && ((editing.cutoffDay ?? null) !== days.cutoffDay || (editing.dueDay ?? null) !== days.dueDay)
 

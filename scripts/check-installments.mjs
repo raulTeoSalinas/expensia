@@ -8,7 +8,8 @@ import { pathToFileURL } from 'node:url'
 
 const root = path.resolve(import.meta.dirname, '..')
 const {
-  baseInstallment, cardInstallments, firstStatement, planSummary, statementDate,
+  baseInstallment, cardInstallments, dueDateAfter, firstStatement, hasPendingPayments, isValidInstallmentAmount,
+  latestStatement, planSummary, statementDate,
 } = await import(pathToFileURL(path.join(root, 'utils/installments.js')).href)
 
 let failures = 0
@@ -128,11 +129,60 @@ scenario('Card with plans 1, 6, 7 and 8 together', () => {
   eq(card.plans.length, 3, 'active plans')
 })
 
-scenario('A stored amount equal to the base is MSI', () => {
-  const s = planSummary(plan('2026-10-14', 1000, 3, { installmentAmount: 333.33 }), CUTOFF, TODAY)
-  eq(s.withInterest, false, 'no interest')
-  eq(s.interest, 0, 'interest')
-  eq(s.amounts[2], 333.34, 'last payment')
+// The API's "around the edges" cases (test/installments.test.ts), the same here
+scenario('A stored amount is every payment, and MSI within a cent of the base', () => {
+  const s = planSummary(plan('2026-10-14', 1000, 3, { installmentAmount: 333.34 }), CUTOFF, TODAY)
+  eq(s.withInterest, false, 'no interest at 333.34')
+  eq(s.interest, 0, 'interest at 333.34')
+  eq(s.amounts.join(), '333.34,333.34,333.34', 'payments at 333.34')
+  eq(s.monthly, 333.34, 'monthly at 333.34')
+  eq(planSummary(plan('2026-10-14', 1000, 3, { installmentAmount: 333.35 }), CUTOFF, TODAY).interest, 0.05, 'interest at 333.35')
+})
+
+scenario('Adds up every active plan due on the last statement', () => {
+  const plans = [plan('2026-10-14', 12000, 12), plan('2026-10-14', 12000, 12, { installmentAmount: 1150 }), plan('2026-12-01', 600, 3)]
+  const card = cardInstallments(plans, CUTOFF, null, TODAY)
+  eq(card.statement, '2026-12-15', 'S')
+  eq(card.dueDate, null, 'no due date')
+  eq(card.due, 1000 + 1150 + 200, 'due on S')
+})
+
+scenario('The last cutoff and the due date across months and years', () => {
+  eq(latestStatement(15, '2026-12-15'), '2026-12-15', 'on the cutoff day')
+  eq(latestStatement(15, '2026-12-14'), '2026-11-15', 'the day before')
+  eq(latestStatement(31, '2027-03-01'), '2027-02-28', 'cutoff 31 after February')
+  eq(latestStatement(20, '2027-01-05'), '2026-12-20', 'across the year')
+  eq(dueDateAfter('2026-12-15', 5), '2027-01-05', 'due 5')
+  eq(dueDateAfter('2026-12-05', 25), '2026-12-25', 'due later the same month')
+  eq(dueDateAfter('2027-01-15', 31), '2027-01-31', 'due 31')
+  eq(dueDateAfter('2027-01-31', 30), '2027-02-28', 'due 30 in February')
+})
+
+scenario('Crosses a year and a leap February', () => {
+  eq(firstStatement('2027-12-20', 15), '2028-01-15', 'next year')
+  eq([1, 2, 3].map((k) => statementDate('2028-01-31', 30, k)).join(), '2028-02-29,2028-03-30,2028-04-30', 'leap February')
+})
+
+scenario('The next statement while the plan runs, none once it ends', () => {
+  eq(planSummary(plan('2026-10-14', 12000, 12), CUTOFF, TODAY).next, '2027-01-15', 'next')
+  const done = planSummary(plan('2025-01-10', 1200, 3), CUTOFF, TODAY)
+  eq(done.paid, 3, 'finished: paid')
+  eq(done.remaining, 0, 'finished: remaining')
+  eq(done.next, null, 'finished: no next')
+})
+
+scenario('A monthly amount from the base up to the price', () => {
+  eq(isValidInstallmentAmount(1000, 3, 333.33), true, '333.33')
+  eq(isValidInstallmentAmount(1000, 3, 333.32), false, '333.32')
+  eq(isValidInstallmentAmount(1000, 3, 1000), true, '1000')
+  eq(isValidInstallmentAmount(1000, 3, 1000.01), false, '1000.01')
+})
+
+scenario('Only a plan with payments to go keeps the cutoff day', () => {
+  eq(hasPendingPayments(plan('2026-10-14', 12000, 12), CUTOFF, TODAY), true, 'running')
+  eq(hasPendingPayments(plan('2025-01-10', 1200, 3), CUTOFF, TODAY), false, 'finished')
+  eq(hasPendingPayments(plan('2026-10-14', 12000, 12, { installmentsSettledAt: '2026-12-20' }), CUTOFF, TODAY), false, 'settled')
+  eq(hasPendingPayments(plan('2026-10-14', 12000, 12), null, TODAY), false, 'no cutoff day')
 })
 
 console.log(failures ? `\n${failures} failure(s) in ${cases} cases` : `\nAll ${cases} cases pass`)

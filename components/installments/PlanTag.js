@@ -40,5 +40,5 @@ export function rowPlan({ amount, installments, installmentAmount }) {
   const price = Math.abs(Number(amount))
   const typed = installmentAmount != null ? Number(installmentAmount) : null
   const withInterest = interestOf(price, months, typed) > 0
-  return { months, monthly: withInterest ? typed : baseInstallment(price, months), withInterest }
+  return { months, monthly: typed ?? baseInstallment(price, months), withInterest }
 }

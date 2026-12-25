@@ -51,8 +51,10 @@ function MonthChip({ label, selected, onPress, a11y }) {
  * ("12 meses") and says how much more it costs.
  * draft: { on, months, other, otherText, monthlyText }; onChange(patch).
  * price: the amount typed; date: the purchase's day; cutoffDay: the card's (null: asked on save).
+ * keptWithoutCutoff: the row's own plan, unchanged, on a card without a cutoff day: saved as it
+ * is, so nothing is said about statements or asking for the day.
  */
-export default function InstallmentsField({ index, draft, onChange, price, date, cutoffDay, error }) {
+export default function InstallmentsField({ index, draft, onChange, price, date, cutoffDay, keptWithoutCutoff = false, error }) {
   const colors = useColors()
   const t = useTranslation().installments
   const otherRef = useRef(null)
@@ -69,7 +71,9 @@ export default function InstallmentsField({ index, draft, onChange, price, date,
       ? t.infoInterest(formatMoney(typed * n), formatMoney(interest))
       : cutoffDay
         ? t.infoNoInterest(firstStatement(date, cutoffDay))
-        : t.infoNoCutoff
+        : keptWithoutCutoff
+          ? null
+          : t.infoNoCutoff
 
   return (
     <View style={{ gap: space.m, paddingVertical: space.l }}>

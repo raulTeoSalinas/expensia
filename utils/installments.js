@@ -113,6 +113,12 @@ export function dueDateAfter(statement, dueDay) {
 export const hasPlan = (tx) => tx?.installments != null && Number(tx.installments) >= MIN_INSTALLMENTS
 export const isActivePlan = (tx) => hasPlan(tx) && !tx.installmentsSettledAt
 
+// A plan that still has payments to go on the card's cutoff day: not settled and not finished
+// (the API's activePlans). Only these keep a card from losing its cutoff day; without one there's
+// no schedule, so none is pending.
+export const hasPendingPayments = (tx, cutoffDay, today) =>
+  isActivePlan(tx) && isValidDay(Number(cutoffDay)) && paidCount(tx, cutoffDay, today) < Number(tx.installments)
+
 // Everything a screen shows about one purchase's plan, or null without a plan or a cutoff day.
 // tx: { amount, date, installments, installmentAmount, installmentsSettledAt }
 export function planSummary(tx, cutoffDay, today) {
@@ -120,16 +126,16 @@ export function planSummary(tx, cutoffDay, today) {
   const n = Number(tx.installments)
   const price = Number(tx.amount)
   const amountOverride = tx.installmentAmount != null ? Number(tx.installmentAmount) : null
+  // A stored amount is every payment, even within a cent of the base (the API's payments());
+  // it only counts as interest when it's more than a cent over
   const interest = interestOf(price, n, amountOverride)
-  // A stored amount that isn't over the base is the automatic plan
-  const monthlyOverride = interest > 0 ? amountOverride : null
-  const amounts = installmentAmounts(price, n, monthlyOverride)
+  const amounts = installmentAmounts(price, n, amountOverride)
   const settled = !!tx.installmentsSettledAt
   const paid = paidCount(tx, cutoffDay, today)
   const remaining = settled ? 0 : pesos(amounts.slice(paid).reduce((sum, a) => sum + cents(a), 0))
   return {
     months: n,
-    monthly: amounts[0],
+    monthly: amountOverride ?? baseInstallment(price, n),
     amounts,
     total: pesos(amounts.reduce((sum, a) => sum + cents(a), 0)),
     interest,
