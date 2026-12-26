@@ -1,4 +1,5 @@
 import * as SQLite from 'expo-sqlite'
+import { reportMigrationFailed } from './monitoring'
 
 let db = null
 
@@ -12,8 +13,21 @@ export const INSTALLMENT_COLUMNS = {
     ['planChanged', 'INTEGER NOT NULL DEFAULT 0']],
 }
 
+// Opening or upgrading the database failing is reported (which step and table, and SQLite's error
+// code: no rows, no values) and rethrown as before.
 export async function initDB() {
+  const step = { stage: 'open', table: undefined }
+  try {
+    return await openAndMigrate(step)
+  } catch (error) {
+    reportMigrationFailed({ ...step, error })
+    throw error
+  }
+}
+
+async function openAndMigrate(step) {
   db = await SQLite.openDatabaseAsync('expensia.db')
+  step.stage = 'schema'
   await db.execAsync(`
     PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
@@ -107,7 +121,9 @@ export async function initDB() {
   // existing table as it is). localVersion goes up with each change staged for the server;
   // createSent is set once the row's create has gone out.
   // color is the name of a picked color (theme/colors itemColors, from the palette of its kind), null for the automatic one.
+  step.stage = 'columns'
   for (const table of ['accounts', 'transactions', 'custom_categories']) {
+    step.table = table
     const columns = (await db.getAllAsync(`PRAGMA table_info(${table})`)).map(c => c.name)
     for (const column of ['localVersion', 'createSent']) {
       if (!columns.includes(column)) {
@@ -128,7 +144,11 @@ export async function initDB() {
       if (!columns.includes(column)) await db.execAsync(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
     }
   }
+  step.stage = 'transfer_index'
+  step.table = 'transactions'
   await db.execAsync('CREATE INDEX IF NOT EXISTS idx_transactions_transfer ON transactions(transferId)')
+  step.stage = 'columns'
+  step.table = 'pending_payments'
   // An Apple Pay payment's currency when it wasn't pesos: its code ("USD"), or the sign Wallet wrote
   const pendingColumns = (await db.getAllAsync('PRAGMA table_info(pending_payments)')).map(c => c.name)
   if (!pendingColumns.includes('currency')) {

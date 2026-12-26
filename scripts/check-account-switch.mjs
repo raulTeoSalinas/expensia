@@ -12,15 +12,18 @@ import { pathToFileURL } from 'node:url'
 const root = path.resolve(import.meta.dirname, '..')
 const shim = (f) => pathToFileURL(path.join(root, 'scripts/sync', f)).href
 
-// syncService.js as it is, with its three imports pointed at the stand-ins
+// syncService.js as it is, with its four imports pointed at the stand-ins
 const dir = mkdtempSync(path.join(tmpdir(), 'expensia-sync-src-'))
 process.on('exit', () => rmSync(dir, { recursive: true, force: true }))
 const capture = path.join(dir, 'capture.mjs')
 writeFileSync(capture, 'export function clearCapture() {}\n')
+const monitoring = path.join(dir, 'monitoring.mjs')
+writeFileSync(monitoring, 'export function reportSyncFailed() {}\n')
 const src = readFileSync(path.join(root, 'services/syncService.js'), 'utf8')
   .replace("from './db'", `from '${shim('db.mjs')}'`)
   .replace("from './apiService'", `from '${shim('api.mjs')}'`)
   .replace("from '../modules/expensia-capture'", `from '${pathToFileURL(capture).href}'`)
+  .replace("from './monitoring'", `from '${pathToFileURL(monitoring).href}'`)
 const file = path.join(dir, 'syncService.mjs')
 writeFileSync(file, src)
 const sync = await import(pathToFileURL(file).href)

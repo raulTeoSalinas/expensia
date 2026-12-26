@@ -3,6 +3,7 @@ import { callAPI } from '../services/apiService'
 import { aiContextBody } from '../services/aiContext'
 import { throwIfPlanError } from '../services/subscriptionService'
 import { formatLocalDate } from '@utils/dates'
+import { reportAiRequestFailed } from '../services/monitoring'
 import { imageBase64, pickImage, pickPdf, readAsBase64 } from '../services/mediaPicker'
 
 // The API takes request bodies up to 25 MB on its AI routes (expensia-api README) and base64 adds a
@@ -38,7 +39,12 @@ export function useBankScreenshot() {
       // No plan or no credits left: the screen opens the paywall or says when they renew
       throwIfPlanError(res)
       const { data, errorType, status, errorMessage } = res
-      if (errorType === 'CLIENT' && mimeType === 'application/pdf') throw new Error(pdfError(status, errorMessage))
+      // A statement the server can't take (too big, locked, too long) is the file, not a bug: its
+      // reason goes as the code, and services/monitoring leaves those out. Codes only, never the
+      // file or what the server said about it.
+      const pdfProblem = errorType === 'CLIENT' && mimeType === 'application/pdf' ? pdfError(status, errorMessage) : null
+      if (errorType) reportAiRequestFailed({ route: 'bank-parse', status, code: res.errorCode ?? pdfProblem, errorType })
+      if (pdfProblem) throw new Error(pdfProblem)
       if (errorType) throw new Error(errorType)
       // { transactions: [{ type, amount, date, description, globalCategoryId, customCategoryId }] }
       return data

@@ -1,6 +1,7 @@
 import { runSQL, querySQL, queryOneSQL, inTransaction } from './db'
 import { callAPI as requestAPI, ErrorType } from './apiService'
 import { clearCapture } from '../modules/expensia-capture'
+import { reportSyncFailed } from './monitoring'
 
 function generateId() {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
@@ -113,8 +114,15 @@ async function setStatus(entity, localId, status) {
   await runSQL(`UPDATE ${entityTable(entity)} SET syncStatus = ? WHERE id = ?`, [status, localId])
 }
 
-async function markFailed(entity, localId) {
+// The server refused the row for good. Reported with the request's code and status only, never
+// the row (services/monitoring).
+async function markFailed(entity, localId, operation, res) {
   await setStatus(entity, localId, 'failed')
+  reportFailed(entity, operation, res)
+}
+
+function reportFailed(entity, operation, res) {
+  reportSyncFailed({ entity, operation, status: res?.status, code: res?.errorCode, errorType: res?.errorType })
 }
 
 function queueIn(tx, entity, operation, localId, payload) {
@@ -610,7 +618,7 @@ async function sendItem(item) {
     return sendItem(item)
   }
   if (outcome === 'rejected') {
-    if (row) await markFailed(item.entity, item.localId)
+    if (row) await markFailed(item.entity, item.localId, item.operation, res)
     await dequeue(item.id)
     return { outcome, res }
   }
@@ -1156,6 +1164,7 @@ async function settleReplay(entity, localId, backendId) {
     if (!row) return
     if (patchOutcome === 'rejected') {
       await tx.run(`UPDATE ${entityTable(entity)} SET syncStatus = 'failed' WHERE id = ?`, [localId])
+      reportFailed(entity, 'UPDATE', patched)
       return
     }
     if (!(await hasQueued(tx, entity, localId))) await queueIn(tx, entity, 'UPDATE', localId, await updatePayloadIn(tx, entity, localId))
@@ -1187,7 +1196,7 @@ async function pushRow(entity, localId, endpoint, body, version) {
     return again ? pushRow(entity, localId, endpoint, again.body, again.version) : true
   }
   if (outcome === 'rejected') {
-    await markFailed(entity, localId)
+    await markFailed(entity, localId, 'CREATE', res)
     return true
   }
   // 'later' (5xx) moves on to the next row; 'stop' ends this run
@@ -1239,7 +1248,7 @@ async function pushTransactionsOneByOne(rows) {
 
 // Returns false when the run must stop (no network, 5xx, session or email problem):
 // whatever did not get an answer stays 'local' for the next sync.
-async function pushBatch(batch) {
+async function pushBatch(batch, rejectedCodes) {
   const kept = new Set(await markCreateSent('transaction', batch.map(r => r.id)))
   const rows = batch.filter(r => kept.has(r.id)) // deleted meanwhile: not sent
   if (rows.length === 0) return true
@@ -1271,6 +1280,7 @@ async function pushBatch(batch) {
         planRefused.push({ row, code: result.code })
       } else if (result.status === 'rejected') {
         await tx.run("UPDATE transactions SET syncStatus = 'failed' WHERE id = ?", [row.id])
+        rejectedCodes.push(result.code ?? null)
       } else if (result.transaction?.id) {
         if (result.status === 'existing' && !sameTransaction(result.transaction, row.body)) {
           replays.push({ row, backendId: result.transaction.id })
@@ -1296,23 +1306,46 @@ async function pushLocalTransactions(cancelled) {
   const localTransactions = await querySQL(
     "SELECT id FROM transactions WHERE syncStatus = 'local' ORDER BY date ASC, id ASC"
   )
+  // The codes of the rows the batch route refused in this run: one report for all of them
+  const rejectedCodes = []
   let rows = []
   const flush = async () => {
     const batch = rows
     rows = []
     if (batch.length === 0) return true
-    return batchUnsupported ? pushTransactionsOneByOne(batch) : pushBatch(batch)
+    return batchUnsupported ? pushTransactionsOneByOne(batch) : pushBatch(batch, rejectedCodes)
   }
-  for (const tx of localTransactions) {
-    const payload = await transactionPayload(tx.id, true)
-    if (!payload) continue // its account is not on the server yet
-    rows.push({ id: tx.id, body: payload.body, version: payload.version })
-    if (rows.length === BATCH_SIZE) {
-      if (cancelled() || !(await flush())) return false
+  try {
+    for (const tx of localTransactions) {
+      const payload = await transactionPayload(tx.id, true)
+      if (!payload) continue // its account is not on the server yet
+      rows.push({ id: tx.id, body: payload.body, version: payload.version })
+      if (rows.length === BATCH_SIZE) {
+        if (cancelled() || !(await flush())) return false
+      }
     }
+    if (cancelled()) return false
+    return await flush()
+  } finally {
+    reportBatchRejected(rejectedCodes)
   }
-  if (cancelled()) return false
-  return flush()
+}
+
+// One event for every row the batch route refused in a sync: how many, and the codes among them
+// (the most frequent one groups the issue)
+export function reportBatchRejected(codes) {
+  if (codes.length === 0) return
+  const counts = new Map()
+  for (const code of codes) counts.set(code ?? 'none', (counts.get(code ?? 'none') ?? 0) + 1)
+  const sorted = [...counts.entries()].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])))
+  reportSyncFailed({
+    entity: 'transaction',
+    operation: 'CREATE',
+    errorType: 'BATCH_REJECTED',
+    code: sorted[0][0],
+    rows: codes.length,
+    codes: sorted.map(([code]) => code).join(','),
+  })
 }
 
 // Accounts and categories are few: one request each

@@ -32,6 +32,10 @@ import { openAccountSheet, openProSheet } from '@utils/plan'
 import { syncTrialReminder } from '@utils/trialReminder'
 import { markClaimed } from '@utils/saveAccount'
 import { whileSystemUI } from '../services/appLock'
+import { purchaseFailureReporter, reportIapFailed } from '../services/monitoring'
+
+// A purchase StoreKit refuses is reported once, whichever of its two answers comes first
+const purchaseFailures = purchaseFailureReporter()
 
 // Expensia Pro across the app:
 //   - the account's plan from /api/subscriptions/me (React Query), read again on every launch
@@ -284,6 +288,7 @@ export function SubscriptionProvider({ children }) {
       }
       if (isTransientError(e)) return { later: true }
       console.log('Claiming the purchase failed:', e?.status, e?.code)
+      reportIapFailed({ stage: 'claim', status: e?.status, code: e?.code })
       return { error: true }
     }
   }
@@ -374,6 +379,7 @@ export function SubscriptionProvider({ children }) {
         // Anything else (a 400, a product the server doesn't sell) would be refused again: left
         // unfinished in case the server was wrong, but not sent again by itself for a day
         console.log('Verifying the transaction failed:', e?.status, e?.code)
+        reportIapFailed({ stage: 'verify', status: e?.status, code: e?.code })
         await held.fail(id, account)
         return { error: true }
       }
@@ -436,7 +442,10 @@ export function SubscriptionProvider({ children }) {
     const offError = store.onPurchaseError((error) => {
       if (store.isUserCancelled(error)) settle({ cancelled: true })
       else if (store.isDeferred(error)) settle({ deferred: true })
-      else if (inGroup(error?.productId)) settle({ error: true })
+      else if (inGroup(error?.productId)) {
+        purchaseFailures.fail('purchase', error?.code)
+        settle({ error: true })
+      }
     })
     void store.connectStore()
     return () => {
@@ -541,6 +550,7 @@ export function SubscriptionProvider({ children }) {
       // says it went through
       const before = qc.getQueryData(keyRef.current)
       setPhase('purchasing')
+      purchaseFailures.begin()
       try {
         settle({ cancelled: true }) // a purchase left waiting is over
         const outcome = new Promise((resolve) => {
@@ -551,6 +561,7 @@ export function SubscriptionProvider({ children }) {
         try {
           bought = await whileSystemUI(() => store.buy(sku, token))
         } catch (e) {
+          if (!store.isUserCancelled(e) && !store.isDeferred(e)) purchaseFailures.fail('buy', e?.code)
           settle(store.isUserCancelled(e) ? { cancelled: true } : store.isDeferred(e) ? { deferred: true } : { error: true })
         }
         if (waiter.current === w) {
@@ -611,6 +622,7 @@ export function SubscriptionProvider({ children }) {
       // Closed Apple's sign-in prompt: nothing to say
       if (store.isUserCancelled(e)) return { cancelled: true }
       console.log('Restore failed:', e?.message)
+      reportIapFailed({ stage: 'restore', code: e?.code })
       return { error: true }
     } finally {
       setPhase(null)

@@ -27,6 +27,10 @@ import { KeyboardDoneHost, SheetTopInset } from '@components/ui'
 import { useCloseKeyboardOnNavigate } from '@utils/keyboard'
 import { inlineHeaderOptions } from '@theme/navigation'
 import { fontFaces } from '@theme/tokens'
+import { initMonitoring, wrapRoot } from '../services/monitoring'
+
+// Crash and error reports: only in a release build with a Sentry DSN (services/monitoring)
+initMonitoring()
 
 LogBox.ignoreLogs(['Sending `onAnimatedValueUpdate` with no listeners registered.'])
 
@@ -257,7 +261,7 @@ function Shell() {
   )
 }
 
-export default function RootLayout() {
+function RootLayout() {
   // Poppins is the app typeface; every weight is its own face (see theme/tokens)
   const [fontsLoaded, fontError] = useFonts(fontFaces)
 
@@ -279,3 +283,5 @@ export default function RootLayout() {
     </AppThemeProvider>
   )
 }
+
+export default wrapRoot(RootLayout)
