@@ -21,7 +21,11 @@ import {
 import ColorSwatches from '@components/ColorSwatches'
 import AccountTile from '@components/AccountTile'
 import { useBankChoice } from '@components/BankPicker'
-import { ExpensiaContext } from '@context/expensiaContext'
+import { CUTOFF_IN_USE, ExpensiaContext } from '@context/expensiaContext'
+import CutoffSheet from '@components/installments/CutoffSheet'
+import CardInstallments, { useCardInstallments } from '@components/installments/CardInstallments'
+import { hasPendingPayments } from '@utils/installments'
+import getCurrentDate from '@utils/getCurrentDay'
 import { useColors } from '@context/themeContext'
 import { useTranslation } from '@hooks/useTranslation'
 import { useAccounts } from '@hooks/queries'
@@ -83,6 +87,9 @@ export function useAccountSheet({ onCreated } = {}) {
   const [isCC, setIsCC] = useState(false)
   const [balance, setBalance] = useState('')
   const [deleteVisible, setDeleteVisible] = useState(false)
+  // A card's cutoff and due days (compras a meses), set in their own sheet
+  const [days, setDays] = useState({ cutoffDay: null, dueDay: null })
+  const [daysVisible, setDaysVisible] = useState(false)
 
   // Each section adds its own kind: a liquid account or a credit card
   const openAdd = (asCard = false) => {
@@ -92,6 +99,7 @@ export function useAccountSheet({ onCreated } = {}) {
     setColor(null)
     setIsCC(asCard)
     setBalance('')
+    setDays({ cutoffDay: null, dueDay: null })
     setNameError(false)
     setSheetVisible(true)
   }
@@ -102,9 +110,19 @@ export function useAccountSheet({ onCreated } = {}) {
     setIcon(account.icon)
     setColor(colorInPalette(account.color, accountPalette(account)))
     setBalance(balanceText(account))
+    setDays({ cutoffDay: account.cutoffDay ?? null, dueDay: account.dueDay ?? null })
     setNameError(false)
     setSheetVisible(true)
   }
+
+  // The open card as it is now (a save since the sheet opened may have moved it) and its plans
+  const liveCard = editing ? accounts.find((a) => a.id === editing.id) ?? editing : null
+  const { plans, status: planStatus } = useCardInstallments(liveCard?.isCC ? { ...liveCard, ...days } : null)
+  // Its cutoff day can change but not go while a plan has payments to go on the day it has saved
+  // (the API refuses it too); finished plans don't hold it
+  const cutoffLocked = plans.some((p) => hasPendingPayments(p, liveCard?.cutoffDay, getCurrentDate()))
+  const showDays = editing ? !!editing.isCC : isCC
+  const daysChanged = editing && ((editing.cutoffDay ?? null) !== days.cutoffDay || (editing.dueDay ?? null) !== days.dueDay)
 
   // The color the open account gets on its own ("Automatic"): its place on its ramp, or the next
   // place for a new one
@@ -142,7 +160,10 @@ export function useAccountSheet({ onCreated } = {}) {
       // From the live list: a sync or a save since the sheet opened may have moved it
       const current = Number((accounts.find((a) => a.id === editing.id) ?? editing).amount) || 0
       const delta = adjustmentFor(editing, current, balance)
-      const saveDetails = () => editAccount(editing.id, name.trim(), icon, bankChoice.colorToSave).catch(() => {})
+      const saveDetails = () => editAccount(editing.id, name.trim(), icon, bankChoice.colorToSave, daysChanged ? days : undefined)
+        .catch((e) => {
+          if (e?.message === CUTOFF_IN_USE) showAlert(strings.installments.cutoffInUse)
+        })
       if (!delta) {
         saveDetails()
         haptics.success()
@@ -180,7 +201,7 @@ export function useAccountSheet({ onCreated } = {}) {
     } else {
       const raw = parseAmountInput(balance)
       // A failed save already said so in a toast
-      addAccount(name.trim(), icon, isCC, isCC ? -Math.abs(raw) : raw, bankChoice.colorToSave)
+      addAccount(name.trim(), icon, isCC, isCC ? -Math.abs(raw) : raw, bankChoice.colorToSave, days)
         .then((id) => onCreated?.(id))
         .catch(() => {})
     }
@@ -240,6 +261,29 @@ export function useAccountSheet({ onCreated } = {}) {
             </>
           ) : null}
 
+          {showDays ? (
+            <HapticPressable
+              haptic="light"
+              pressScale={0.98}
+              onPress={() => setDaysVisible(true)}
+              accessibilityRole="button"
+              style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, padding: space.l, borderRadius: radius.l, borderCurve: 'continuous', backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }}
+            >
+              <View style={{ flex: 1, gap: 2 }}>
+                <FieldLabel>{strings.installments.daysLabel}</FieldLabel>
+                <Text variant="body" weight="medium">
+                  {days.cutoffDay ? strings.installments.daysLine(days.cutoffDay, days.dueDay) : strings.installments.noCutoff}
+                </Text>
+                {!days.cutoffDay ? <Text variant="footnote" color="secondaryLabel">{strings.installments.noCutoffHint}</Text> : null}
+              </View>
+              <Icon name="chevron.right" md="chevron_right" size={13} color={colors.tertiaryLabel} weight="semibold" />
+            </HapticPressable>
+          ) : null}
+
+          {editing && liveCard?.isCC ? (
+            <CardInstallments card={liveCard} status={planStatus} onOpen={() => setSheetVisible(false)} />
+          ) : null}
+
           {bankChoice.field}
 
           <View style={{ gap: space.m }}>
@@ -281,6 +325,20 @@ export function useAccountSheet({ onCreated } = {}) {
         </Sheet>
 
         {bankChoice.picker}
+
+        <CutoffSheet
+          visible={daysVisible}
+          onClose={() => setDaysVisible(false)}
+          cardName={name.trim() || (editing?.name ?? '')}
+          cutoffDay={days.cutoffDay}
+          dueDay={days.dueDay}
+          saveLabel={strings.installments.saveDays}
+          allowClear={!cutoffLocked}
+          onSave={(next) => {
+            setDays(next)
+            setDaysVisible(false)
+          }}
+        />
 
         <ModalDelete
           modalVisible={deleteVisible}

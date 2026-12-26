@@ -150,6 +150,8 @@ const TransactionsScreen = () => {
             customCategoryIcon={item.customCategoryIcon}
             customCategoryColor={item.customCategoryColor}
             transferIsCard={item.transferIsCard}
+            installments={item.installments}
+            installmentAmount={item.installmentAmount}
             syncStatus={item.syncStatus}
             position={positionOf(index, section.data.length)}
           />

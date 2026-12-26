@@ -1,3 +1,15 @@
+// Dates for the installment strings (YYYY-MM-DD in): "15 de enero", "septiembre de 2027", "5 ene"
+const ES_MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
+const EN_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const ymd = (iso) => String(iso).slice(0, 10).split('-').map(Number)
+const esDay = (iso) => { const [, m, d] = ymd(iso); return `${d} de ${ES_MONTHS[m - 1]}` }
+const esMonthYear = (iso) => { const [y, m] = ymd(iso); return `${ES_MONTHS[m - 1]} de ${y}` }
+const esShort = (iso) => { const [, m, d] = ymd(iso); return `${d} ${ES_MONTHS[m - 1].slice(0, 3)}` }
+const enDay = (iso) => { const [, m, d] = ymd(iso); return `${EN_MONTHS[m - 1]} ${d}` }
+const enMonthYear = (iso) => { const [y, m] = ymd(iso); return `${EN_MONTHS[m - 1]} ${y}` }
+const enShort = (iso) => { const [, m, d] = ymd(iso); return `${EN_MONTHS[m - 1].slice(0, 3)} ${d}` }
+const ordinal = (n) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`
+
 export const es = {
     keyboard: {
         done: "Listo",
@@ -160,6 +172,73 @@ export const es = {
         filters: "Filtros",
     },
     // Movements without a category (from the MCP, ExpensIA's chat or the screenshot review)
+    installments: {
+        // Compras a meses (utils/installments.js). Dates come as YYYY-MM-DD.
+        toggle: "A meses",
+        toggleHint: "La compra se cuenta completa hoy y se paga en mensualidades",
+        other: "Otro",
+        otherPlaceholder: "2 a 48",
+        monthsUnit: "meses",
+        monthlyLabel: "Mensualidad · toca para editar",
+        monthlyA11y: "Mensualidad",
+        tag: (n, interest) => interest ? `${n} meses` : `${n} MSI`,
+        perMonth: (amount) => `${amount}/mes`,
+        perMonthUnit: "/mes",
+        infoNoInterest: (first) => `Sin intereses. Primera mensualidad en el corte del ${esDay(first)}. Si tu banco te cobra intereses, cambia la mensualidad.`,
+        infoInterest: (total, extra) => `Con intereses: pagarás ${total} en total, ${extra} más que el precio.`,
+        infoNoCutoff: "Al guardar te pedimos el día de corte de la tarjeta.",
+        invalidMonths: "El plazo va de 2 a 48 meses.",
+        invalidMonthly: (min, max) => `La mensualidad va de ${min} a ${max}.`,
+        planDropped: "Esta cuenta no es tarjeta de crédito: al guardar se quita el plan a meses.",
+        // The cutoff sheet
+        cutoffSheetTitle: "Día de corte",
+        cutoffTitle: (card) => `¿Qué día es el corte de ${card}?`,
+        cutoffBody: "Con él sabemos en qué estado de cuenta cae cada mensualidad. Viene en tu estado de cuenta o en la app de tu banco.",
+        cutoffDayA11y: (d) => `Día ${d}`,
+        dueLabel: "Fecha límite de pago",
+        dueHint: "Opcional · para avisarte cuándo pagar",
+        dueNone: "Sin fecha",
+        dueDay: (d) => `Día ${d}`,
+        saveAndContinue: "Guardar y seguir",
+        skipCutoff: "Ahora no: guardar como gasto normal",
+        saveDays: "Guardar",
+        pickCutoff: "Elige el día de corte",
+        // The purchase's detail
+        planTitle: (n, interest) => interest ? `${n} meses con intereses` : `${n} meses sin intereses`,
+        progress: (k, n) => `Van ${k} de ${n}`,
+        left: (amount) => `Te faltan ${amount}`,
+        next: (next, last) => next === last
+            ? `La última, en el corte del ${esDay(next)}`
+            : `Próxima en el corte del ${esDay(next)} · la última en el de ${esMonthYear(last)}`,
+        allPaid: "Ya están todas pagadas",
+        settledOn: (date) => `Liquidada el ${esDay(date)}`,
+        interestPaid: (amount) => `Pagas ${amount} de intereses`,
+        settle: "Liquidar antes de tiempo",
+        undoSettle: "Deshacer la liquidación",
+        settleTitle: "¿Liquidar antes de tiempo?",
+        settleBody: "El plan se da por terminado y deja de contar en lo que te toca pagar. El pago regístralo en Pagar, como siempre.",
+        settleConfirm: "Liquidar",
+        cancel: "Cancelar",
+        cutoffOf: (card, d) => `Corte de ${card}: día ${d}`,
+        // The card's sheet in Cartera
+        daysLabel: "Corte y fecha límite",
+        daysLine: (cutoff, due) => due ? `Corte el ${cutoff} · límite el ${due}` : `Corte el ${cutoff}`,
+        noCutoff: "Sin día de corte",
+        noCutoffHint: "Ponlo para comprar a meses con esta tarjeta.",
+        section: "Meses sin intereses",
+        sectionMixed: "Compras a meses",
+        purchases: (n) => n === 1 ? "1 compra" : `${n} compras`,
+        payBefore: (date) => `Paga antes del ${esShort(date)}`,
+        fromStatement: (date) => `Del corte del ${esShort(date)}`,
+        remaining: "Te faltan",
+        statementNote: (date) => `Las mensualidades del estado del ${esDay(date)}.`,
+        leftShort: (amount) => `faltan ${amount}`,
+        cutoffInUse: "Esta tarjeta tiene compras a meses activas: puedes cambiar el día de corte, pero no quitarlo.",
+        // Pagar
+        payOption: "Mensualidades del mes",
+        payOptionSub: (n, date) => `${n === 1 ? 'Tu compra' : `Tus ${n} compras`} a meses del estado del ${esDay(date)}. No incluye tus otras compras.`,
+        payCapped: "Topado en lo que debes.",
+    },
     uncategorized: {
         name: "Sin categoría",
         // "3 gastos sin categoría", "1 ingreso sin categoría", "2 gastos y 1 ingreso sin categoría"
@@ -403,6 +482,19 @@ export const es = {
         typeIncome: "Ingreso",
         accountLabel: "Cuenta",
         severalAccounts: "Varias cuentas",
+        // Purchases a meses from a statement (/bank-parse)
+        planOff: "Sin meses",
+        planToggleA11y: (tag, on) => on ? `${tag}. Toca para guardarla sin meses` : `Sin meses. Toca para guardarla a ${tag}`,
+        plansTitle: (n) => n === 1 ? "1 compra a meses" : `${n} compras a meses`,
+        plansCutoff: (card, days) => days.dueDay
+            ? `El estado de cuenta dice que ${card} corta el día ${days.cutoffDay} y se paga el ${days.dueDay}. Lo guardamos en la tarjeta con las compras.`
+            : `El estado de cuenta dice que ${card} corta el día ${days.cutoffDay}. Lo guardamos en la tarjeta con las compras.`,
+        plansPicked: (card, days) => `${card} corta el día ${days.cutoffDay}. Lo guardamos en la tarjeta con las compras.`,
+        plansNoCutoff: (card) => `${card} no tiene día de corte: sin él, estas compras se guardan como gastos normales.`,
+        plansChange: "Cambiar",
+        plansSkip: "No guardarlo",
+        plansSetCutoff: "Poner día de corte",
+        plansNotCard: "Esta cuenta no es tarjeta de crédito: las compras se guardan sin meses.",
     },
     transactionScreen: {
         adjustment: {
@@ -695,7 +787,7 @@ export const es = {
         errorTitle: "No se pudo exportar",
         errorBody: "Intenta de nuevo. Si sigue fallando, prueba con un periodo más corto.",
         shareTitle: "Compartir exportación",
-        columns: { date: "Fecha", description: "Descripción", amount: "Monto", category: "Categoría", account: "Cuenta", type: "Tipo" },
+        columns: { date: "Fecha", description: "Descripción", amount: "Monto", category: "Categoría", account: "Cuenta", type: "Tipo", months: "Meses", monthly: "Mensualidad", settled: "Liquidada" },
         kinds: { expense: "Gasto", income: "Ingreso", transfer: "Transferencia", cardPayment: "Pago de tarjeta", adjustment: "Ajuste de saldo" },
         file: {
             sheetTransactions: "Movimientos",
@@ -835,6 +927,11 @@ export const es = {
         loginSyncingSub: "Tus datos se sincronizan en segundo plano",
         loginSyncLaterTitle: "Falta sincronizar algunos datos",
         loginSyncLaterSub: "Se reintentará cuando vuelvas a la app",
+        // A purchase a meses the server refused for its plan: it was saved without months
+        planDroppedTitle: (description) => description ? `"${description}" se guardó sin meses` : "Una compra se guardó sin meses",
+        planDroppedSub: (code) => code === 'cutoff_required'
+            ? "La tarjeta ya no tiene día de corte"
+            : code === 'installments_not_allowed' ? "La cuenta ya no admite compras a meses" : "El plan ya no era válido",
     },
     filterSheet: {
         title: "Filtros",
@@ -1503,6 +1600,68 @@ export const en = {
         title: "Transactions",
         filters: "Filters",
     },
+    installments: {
+        toggle: "Installments",
+        toggleHint: "The purchase counts in full today and is paid monthly",
+        other: "Other",
+        otherPlaceholder: "2 to 48",
+        monthsUnit: "months",
+        monthlyLabel: "Monthly payment · tap to edit",
+        monthlyA11y: "Monthly payment",
+        tag: (n, interest) => interest ? `${n} months` : `${n} interest-free`,
+        perMonth: (amount) => `${amount}/mo`,
+        perMonthUnit: "/mo",
+        infoNoInterest: (first) => `Interest-free. First payment on the ${enDay(first)} statement. If your bank charges interest, change the monthly payment.`,
+        infoInterest: (total, extra) => `With interest: you'll pay ${total} in total, ${extra} more than the price.`,
+        infoNoCutoff: "When you save, we'll ask for the card's statement day.",
+        invalidMonths: "Choose 2 to 48 months.",
+        invalidMonthly: (min, max) => `The monthly payment goes from ${min} to ${max}.`,
+        planDropped: "This account isn't a credit card: saving removes the installment plan.",
+        cutoffSheetTitle: "Statement day",
+        cutoffTitle: (card) => `What day does ${card}'s statement close?`,
+        cutoffBody: "It tells us which statement each payment lands on. It's on your statement or in your bank's app.",
+        cutoffDayA11y: (d) => `Day ${d}`,
+        dueLabel: "Payment due date",
+        dueHint: "Optional · to tell you when to pay",
+        dueNone: "None",
+        dueDay: (d) => `Day ${d}`,
+        saveAndContinue: "Save and continue",
+        skipCutoff: "Not now: save as a regular expense",
+        saveDays: "Save",
+        pickCutoff: "Pick the statement day",
+        planTitle: (n, interest) => interest ? `${n} months with interest` : `${n} months interest-free`,
+        progress: (k, n) => `${k} of ${n} paid`,
+        left: (amount) => `${amount} to go`,
+        next: (next, last) => next === last
+            ? `The last one, on the ${enDay(next)} statement`
+            : `Next on the ${enDay(next)} statement · the last in ${enMonthYear(last)}`,
+        allPaid: "All paid",
+        settledOn: (date) => `Paid off on ${enDay(date)}`,
+        interestPaid: (amount) => `You pay ${amount} in interest`,
+        settle: "Pay off early",
+        undoSettle: "Undo paying off",
+        settleTitle: "Pay off early?",
+        settleBody: "The plan is marked as done and stops counting in what's due. Record the payment itself in Pay, as always.",
+        settleConfirm: "Pay off",
+        cancel: "Cancel",
+        cutoffOf: (card, d) => `${card} statement: day ${d}`,
+        daysLabel: "Statement and due days",
+        daysLine: (cutoff, due) => due ? `Statement on the ${ordinal(cutoff)} · due on the ${ordinal(due)}` : `Statement on the ${ordinal(cutoff)}`,
+        noCutoff: "No statement day",
+        noCutoffHint: "Set it to buy in installments with this card.",
+        section: "Installments",
+        sectionMixed: "Installments",
+        purchases: (n) => n === 1 ? "1 purchase" : `${n} purchases`,
+        payBefore: (date) => `Pay by ${enShort(date)}`,
+        fromStatement: (date) => `From the ${enShort(date)} statement`,
+        remaining: "To go",
+        statementNote: (date) => `The payments on the ${enDay(date)} statement.`,
+        leftShort: (amount) => `${amount} to go`,
+        cutoffInUse: "This card has active installment plans: you can change its statement day, but not remove it.",
+        payOption: "This month's installments",
+        payOptionSub: (n, date) => `${n === 1 ? 'Your installment purchase' : `Your ${n} installment purchases`} on the ${enDay(date)} statement. Your other purchases aren't included.`,
+        payCapped: "Capped at what you owe.",
+    },
     uncategorized: {
         name: "No category",
         notice: (e, i) => [e ? `${e} ${e === 1 ? 'expense' : 'expenses'}` : null, i ? `${i} ${i === 1 ? 'income entry' : 'income entries'}` : null].filter(Boolean).join(' and ') + ' without a category',
@@ -1745,6 +1904,19 @@ export const en = {
         typeIncome: "Income",
         accountLabel: "Account",
         severalAccounts: "Several accounts",
+        // Purchases in installments from a statement (/bank-parse)
+        planOff: "No installments",
+        planToggleA11y: (tag, on) => on ? `${tag}. Tap to save it without installments` : `No installments. Tap to save it in ${tag}`,
+        plansTitle: (n) => n === 1 ? "1 purchase in installments" : `${n} purchases in installments`,
+        plansCutoff: (card, days) => days.dueDay
+            ? `The statement says ${card} closes on day ${days.cutoffDay} and is due on day ${days.dueDay}. We save it on the card with the purchases.`
+            : `The statement says ${card} closes on day ${days.cutoffDay}. We save it on the card with the purchases.`,
+        plansPicked: (card, days) => `${card} closes on day ${days.cutoffDay}. We save it on the card with the purchases.`,
+        plansNoCutoff: (card) => `${card} has no closing day: without it, these purchases are saved as regular expenses.`,
+        plansChange: "Change",
+        plansSkip: "Don't save it",
+        plansSetCutoff: "Set closing day",
+        plansNotCard: "This account isn't a credit card: the purchases are saved without installments.",
     },
     transactionScreen: {
         adjustment: {
@@ -2036,7 +2208,7 @@ export const en = {
         errorTitle: "Couldn't export",
         errorBody: "Try again. If it keeps failing, try a shorter period.",
         shareTitle: "Share export",
-        columns: { date: "Date", description: "Description", amount: "Amount", category: "Category", account: "Account", type: "Type" },
+        columns: { date: "Date", description: "Description", amount: "Amount", category: "Category", account: "Account", type: "Type", months: "Months", monthly: "Monthly payment", settled: "Paid off" },
         kinds: { expense: "Expense", income: "Income", transfer: "Transfer", cardPayment: "Card payment", adjustment: "Balance adjustment" },
         file: {
             sheetTransactions: "Transactions",
@@ -2174,6 +2346,10 @@ export const en = {
         loginSyncingSub: "Your data is syncing in the background",
         loginSyncLaterTitle: "Some data hasn't synced yet",
         loginSyncLaterSub: "We'll try again when you come back to the app",
+        planDroppedTitle: (description) => description ? `"${description}" was saved without installments` : "A purchase was saved without installments",
+        planDroppedSub: (code) => code === 'cutoff_required'
+            ? "The card no longer has a statement day"
+            : code === 'installments_not_allowed' ? "The account no longer takes installment purchases" : "The plan was no longer valid",
     },
     filterSheet: {
         title: "Filters",

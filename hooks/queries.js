@@ -65,7 +65,7 @@ export function useTransactions({ type = 'all' } = {}) {
     queryFn: async ({ pageParam = 0 }) => {
       return querySQL(
         `SELECT t.*,
-           a.name AS accountName, a.icon AS accountIcon, ${TRANSFER_IS_CARD} AS transferIsCard,
+           a.name AS accountName, a.icon AS accountIcon, a.cutoffDay AS accountCutoffDay, ${TRANSFER_IS_CARD} AS transferIsCard,
            c.name AS customCategoryName, c.icon AS customCategoryIcon, c.type AS customCategoryType, c.color AS customCategoryColor
          FROM transactions t
          LEFT JOIN accounts a ON t.accountId = a.id
@@ -164,7 +164,7 @@ export function useTransactionSearch(text, filters = {}) {
     queryKey: ['transactionSearch', text, filters],
     queryFn: () => querySQL(
       `SELECT t.*,
-         a.name AS accountName, a.icon AS accountIcon, ${TRANSFER_IS_CARD} AS transferIsCard,
+         a.name AS accountName, a.icon AS accountIcon, a.cutoffDay AS accountCutoffDay, ${TRANSFER_IS_CARD} AS transferIsCard,
          c.name AS customCategoryName, c.icon AS customCategoryIcon, c.type AS customCategoryType, c.color AS customCategoryColor
        FROM transactions t
        LEFT JOIN accounts a ON t.accountId = a.id
@@ -226,7 +226,7 @@ export function useFilteredTransactions(filters = {}, { enabled = true } = {}) {
     queryKey: ['filteredTransactions', filters],
     queryFn: () => querySQL(
       `SELECT t.*,
-         a.name AS accountName, a.icon AS accountIcon, ${TRANSFER_IS_CARD} AS transferIsCard,
+         a.name AS accountName, a.icon AS accountIcon, a.cutoffDay AS accountCutoffDay, ${TRANSFER_IS_CARD} AS transferIsCard,
          c.name AS customCategoryName, c.icon AS customCategoryIcon, c.type AS customCategoryType, c.color AS customCategoryColor
        FROM transactions t
        LEFT JOIN accounts a ON t.accountId = a.id
@@ -416,7 +416,7 @@ export function useDayTransactions(date) {
     queryKey: QK.dayTransactions(date),
     queryFn: () => querySQL(
       `SELECT t.*,
-         a.name AS accountName, a.icon AS accountIcon, ${TRANSFER_IS_CARD} AS transferIsCard,
+         a.name AS accountName, a.icon AS accountIcon, a.cutoffDay AS accountCutoffDay, ${TRANSFER_IS_CARD} AS transferIsCard,
          c.name AS customCategoryName, c.icon AS customCategoryIcon, c.type AS customCategoryType, c.color AS customCategoryColor
        FROM transactions t
        LEFT JOIN accounts a ON t.accountId = a.id
@@ -456,7 +456,7 @@ export function useTransaction(id) {
     queryKey: ['transaction', id],
     queryFn: () => queryOneSQL(
       `SELECT t.*,
-         a.name AS accountName, a.icon AS accountIcon, ${TRANSFER_IS_CARD} AS transferIsCard,
+         a.name AS accountName, a.icon AS accountIcon, a.cutoffDay AS accountCutoffDay, ${TRANSFER_IS_CARD} AS transferIsCard,
          c.name AS customCategoryName, c.icon AS customCategoryIcon, c.type AS customCategoryType, c.color AS customCategoryColor
        FROM transactions t
        LEFT JOIN accounts a ON t.accountId = a.id
@@ -466,6 +466,21 @@ export function useTransaction(id) {
     ),
     enabled: !!id,
     staleTime: 0,
+  })
+}
+
+// A card's purchases with a plan (compras a meses), newest first: utils/installments works out
+// what's paid, left and due from them. Under 'transactions', so every save refreshes it.
+export function useCardPlans(accountId) {
+  return useQuery({
+    queryKey: ['transactions', 'plans', accountId],
+    queryFn: () => querySQL(
+      `SELECT * FROM transactions
+       WHERE accountId = ? AND installments IS NOT NULL AND type = 'e'
+       ORDER BY date DESC, rowid DESC`,
+      [accountId]
+    ),
+    enabled: !!accountId,
   })
 }
 

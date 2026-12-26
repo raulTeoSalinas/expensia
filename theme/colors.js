@@ -66,6 +66,11 @@ const dark = {
   surfaceSolid: palette.petrol800,
   // A movement without a category: a solid neutral gray, off both the expense and the income ramps
   uncategorized: '#6e8480',
+  // Compras a meses: the "12 MSI" tag and the plan's bars in the credit-card lavender, the
+  // "12 meses" (with interest) tag in amber. All carry `onTint`.
+  planFill: palette.lavenderSoft,
+  planBar: palette.lavender,
+  planInterestFill: palette.amber,
   separator: 'rgba(255, 255, 255, 0.08)',
   border: 'rgba(255, 255, 255, 0.10)',
   sheetTint: 'rgba(6, 27, 32, 0.6)',

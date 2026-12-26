@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { initDB, runSQL, querySQL, queryOneSQL, inTransaction } from '../services/db'
-import { stageChange, pushChanges, SYNC_PAUSED } from '../services/syncService'
+import { stageChange, pushChanges, SYNC_PAUSED, onPlanDropped } from '../services/syncService'
 import { ErrorType } from '../services/apiService'
 import { getIsOnline } from '../hooks/useNetworkStatus'
 import { useAuth } from './authContext'
@@ -11,6 +11,8 @@ import { es, en } from '../utils/languages'
 import { getAuthLanguage } from '@utils/authLanguage'
 import { findTransferPartner } from '@utils/transfers'
 import { isAdjustmentCategory } from '@utils/category'
+import { canHavePlan, hasPendingPayments, hasPlan, isValidDay, isValidInstallmentAmount, isValidInstallments, samePlanTerms } from '@utils/installments'
+import getCurrentDate from '@utils/getCurrentDay'
 import { noteSaves } from '@utils/proNudges'
 import { clearCapture, endActivities } from '../modules/expensia-capture'
 
@@ -21,6 +23,57 @@ export const PENDING_ALREADY_SAVED = 'PENDING_ALREADY_SAVED'
 // addTransaction's error when a row with the id it was given already exists (a chat draft saved
 // from its card and from the form, or a double tap)
 export const ID_ALREADY_SAVED = 'ID_ALREADY_SAVED'
+// setCardDays' error when it would take the cutoff day off a card with active plans (the API
+// answers 409 cutoff_in_use for the same thing)
+export const CUTOFF_IN_USE = 'CUTOFF_IN_USE'
+
+// A day of the month (1–31) or null
+const dayOrNull = (day) => {
+  const n = day == null || day === '' ? null : Number(day)
+  return isValidDay(n) ? n : null
+}
+
+// The days a new account keeps: only a card has them
+const cardDays = (isCC, { cutoffDay, dueDay } = {}) =>
+  isCC ? { cutoffDay: dayOrNull(cutoffDay), dueDay: dayOrNull(dueDay) } : { cutoffDay: null, dueDay: null }
+
+// Writes a card's days (each key given; one left out stays) and returns what it wrote. A card with
+// plans that still have payments to go keeps its cutoff day: taking it off throws CUTOFF_IN_USE
+// (changing it is fine). Finished plans don't count, and keep their fields (the API's rule 6).
+async function writeCardDays(tx, id, days) {
+  const set = {}
+  if ('cutoffDay' in days) set.cutoffDay = dayOrNull(days.cutoffDay)
+  if ('dueDay' in days) set.dueDay = dayOrNull(days.dueDay)
+  if ('cutoffDay' in set && set.cutoffDay == null) {
+    const card = await tx.queryOne('SELECT cutoffDay FROM accounts WHERE id = ?', [id])
+    const plans = await tx.query(
+      'SELECT date, installments, installmentsSettledAt FROM transactions WHERE accountId = ? AND installments IS NOT NULL AND installmentsSettledAt IS NULL',
+      [id]
+    )
+    const today = getCurrentDate()
+    if (plans.some((p) => hasPendingPayments(p, card?.cutoffDay, today))) throw new Error(CUTOFF_IN_USE)
+  }
+  for (const [column, value] of Object.entries(set)) {
+    await tx.run(`UPDATE accounts SET ${column} = ? WHERE id = ?`, [value, id])
+  }
+  return set
+}
+
+// [installments, installmentAmount] to store for a plan, or [null, null] when there is none or
+// the row can't carry one (utils/installments canHavePlan). A new plan needs the card's cutoff
+// day; one the row already had (`kept`) stays without it, as the API keeps it (a finished plan on
+// a card whose cutoff day was taken off). A monthly amount that no longer fits the price goes back
+// to automatic and the plan stays (the contract's adjustment 2).
+function planValues(plan, { type, amount, account, globalCategoryId }, kept = false) {
+  if (!plan || !hasPlan(plan)) return [null, null]
+  const months = Number(plan.installments)
+  if (!isValidInstallments(months) || (!kept && !account?.cutoffDay) || !canHavePlan({ type, account: { isCC: !!account?.isCC }, globalCategoryId })) {
+    return [null, null]
+  }
+  let monthly = plan.installmentAmount != null ? Math.round(Number(plan.installmentAmount) * 100) / 100 : null
+  if (monthly != null && !isValidInstallmentAmount(Number(amount), months, monthly)) monthly = null
+  return [months, monthly]
+}
 
 export function generateId() {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
@@ -91,6 +144,15 @@ const ExpensiaContextProvider = ({ children }) => {
   function invalidateAccountQueries() {
     qc.invalidateQueries({ queryKey: QK.accounts })
   }
+
+  // A purchase a meses the server refused for its plan (another device took the card's cutoff day
+  // off, or made it a debit account, while this one was offline): sync saved it without months.
+  // A quiet notice, and the lists show it as it is now.
+  useEffect(() => onPlanDropped(({ description, code }) => {
+    const t = toastT()
+    Toast.show({ type: 'info', text1: t.planDroppedTitle(description?.trim() || null), text2: t.planDroppedSub(code) })
+    invalidateTransactionQueries()
+  }), [])
 
   // ─── Bootstrap ────────────────────────────────────────────────────────────
 
@@ -243,15 +305,17 @@ const ExpensiaContextProvider = ({ children }) => {
   }
 
   // `color` is a picked color's name (theme/colors itemColors, from the palette of its kind), or null for the automatic one
-  async function addAccount(name, icon, isCC, initialAmount = 0, color = null) {
+  // days: a card's { cutoffDay, dueDay } (compras a meses), each 1–31 or null
+  async function addAccount(name, icon, isCC, initialAmount = 0, color = null, days = {}) {
     const id = generateId()
+    const { cutoffDay, dueDay } = cardDays(isCC, days)
     try {
       await inTransaction(async (tx) => {
         await tx.run(
-          'INSERT INTO accounts (id, name, icon, isCC, amount, color, syncStatus) VALUES (?, ?, ?, ?, ?, ?, ?)',
-          [id, name, icon, isCC ? 1 : 0, initialAmount, color ?? null, isLoggedIn ? 'pending' : 'local']
+          'INSERT INTO accounts (id, name, icon, isCC, amount, color, cutoffDay, dueDay, syncStatus) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [id, name, icon, isCC ? 1 : 0, initialAmount, color ?? null, cutoffDay, dueDay, isLoggedIn ? 'pending' : 'local']
         )
-        if (isLoggedIn) await stageChange(tx, 'account', 'CREATE', id, { name, icon, isCC: !!isCC, amount: initialAmount, color: color ?? null })
+        if (isLoggedIn) await stageChange(tx, 'account', 'CREATE', id, { name, icon, isCC: !!isCC, amount: initialAmount, color: color ?? null, cutoffDay, dueDay })
       })
       invalidateAccountQueries()
 
@@ -267,11 +331,13 @@ const ExpensiaContextProvider = ({ children }) => {
     }
   }
 
-  async function editAccount(id, name, icon, color = null) {
+  // days: a card's { cutoffDay, dueDay }, left as they are when not given
+  async function editAccount(id, name, icon, color = null, days = undefined) {
     try {
       await inTransaction(async (tx) => {
         await tx.run('UPDATE accounts SET name = ?, icon = ?, color = ? WHERE id = ?', [name, icon, color ?? null, id])
-        if (isLoggedIn) await stageChange(tx, 'account', 'UPDATE', id, { name, icon, color: color ?? null })
+        const set = days ? await writeCardDays(tx, id, days) : null
+        if (isLoggedIn) await stageChange(tx, 'account', 'UPDATE', id, { name, icon, color: color ?? null, ...(set ?? {}) })
       })
       invalidateAccountQueries()
 
@@ -280,7 +346,26 @@ const ExpensiaContextProvider = ({ children }) => {
       } else {
         showToast(null, false, logout, toastT())
       }
-    } catch {
+    } catch (e) {
+      if (e?.message === CUTOFF_IN_USE) throw e
+      showToast('LOCAL_ERROR', isLoggedIn, logout, toastT())
+      throw new Error('Failed to update account')
+    }
+  }
+
+  // A card's cutoff and due days alone (the cutoff sheet of the form, the card's sheet in Cartera).
+  // Throws CUTOFF_IN_USE when it would take the cutoff off a card with active plans.
+  async function setCardDays(id, days) {
+    try {
+      await inTransaction(async (tx) => {
+        const set = await writeCardDays(tx, id, days)
+        if (isLoggedIn) await stageChange(tx, 'account', 'UPDATE', id, set)
+      })
+      invalidateAccountQueries()
+      invalidateTransactionQueries()
+      if (isLoggedIn) sendChange('account', [id], invalidateAccountQueries)
+    } catch (e) {
+      if (e?.message === CUTOFF_IN_USE) throw e
       showToast('LOCAL_ERROR', isLoggedIn, logout, toastT())
       throw new Error('Failed to update account')
     }
@@ -460,11 +545,14 @@ const ExpensiaContextProvider = ({ children }) => {
   // id: the new row's id when the caller has one (a chat draft's, which the server then gets as
   // its clientId). A row with that id already there: nothing is added and this throws
   // ID_ALREADY_SAVED.
-  async function addTransaction({ id: givenId, type, amount, accountId, date, globalCategoryId, customCategoryId, description, pendingId }) {
+  // plan: a purchase's { installments, installmentAmount } (compras a meses), or none
+  async function addTransaction({ id: givenId, type, amount, accountId, date, globalCategoryId, customCategoryId, description, pendingId, plan }) {
     const id = givenId ?? generateId()
     try {
       const delta = type === 'i' ? parseFloat(amount) : -parseFloat(amount)
       await withBalance(async (tx) => {
+        const account = plan ? await tx.queryOne('SELECT isCC, cutoffDay FROM accounts WHERE id = ?', [accountId]) : null
+        const [installments, installmentAmount] = planValues(plan, { type, amount, account, globalCategoryId })
         if (givenId && (await tx.queryOne('SELECT id FROM transactions WHERE id = ?', [id]))) {
           throw new Error(ID_ALREADY_SAVED)
         }
@@ -473,10 +561,12 @@ const ExpensiaContextProvider = ({ children }) => {
           if (!taken?.changes) throw new Error(PENDING_ALREADY_SAVED)
         }
         await tx.run(
-          `INSERT INTO transactions (id, type, amount, date, description, accountId, globalCategoryId, customCategoryId, syncStatus)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO transactions (id, type, amount, date, description, accountId, globalCategoryId, customCategoryId,
+             installments, installmentAmount, planChanged, syncStatus)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [id, type, parseFloat(amount), date, description ?? null, accountId,
-           globalCategoryId ?? null, customCategoryId ?? null, isLoggedIn ? 'pending' : 'local']
+           globalCategoryId ?? null, customCategoryId ?? null, installments, installmentAmount, installments != null ? 1 : 0,
+           isLoggedIn ? 'pending' : 'local']
         )
         await tx.run('UPDATE accounts SET amount = amount + ? WHERE id = ?', [delta, accountId])
         if (isLoggedIn) await stageChange(tx, 'transaction', 'CREATE', id)
@@ -501,20 +591,33 @@ const ExpensiaContextProvider = ({ children }) => {
   }
 
   // Bulk insert (bank screenshot flow): one balance update, one invalidation, one toast.
-  async function addTransactionsBulk(items, accountId) {
+  // A statement's rows may carry a plan (`item.plan`, /bank-parse's installments) and the card its
+  // days (`days`, the statement's cutoff for a card without one): the days are written and staged
+  // first, so the card's cutoff reaches the server before the purchases a meses.
+  async function addTransactionsBulk(items, accountId, { days = null } = {}) {
     let inserted = []
+    let daysSet = false
     try {
       // All the rows and the balance land together, or none of them
       await withBalance(async (tx) => {
+        if (days) {
+          const set = await writeCardDays(tx, accountId, days)
+          if (isLoggedIn) await stageChange(tx, 'account', 'UPDATE', accountId, set)
+          daysSet = true
+        }
+        const account = items.some((i) => i.plan) ? await tx.queryOne('SELECT isCC, cutoffDay FROM accounts WHERE id = ?', [accountId]) : null
         const rows = []
         for (const item of items) {
           const id = generateId()
           const parsed = parseFloat(item.amount)
+          const [installments, installmentAmount] = planValues(item.plan, { type: item.type, amount: parsed, account, globalCategoryId: item.globalCategoryId })
           await tx.run(
-            `INSERT INTO transactions (id, type, amount, date, description, accountId, globalCategoryId, customCategoryId, syncStatus)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO transactions (id, type, amount, date, description, accountId, globalCategoryId, customCategoryId,
+               installments, installmentAmount, planChanged, syncStatus)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             [id, item.type, parsed, item.date, item.description ?? null, accountId,
-             item.globalCategoryId ?? null, item.customCategoryId ?? null, isLoggedIn ? 'pending' : 'local']
+             item.globalCategoryId ?? null, item.customCategoryId ?? null, installments, installmentAmount, installments != null ? 1 : 0,
+             isLoggedIn ? 'pending' : 'local']
           )
           rows.push({ ...item, id, amount: parsed })
           if (isLoggedIn) await stageChange(tx, 'transaction', 'CREATE', id)
@@ -529,8 +632,11 @@ const ExpensiaContextProvider = ({ children }) => {
       void noteSaves(inserted.length)
 
       if (isLoggedIn) {
-        // One run for all of them, behind the save
-        sendChange('transaction', inserted.map(t => t.id), invalidateTransactionQueries)
+        // One run for all of them, behind the save: the queue goes in order, the card's days first
+        sendChange('transaction', inserted.map(t => t.id), () => {
+          invalidateTransactionQueries()
+          if (daysSet) invalidateAccountQueries()
+        })
       } else {
         showToast(null, false, logout, toastT())
       }
@@ -599,11 +705,31 @@ const ExpensiaContextProvider = ({ children }) => {
     }
   }
 
-  async function editTransaction(id, { type, amount, accountId, date, globalCategoryId, customCategoryId, description }) {
+  // plan: { installments, installmentAmount } to set, null to take it off, undefined to keep it.
+  // A plan the row can no longer carry (moved to a debit account or to a card without a cutoff day,
+  // made an income) goes either way, as the server drops it.
+  async function editTransaction(id, { type, amount, accountId, date, globalCategoryId, customCategoryId, description, plan = undefined }) {
     try {
       await withBalance(async (tx) => {
         // Read inside the transaction: a sync may have just written this row
         const old = await tx.queryOne('SELECT * FROM transactions WHERE id = ?', [id])
+        const account = await tx.queryOne('SELECT isCC, cutoffDay FROM accounts WHERE id = ?', [accountId])
+        const keeping = plan === undefined && hasPlan(old)
+        const kept = keeping ? { installments: old.installments, installmentAmount: old.installmentAmount } : plan
+        // A plan kept on its own card needs no cutoff day (a finished one whose day was taken off);
+        // moved to another card, it does
+        const keptHere = keeping && old.accountId === accountId
+        let [installments, installmentAmount] = planValues(kept, { type, amount, account, globalCategoryId }, keptHere)
+        // The same plan (months, and what it charges: an amount stored within a cent of the base is
+        // the automatic one) keeps its settled day, and its stored amount while the price is the
+        // same, so editing only the note never undoes a Liquidar. A changed or no plan starts over.
+        const samePlan = samePlanTerms(old, { amount: parseFloat(amount), installments, installmentAmount })
+        if (samePlan && Number(old.amount) === parseFloat(amount)) installmentAmount = old.installmentAmount ?? null
+        const settledAt = samePlan ? old.installmentsSettledAt ?? null : null
+        // The server hears about the plan only when it changed here (planChanged)
+        const planEdited = (old.installments ?? null) !== installments
+          || (old.installmentAmount ?? null) !== installmentAmount
+          || (old.installmentsSettledAt ?? null) !== settledAt
 
         const reverseDelta = old.type === 'i' ? -parseFloat(old.amount) : parseFloat(old.amount)
         await tx.run('UPDATE accounts SET amount = amount + ? WHERE id = ?', [reverseDelta, old.accountId])
@@ -612,9 +738,10 @@ const ExpensiaContextProvider = ({ children }) => {
         await tx.run('UPDATE accounts SET amount = amount + ? WHERE id = ?', [newDelta, accountId])
 
         await tx.run(
-          `UPDATE transactions SET type=?, amount=?, date=?, description=?, accountId=?, globalCategoryId=?, customCategoryId=? WHERE id=?`,
+          `UPDATE transactions SET type=?, amount=?, date=?, description=?, accountId=?, globalCategoryId=?, customCategoryId=?,
+             installments=?, installmentAmount=?, installmentsSettledAt=?, planChanged = MAX(planChanged, ?) WHERE id=?`,
           [type, parseFloat(amount), date, description ?? null, accountId,
-           globalCategoryId ?? null, customCategoryId ?? null, id]
+           globalCategoryId ?? null, customCategoryId ?? null, installments, installmentAmount, settledAt, planEdited ? 1 : 0, id]
         )
         if (isLoggedIn) await stageChange(tx, 'transaction', 'UPDATE', id)
       })
@@ -627,6 +754,24 @@ const ExpensiaContextProvider = ({ children }) => {
       } else {
         showToast(null, false, logout, toastT())
       }
+    } catch {
+      showToast('LOCAL_ERROR', isLoggedIn, logout, toastT())
+      throw new Error('Failed to update transaction')
+    }
+  }
+
+  // Liquidar antes de tiempo: the plan is done as of `date` (today); null undoes it. The payment
+  // itself is recorded apart, with Pagar.
+  async function settleInstallments(id, date) {
+    try {
+      await inTransaction(async (tx) => {
+        const row = await tx.queryOne('SELECT installments FROM transactions WHERE id = ?', [id])
+        if (!hasPlan(row)) return
+        await tx.run('UPDATE transactions SET installmentsSettledAt = ?, planChanged = 1 WHERE id = ?', [date ?? null, id])
+        if (isLoggedIn) await stageChange(tx, 'transaction', 'UPDATE', id)
+      })
+      invalidateTransactionQueries()
+      if (isLoggedIn) sendChange('transaction', [id], invalidateTransactionQueries)
     } catch {
       showToast('LOCAL_ERROR', isLoggedIn, logout, toastT())
       throw new Error('Failed to update transaction')
@@ -746,6 +891,7 @@ const ExpensiaContextProvider = ({ children }) => {
     // Accounts
     addAccount,
     editAccount,
+    setCardDays,
     deleteAccount,
     addOrRestAmount,
     addTransfer,
@@ -756,6 +902,7 @@ const ExpensiaContextProvider = ({ children }) => {
     addTransactionsBulk,
     addDraftRows,
     editTransaction,
+    settleInstallments,
     removeTransaction,
     // Custom Categories
     addCustomCategory,

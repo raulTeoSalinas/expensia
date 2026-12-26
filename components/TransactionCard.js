@@ -12,6 +12,8 @@ import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import { useAccounts } from '@hooks/queries'
 import { accountColorMap, accountInk, categoryColor, flattenOver, inkOn, palette, pickedColor } from '@theme/colors'
 import { radius, space } from '@theme/tokens'
+import PlanTag, { rowPlan } from './installments/PlanTag'
+import { useMoneyText } from './installments/PlanCard'
 
 const CORNERS = {
   single: { borderRadius: radius.xxl },
@@ -60,6 +62,8 @@ const TransactionCard = ({
   customCategoryIcon,
   customCategoryColor,
   transferIsCard,
+  installments,
+  installmentAmount,
   position = 'single',
 }) => {
   const colors = useColors()
@@ -95,7 +99,12 @@ const TransactionCard = ({
   const isAdjustment = isAdjustmentCategory(globalCategoryId)
   const label = isTransfer ? (transferIsCard ? strings.payments.cardPaymentLabel : strings.payments.transferLabel) : categoryName
   const title = description && String(description).trim() ? description : label || strings.transactionCard.noDescription
-  const subtitle = [label && title !== label ? label : null, accountName].filter(Boolean).join(' · ')
+  // A purchase a meses: its "12 MSI" tag by the title and "$1,000/mes" in the subtitle
+  const plan = rowPlan({ amount, installments, installmentAmount })
+  const money = useMoneyText()
+  // (before the account's name, which is the part that gets cut when the line is long)
+  const subtitle = [label && title !== label ? label : null, plan ? strings.installments.perMonth(money(plan.monthly)) : null, accountName]
+    .filter(Boolean).join(' · ')
   const signedAmount = isTransfer ? Math.abs(Number(amount)) : isIncome ? Math.abs(Number(amount)) : -Math.abs(Number(amount))
   const isLast = position === 'last' || position === 'single'
 
@@ -150,7 +159,10 @@ const TransactionCard = ({
           ) : null}
         </View>
         <View style={{ flex: 1, gap: 2 }}>
-          <Text variant="body" weight="medium" numberOfLines={1}>{title}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Text variant="body" weight="medium" numberOfLines={1} style={{ flexShrink: 1 }}>{title}</Text>
+            {plan ? <PlanTag months={plan.months} withInterest={plan.withInterest} /> : null}
+          </View>
           {subtitle ? <Text variant="footnote" color="secondaryLabel" numberOfLines={1}>{subtitle}</Text> : null}
         </View>
         <View style={{ alignItems: 'flex-end', gap: 4 }}>

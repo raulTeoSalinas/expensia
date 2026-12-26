@@ -17,6 +17,7 @@ import { formatDayHeader } from '@utils/dates'
 import getCurrentDate from '@utils/getCurrentDay'
 import haptics from '@utils/haptics'
 import { showAlert } from '@utils/keyboard'
+import { useCardInstallments } from '@components/installments/CardInstallments'
 
 // The source account of the last payment or transfer, offered first the next time
 const LAST_FROM_KEY = 'expensia_last_account_payment'
@@ -107,7 +108,8 @@ export default function PayScreen() {
   const [toId, setToId] = useState(params.toId ?? null)
   const [fromId, setFromId] = useState(params.fromId ?? null)
   const [lastFromId, setLastFromId] = useState(undefined) // undefined until read
-  const [mode, setMode] = useState(params.amount ? 'other' : 'all') // 'all' = the card's whole debt
+  // 'all' = the card's whole debt; 'installments' = its plans' payments on the latest statement
+  const [mode, setMode] = useState(params.amount ? 'other' : params.mode === 'installments' ? 'installments' : 'all')
   const [amount, setAmount] = useState(params.amount ? asInput(parseFloat(params.amount)) : '')
   const [amountError, setAmountError] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -145,11 +147,17 @@ export default function PayScreen() {
   const isPayment = !!to?.isCC
   const debt = debtOf(to)
   const showModes = isPayment && debt > 0
+  // "Mensualidades del mes": what its plans ask on the latest statement, never more than the debt
+  const { status: plans, ready: plansReady } = useCardInstallments(isPayment ? to : null)
+  const installmentsDue = plans && plans.due > 0 ? Math.min(plans.due, debt) : 0
 
-  // "Toda la deuda" keeps the amount at the card's debt, including when the card changes
+  // "Toda la deuda" and "Mensualidades del mes" keep the amount at theirs, also when the card changes
   useEffect(() => {
     if (mode === 'all' && showModes) setAmount(asInput(debt))
-  }, [mode, showModes, debt])
+    else if (mode === 'installments' && showModes && installmentsDue > 0) setAmount(asInput(installmentsDue))
+    // Nothing due from its plans (or another card picked): the whole debt
+    else if (mode === 'installments' && showModes && plansReady) setMode('all')
+  }, [mode, showModes, debt, installmentsDue, plansReady])
 
   const title = !to ? t.titleNone : isPayment ? t.titlePay(to.name) : t.titleTransfer(to.name)
 
@@ -222,8 +230,11 @@ export default function PayScreen() {
       <Text variant="title1" weight="bold" numberOfLines={2}>{title}</Text>
 
       {showModes ? (
-        <View style={{ flexDirection: 'row', gap: space.s }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s }}>
           <Chip label={t.allDebt} selected={mode === 'all'} onPress={() => setMode('all')} />
+          {installmentsDue > 0 ? (
+            <Chip label={strings.installments.payOption} selected={mode === 'installments'} onPress={() => setMode('installments')} />
+          ) : null}
           <Chip
             label={t.otherAmount}
             selected={mode === 'other'}
@@ -234,6 +245,12 @@ export default function PayScreen() {
             }}
           />
         </View>
+      ) : null}
+
+      {showModes && mode === 'installments' && plans ? (
+        <Text variant="footnote" color="secondaryLabel">
+          {[strings.installments.payOptionSub(plans.dueCount, plans.statement), plans.due > debt ? strings.installments.payCapped : null].filter(Boolean).join(' ')}
+        </Text>
       ) : null}
 
       <AmountInput

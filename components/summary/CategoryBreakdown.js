@@ -4,6 +4,8 @@ import { router } from 'expo-router'
 import Animated, { Easing, FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated'
 import Text from '@components/Text'
 import { HapticPressable, Icon, MappedIcon, Money } from '@components/ui'
+import PlanTag, { rowPlan } from '@components/installments/PlanTag'
+import { useMoneyText } from '@components/installments/PlanCard'
 import Donut from './Donut'
 import Category, { UNCATEGORIZED_ICON, UNCATEGORIZED_ID } from '@utils/category'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
@@ -45,6 +47,7 @@ export default function CategoryBreakdown({ breakdown, month }) {
   const colors = useColors()
   const strings = useTranslation()
   const lang = useLanguage()
+  const moneyText = useMoneyText()
   const { data: customCats = [] } = useCustomCategories()
   const hasExpenses = Object.keys(breakdown.typeE).length > 0
   const hasIncome = Object.keys(breakdown.typeI).length > 0
@@ -180,7 +183,9 @@ export default function CategoryBreakdown({ breakdown, month }) {
                         </Text>
                       ) : (
                         <>
-                          {drill.slice(0, visibleCount).map((row) => (
+                          {drill.slice(0, visibleCount).map((row) => {
+                            const plan = rowPlan(row)
+                            return (
                             <HapticPressable
                               key={row.id}
                               onPress={() => router.push({ pathname: '/transaction', params: { id: String(row.id) } })}
@@ -189,18 +194,30 @@ export default function CategoryBreakdown({ breakdown, month }) {
                               <Text variant="caption" color="tertiaryLabel" style={{ fontVariant: ['tabular-nums'], width: 42 }}>
                                 {row.date.slice(8)}/{row.date.slice(5, 7)}
                               </Text>
-                              <Text variant="footnote" numberOfLines={1} style={{ flex: 1 }}>
-                                {row.description?.trim() || '—'}
-                              </Text>
-                              <Money
-                                amount={row.type === 'e' ? -Math.abs(row.amount) : Math.abs(row.amount)}
-                                variant="amountS"
-                                tone={row.type === 'e' ? 'expense' : 'income'}
-                                signed
-                                style={{ fontSize: 13 }}
-                              />
+                              <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                                <Text variant="footnote" numberOfLines={1} style={{ flexShrink: 1 }}>
+                                  {row.description?.trim() || '—'}
+                                </Text>
+                                {/* A purchase a meses counts in full the month it's bought: the tag says why */}
+                                {plan ? <PlanTag months={plan.months} withInterest={plan.withInterest} /> : null}
+                              </View>
+                              <View style={{ alignItems: 'flex-end' }}>
+                                <Money
+                                  amount={row.type === 'e' ? -Math.abs(row.amount) : Math.abs(row.amount)}
+                                  variant="amountS"
+                                  tone={row.type === 'e' ? 'expense' : 'income'}
+                                  signed
+                                  style={{ fontSize: 13 }}
+                                />
+                                {plan ? (
+                                  <Text variant="caption" color="secondaryLabel" style={{ fontVariant: ['tabular-nums'] }}>
+                                    {strings.installments.perMonth(moneyText(plan.monthly))}
+                                  </Text>
+                                ) : null}
+                              </View>
                             </HapticPressable>
-                          ))}
+                            )
+                          })}
                           {drill.length > visibleCount ? (
                             <HapticPressable haptic="selection" onPress={() => setVisibleCount((v) => v + PAGE_SIZE)} style={{ paddingTop: space.xs }}>
                               <Text variant="footnote" color="tint" weight="bold">
