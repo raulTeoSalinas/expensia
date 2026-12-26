@@ -59,6 +59,7 @@ import { brandGradient, colors, inkOn } from '@theme/colors'
 import { font, gutter, radius, space } from '@theme/tokens'
 import { showAlert } from '@utils/keyboard'
 import { formatLocalDate } from '@utils/dates'
+import { reportAiRequestFailed } from '../services/monitoring'
 
 const MONO = process.env.EXPO_OS === 'ios' ? 'Menlo' : 'monospace'
 // Ease-out entrances only: no spring overshoot anywhere in the chat.
@@ -1048,6 +1049,8 @@ const ChatScreen = () => {
     const { data, errorType, errorCode } = res
     if (errorType || !data?.reply) {
       haptics.error()
+      // Codes only, never the message or the attachment (services/monitoring)
+      reportAiRequestFailed({ route: 'chat', status: res.status, code: errorCode, errorType: errorType ?? 'NO_REPLY' })
       setMessages((prev) => prev.filter((m) => m.id !== userMsg.id))
       // A file the server can't take (too big, locked, too many pages) stays out; the text comes back
       const fileProblem = attachmentProblem(errorCode, t.attach, strings.iaTransactionsScreen)

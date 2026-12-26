@@ -9,6 +9,7 @@ import { es, en } from '../utils/languages'
 import { onForeground } from '../utils/foreground'
 import { forgetSaveAccount } from '@utils/saveAccount'
 import { showAlert } from '../utils/keyboard'
+import { setMonitoringUser } from '../services/monitoring'
 
 // How long signing in waits for the plan before syncing anyway (a slow /me must not hold the sync)
 const PLAN_WAIT_MS = 4000
@@ -135,6 +136,11 @@ export function AuthContextProvider({ children }) {
     }
     restoreSession()
   }, [])
+
+  // Crash reports name the account by its id only (services/monitoring), and no one once it signs
+  // out. An invisible account (a purchase without signing in) has an id too.
+  const monitoredId = backendUser?.id ?? guest?.id ?? null
+  useEffect(() => setMonitoringUser(monitoredId), [monitoredId])
 
   // The backend rejected the refresh token: reflect the logout in the UI right away
   useEffect(() => {

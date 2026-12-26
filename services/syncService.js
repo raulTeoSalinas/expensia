@@ -1,6 +1,7 @@
 import { runSQL, querySQL, queryOneSQL, inTransaction } from './db'
 import { callAPI as requestAPI, ErrorType } from './apiService'
 import { clearCapture } from '../modules/expensia-capture'
+import { reportSyncFailed } from './monitoring'
 
 function generateId() {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
@@ -113,8 +114,15 @@ async function setStatus(entity, localId, status) {
   await runSQL(`UPDATE ${entityTable(entity)} SET syncStatus = ? WHERE id = ?`, [status, localId])
 }
 
-async function markFailed(entity, localId) {
+// The server refused the row for good. Reported with the request's code and status only, never
+// the row (services/monitoring).
+async function markFailed(entity, localId, operation, res) {
   await setStatus(entity, localId, 'failed')
+  reportFailed(entity, operation, res)
+}
+
+function reportFailed(entity, operation, res) {
+  reportSyncFailed({ entity, operation, status: res?.status, code: res?.errorCode, errorType: res?.errorType })
 }
 
 function queueIn(tx, entity, operation, localId, payload) {
@@ -610,7 +618,7 @@ async function sendItem(item) {
     return sendItem(item)
   }
   if (outcome === 'rejected') {
-    if (row) await markFailed(item.entity, item.localId)
+    if (row) await markFailed(item.entity, item.localId, item.operation, res)
     await dequeue(item.id)
     return { outcome, res }
   }
@@ -1156,6 +1164,7 @@ async function settleReplay(entity, localId, backendId) {
     if (!row) return
     if (patchOutcome === 'rejected') {
       await tx.run(`UPDATE ${entityTable(entity)} SET syncStatus = 'failed' WHERE id = ?`, [localId])
+      reportFailed(entity, 'UPDATE', patched)
       return
     }
     if (!(await hasQueued(tx, entity, localId))) await queueIn(tx, entity, 'UPDATE', localId, await updatePayloadIn(tx, entity, localId))
@@ -1187,7 +1196,7 @@ async function pushRow(entity, localId, endpoint, body, version) {
     return again ? pushRow(entity, localId, endpoint, again.body, again.version) : true
   }
   if (outcome === 'rejected') {
-    await markFailed(entity, localId)
+    await markFailed(entity, localId, 'CREATE', res)
     return true
   }
   // 'later' (5xx) moves on to the next row; 'stop' ends this run
@@ -1271,6 +1280,7 @@ async function pushBatch(batch) {
         planRefused.push({ row, code: result.code })
       } else if (result.status === 'rejected') {
         await tx.run("UPDATE transactions SET syncStatus = 'failed' WHERE id = ?", [row.id])
+        reportFailed('transaction', 'CREATE', { errorType: 'BATCH_REJECTED', errorCode: result.code })
       } else if (result.transaction?.id) {
         if (result.status === 'existing' && !sameTransaction(result.transaction, row.body)) {
           replays.push({ row, backendId: result.transaction.id })
