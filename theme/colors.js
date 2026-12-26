@@ -95,6 +95,8 @@ const dark = {
   highlight: palette.tealSoft,
   positive: palette.green,
   warning: palette.amber,
+  // Amber as text (a check-your-input note): readable on the canvas
+  warningText: palette.amber,
   danger: palette.red,
   dangerWash: 'rgba(255, 69, 58, 0.18)',
   dangerGlass: 'rgba(255, 69, 58, 0.35)',
@@ -197,6 +199,7 @@ const light = {
   highlight: '#1d8a84',
   positive: '#1f9e5c',
   warning: '#e0a127',
+  warningText: '#8a5a00',
   danger: '#e0362c',
   dangerWash: 'rgba(224, 54, 44, 0.12)',
   dangerGlass: 'rgba(224, 54, 44, 0.2)',

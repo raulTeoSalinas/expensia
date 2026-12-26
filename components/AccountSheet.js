@@ -1,5 +1,6 @@
-import { use, useMemo, useState } from 'react'
+import { use, useEffect, useMemo, useState } from 'react'
 import { View } from 'react-native'
+import { router } from 'expo-router'
 import Text from '@components/Text'
 import ModalDelete from '@components/ModalDelete'
 import SyncStatusRow from '@components/SyncStatusRow'
@@ -25,6 +26,7 @@ import { CUTOFF_IN_USE, ExpensiaContext } from '@context/expensiaContext'
 import CutoffSheet from '@components/installments/CutoffSheet'
 import CardInstallments, { useCardInstallments } from '@components/installments/CardInstallments'
 import { hasPendingPayments } from '@utils/installments'
+import { activeCount, cardReminderOf, getCardReminderSettings } from '@utils/cardReminders'
 import getCurrentDate from '@utils/getCurrentDay'
 import { useColors } from '@context/themeContext'
 import { useTranslation } from '@hooks/useTranslation'
@@ -123,6 +125,13 @@ export function useAccountSheet({ onCreated } = {}) {
   const cutoffLocked = plans.some((p) => hasPendingPayments(p, liveCard?.cutoffDay, getCurrentDate()))
   const showDays = editing ? !!editing.isCC : isCC
   const daysChanged = editing && ((editing.cutoffDay ?? null) !== days.cutoffDay || (editing.dueDay ?? null) !== days.dueDay)
+  // Its reminders (utils/cardReminders), for the row that opens them: only for a saved cutoff day
+  const [reminders, setReminders] = useState(null)
+  useEffect(() => {
+    if (!sheetVisible || !editing?.isCC) return
+    getCardReminderSettings().then((all) => setReminders(cardReminderOf(all, editing.id))).catch(() => {})
+  }, [sheetVisible, editing?.id])
+  const remindersOn = liveCard?.isCC && reminders ? activeCount(liveCard, reminders) : 0
 
   // The color the open account gets on its own ("Automatic"): its place on its ramp, or the next
   // place for a new one
@@ -275,6 +284,26 @@ export function useAccountSheet({ onCreated } = {}) {
                   {days.cutoffDay ? strings.installments.daysLine(days.cutoffDay, days.dueDay) : strings.installments.noCutoff}
                 </Text>
                 {!days.cutoffDay ? <Text variant="footnote" color="secondaryLabel">{strings.installments.noCutoffHint}</Text> : null}
+              </View>
+              <Icon name="chevron.right" md="chevron_right" size={13} color={colors.tertiaryLabel} weight="semibold" />
+            </HapticPressable>
+          ) : null}
+
+          {editing && liveCard?.isCC && liveCard.cutoffDay ? (
+            <HapticPressable
+              haptic="light"
+              pressScale={0.98}
+              onPress={() => {
+                setSheetVisible(false)
+                router.push({ pathname: '/wallet/reminders/[id]', params: { id: String(liveCard.id) } })
+              }}
+              accessibilityRole="button"
+              style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, padding: space.l, borderRadius: radius.l, borderCurve: 'continuous', backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }}
+            >
+              <Icon name={remindersOn ? 'bell.fill' : 'bell'} md="notifications" size={18} color={remindersOn ? colors.tint : colors.secondaryLabel} />
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text variant="body" weight="medium">{strings.cardDates.remindersRow}</Text>
+                <Text variant="footnote" color="secondaryLabel">{remindersOn ? strings.cardDates.remindersOn(remindersOn) : strings.cardDates.remindersOff}</Text>
               </View>
               <Icon name="chevron.right" md="chevron_right" size={13} color={colors.tertiaryLabel} weight="semibold" />
             </HapticPressable>

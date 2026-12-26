@@ -20,6 +20,7 @@ import useApplePayCapture from '@hooks/useApplePayCapture'
 import { useNetworkStatus } from '@hooks/useNetworkStatus'
 import { syncAll } from '../services/syncService'
 import { configureNotifications, migrateDailyReminder } from '@utils/reminders'
+import { useCardReminderSync, useCardReminderTaps } from '@hooks/useCardReminders'
 import { toastConfig } from '@components/ui/toastConfig'
 import AnimatedSplash from '@components/AnimatedSplash'
 import AppLockHost from '@components/AppLock'
@@ -119,6 +120,10 @@ function RootStack() {
   useEffect(() => {
     if (hasUser) migrateDailyReminder(user.language).catch((e) => console.log('Error migrating reminder:', e))
   }, [hasUser])
+
+  // Card reminders follow the cards' dates; a tapped one opens its card
+  useCardReminderSync(user?.language, ready && hasUser)
+  useCardReminderTaps(ready && hasUser && !applePayOffer && !proOffer)
 
   // Back online: upload what waited and pull what changed elsewhere
   const handleReconnect = useCallback(async () => {

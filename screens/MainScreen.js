@@ -1,7 +1,6 @@
-import { use, useEffect, useRef, useState } from 'react'
+import { use, useRef, useState } from 'react'
 import { ActivityIndicator, StyleSheet, View } from 'react-native'
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated'
-import AsyncStorage from '@react-native-async-storage/async-storage'
 import { router, Stack } from 'expo-router'
 import { useHeaderHeight } from 'expo-router/react-navigation'
 import Text from '@components/Text'
@@ -10,6 +9,7 @@ import { LogoMark } from '@components/Wordmark'
 import SyncStatusIcon from '@components/SyncStatusIcon'
 import { Figure, HapticPressable, Icon, Kicker, Money, MoneyHero, Panel, Screen } from '@components/ui'
 import MonthCalendar from '@components/summary/MonthCalendar'
+import CardDatesList, { useMonthCardDates } from '@components/summary/CardDates'
 import MonthPickerSheet from '@components/summary/MonthPickerSheet'
 import CategoryBreakdown from '@components/summary/CategoryBreakdown'
 import PendingPaymentsNotice from '@components/summary/PendingPaymentsNotice'
@@ -24,6 +24,7 @@ import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import { useAccounts, useCalendarDots, useMonthCategoryBreakdown, useMonthSummary } from '@hooks/queries'
 import useSyncing from '@hooks/useSyncing'
 import useProNudges from '@hooks/useProNudges'
+import useRememberedToggle from '@hooks/useRememberedToggle'
 import { calendarEN, calendarES } from '@utils/calendarSettings'
 import getCurrentDate from '@utils/getCurrentDay'
 import haptics from '@utils/haptics'
@@ -38,21 +39,6 @@ const EXPANDED_KEY = 'home.accountsExpanded'
 const byWeight = (a, b) => Math.abs(b.amount) - Math.abs(a.amount)
 // Credit cards go last, like the original home list
 const byType = (a, b) => (a.isCC === b.isCC ? 0 : a.isCC ? 1 : -1)
-
-function useRememberedToggle(key) {
-  const [on, setOn] = useState(false)
-  useEffect(() => {
-    AsyncStorage.getItem(key)
-      .then((v) => v === '1' && setOn(true))
-      .catch(() => {})
-  }, [key])
-  const toggle = () =>
-    setOn((prev) => {
-      AsyncStorage.setItem(key, prev ? '0' : '1').catch(() => {})
-      return !prev
-    })
-  return [on, toggle]
-}
 
 // Built per render so the separator follows the current theme
 const hairline = () => ({ borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.separator })
@@ -305,6 +291,7 @@ const MainScreen = () => {
     return lang === 'en' ? `${short} 1–${lastDay}` : `1–${lastDay} ${short.toLowerCase()}`
   })()
   const { data: markedDates = {} } = useCalendarDots(month)
+  const cardDates = useMonthCardDates(month)
   const { data: breakdown = { typeI: {}, typeE: {} } } = useMonthCategoryBreakdown(month)
 
   const firstName = (user?.name ?? '').split(' ')[0]
@@ -398,12 +385,15 @@ const MainScreen = () => {
         <MonthCalendar
           month={month}
           markedDates={markedDates}
+          cardMarks={cardDates.marks}
           monthNames={calendarLocale.monthNames}
           dayNamesShort={calendarLocale.dayNamesShort}
           onMonthChange={setMonth}
           onTitlePress={() => setPickerVisible(true)}
           onDayPress={(date) => router.push(`/day/${date}`)}
         />
+        {/* The credit cards' cutoff and due dates this month, marked above in their colors */}
+        <CardDatesList events={cardDates.events} />
       </Panel>
 
       {Object.keys(breakdown.typeE).length + Object.keys(breakdown.typeI).length > 0 ? (

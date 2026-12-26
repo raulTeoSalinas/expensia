@@ -20,6 +20,7 @@ import { countUnsynced, syncAll } from '../services/syncService'
 import { deleteAccount, ErrorType } from '../services/apiService'
 import haptics from '@utils/haptics'
 import { DEFAULT_REMINDER, disableDailyReminder, enableDailyReminder, getReminderTime } from '@utils/reminders'
+import { clearCardReminders } from '@utils/cardReminders'
 import { isPrivateRelay, primarySignIn, providerEmail, signInMethodsOf } from '@utils/signInMethods'
 import { PROVIDER_NAMES } from '../services/apiService'
 import { GoogleG } from './auth/flow'
@@ -248,7 +249,7 @@ const SettingsScreen = () => {
   // Each step on its own, so one that fails (a keychain error, notifications) doesn't leave
   // the profile behind and the app stuck on an empty screen instead of the welcome.
   const resetDevice = async () => {
-    const steps = [isLoggedIn ? logout : null, disableDailyReminder, deleteUser].filter(Boolean)
+    const steps = [isLoggedIn ? logout : null, disableDailyReminder, clearCardReminders, deleteUser].filter(Boolean)
     for (const step of steps) {
       try {
         await step()

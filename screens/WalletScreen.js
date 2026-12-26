@@ -1,6 +1,6 @@
-import { use, useMemo } from 'react'
+import { use, useEffect, useMemo } from 'react'
 import { View } from 'react-native'
-import { router, Stack } from 'expo-router'
+import { router, Stack, useLocalSearchParams } from 'expo-router'
 import Text from '@components/Text'
 import SettingsButton from '@components/SettingsButton'
 import SyncStatusIcon from '@components/SyncStatusIcon'
@@ -99,6 +99,17 @@ const WalletScreen = () => {
 
   // Adds and edits accounts (components/AccountSheet)
   const { openAdd, openEdit, element: accountSheet } = useAccountSheet()
+
+  // A tapped card reminder opens its card here (hooks/useCardReminders): once the card is listed
+  const { card: cardParam, at } = useLocalSearchParams()
+  useEffect(() => {
+    if (!cardParam) return
+    const card = accounts.find((a) => String(a.id) === String(cardParam))
+    if (!card) return
+    router.setParams({ card: undefined, at: undefined })
+    openEdit(card)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cardParam, at, accounts])
 
   return (
     <Screen>
