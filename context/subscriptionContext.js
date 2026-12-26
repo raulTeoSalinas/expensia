@@ -32,7 +32,10 @@ import { openAccountSheet, openProSheet } from '@utils/plan'
 import { syncTrialReminder } from '@utils/trialReminder'
 import { markClaimed } from '@utils/saveAccount'
 import { whileSystemUI } from '../services/appLock'
-import { reportIapFailed } from '../services/monitoring'
+import { purchaseFailureReporter, reportIapFailed } from '../services/monitoring'
+
+// A purchase StoreKit refuses is reported once, whichever of its two answers comes first
+const purchaseFailures = purchaseFailureReporter()
 
 // Expensia Pro across the app:
 //   - the account's plan from /api/subscriptions/me (React Query), read again on every launch
@@ -440,7 +443,7 @@ export function SubscriptionProvider({ children }) {
       if (store.isUserCancelled(error)) settle({ cancelled: true })
       else if (store.isDeferred(error)) settle({ deferred: true })
       else if (inGroup(error?.productId)) {
-        reportIapFailed({ stage: 'purchase', code: error?.code })
+        purchaseFailures.fail('purchase', error?.code)
         settle({ error: true })
       }
     })
@@ -547,6 +550,7 @@ export function SubscriptionProvider({ children }) {
       // says it went through
       const before = qc.getQueryData(keyRef.current)
       setPhase('purchasing')
+      purchaseFailures.begin()
       try {
         settle({ cancelled: true }) // a purchase left waiting is over
         const outcome = new Promise((resolve) => {
@@ -557,7 +561,7 @@ export function SubscriptionProvider({ children }) {
         try {
           bought = await whileSystemUI(() => store.buy(sku, token))
         } catch (e) {
-          if (!store.isUserCancelled(e) && !store.isDeferred(e)) reportIapFailed({ stage: 'buy', code: e?.code })
+          if (!store.isUserCancelled(e) && !store.isDeferred(e)) purchaseFailures.fail('buy', e?.code)
           settle(store.isUserCancelled(e) ? { cancelled: true } : store.isDeferred(e) ? { deferred: true } : { error: true })
         }
         if (waiter.current === w) {

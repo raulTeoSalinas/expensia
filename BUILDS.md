@@ -101,6 +101,10 @@ eas build --profile production --platform android
 
 Descarga el `.aab` y súbelo manualmente a Google Play Console.
 
+### Updates (OTA)
+
+`eas update` debe llevar `--environment production`; sin él, el bundle sale sin `EXPO_PUBLIC_SENTRY_DSN` y con Sentry apagado.
+
 ---
 
 ## Troubleshooting

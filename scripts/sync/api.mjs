@@ -10,8 +10,15 @@ const created = (key, body) => {
   return id
 }
 
+// A check can have the batch route refuse rows: (row) => its code, or null to create it
+let refuse = () => null
+export function refuseInBatch(fn) {
+  refuse = fn
+}
+
 export function resetAPI() {
   posted.length = 0
+  refuse = () => null
 }
 
 export async function callAPI(endpoint, options = {}) {
@@ -21,7 +28,10 @@ export async function callAPI(endpoint, options = {}) {
   if (method === 'POST' && endpoint === '/api/accounts') return { data: { account: { id: created('account', body) } }, errorType: null, status: 201 }
   if (method === 'POST' && endpoint === '/api/categories/custom') return { data: { category: { id: created('customCategory', body) } }, errorType: null, status: 201 }
   if (method === 'POST' && endpoint === '/api/transactions/batch') {
-    const results = body.transactions.map((t) => ({ clientId: t.clientId, status: 'created', transaction: { id: created('transaction', t) } }))
+    const results = body.transactions.map((t) => {
+      const code = refuse(t)
+      return code ? { clientId: t.clientId, status: 'rejected', code } : { clientId: t.clientId, status: 'created', transaction: { id: created('transaction', t) } }
+    })
     return { data: { results }, errorType: null, status: 200 }
   }
   if (method === 'POST' && endpoint === '/api/transactions') return { data: { transaction: { id: created('transaction', body) } }, errorType: null, status: 201 }

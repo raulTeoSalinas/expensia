@@ -33,12 +33,11 @@ function googleUrlScheme(clientId) {
 // Source maps and debug symbols are uploaded from a release build only when SENTRY_AUTH_TOKEN,
 // SENTRY_ORG and SENTRY_PROJECT are all set (EAS environment variables, the token as a secret).
 // Without them the upload is turned off (disableAutoUpload), so `expo start`, a prebuild and an
-// EAS build work as before. org and project come from the environment, or from
-// expo.extra.sentry { organization, project } in app.json; the token only from the environment.
+// EAS build work as before. All three come from the environment only: nothing about Sentry goes
+// in expo.extra, which ships in the app's public manifest.
 function withSentry(config) {
-  const fromConfig = config.extra?.sentry ?? {}
-  const organization = process.env.SENTRY_ORG || fromConfig.organization
-  const project = process.env.SENTRY_PROJECT || fromConfig.project
+  const organization = process.env.SENTRY_ORG || undefined
+  const project = process.env.SENTRY_PROJECT || undefined
   const upload = !!(process.env.SENTRY_AUTH_TOKEN && organization && project)
   return {
     ...config,
