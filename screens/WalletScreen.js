@@ -1,6 +1,6 @@
-import { use, useMemo } from 'react'
+import { use, useEffect, useMemo } from 'react'
 import { View } from 'react-native'
-import { router, Stack } from 'expo-router'
+import { router, Stack, useLocalSearchParams } from 'expo-router'
 import Text from '@components/Text'
 import SettingsButton from '@components/SettingsButton'
 import SyncStatusIcon from '@components/SyncStatusIcon'
@@ -100,12 +100,34 @@ const WalletScreen = () => {
   // Adds and edits accounts (components/AccountSheet)
   const { openAdd, openEdit, element: accountSheet } = useAccountSheet()
 
+  // A tapped card reminder opens its card here (hooks/useCardReminders): once the card is listed
+  const { card: cardParam, at } = useLocalSearchParams()
+  useEffect(() => {
+    if (!cardParam) return
+    const card = accounts.find((a) => String(a.id) === String(cardParam))
+    if (!card) return
+    router.setParams({ card: undefined, at: undefined })
+    openEdit(card)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cardParam, at, accounts])
+
   return (
     <Screen>
       <Stack.Screen.Title large>{t.title}</Stack.Screen.Title>
       <SettingsButton />
       {/* Same hide-amounts eye as Summary, since balances are what this page shows */}
       <Stack.Toolbar placement="right">
+        {/* The cards' cutoff and due dates on a month (screens/CardCalendarScreen) */}
+        {cards.length ? (
+          <Stack.Toolbar.Button
+            icon="calendar"
+            accessibilityLabel={strings.cardDates.calendarA11y}
+            onPress={() => {
+              haptics.light()
+              router.push('/wallet/calendar')
+            }}
+          />
+        ) : null}
         <Stack.Toolbar.Button
           icon={user?.isPrivacyEnabled ? 'eye.slash' : 'eye'}
           accessibilityLabel={strings.mainScreen.privacy}
