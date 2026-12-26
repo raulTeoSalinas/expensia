@@ -41,6 +41,8 @@ import { matchesId } from '../services/aiContext'
 import { signedAmount } from '@components/AccountSheet'
 import { formatMoney } from '@components/ui/Money'
 import DraftCard from '@components/chat/DraftCard'
+import CutoffSheet from '@components/installments/CutoffSheet'
+import { editsPlan, needsCutoffDay, planToSave } from '@utils/chatPlan'
 import BatchCard from '@components/chat/BatchCard'
 import AttachmentPreview from '@components/chat/AttachmentPreview'
 import { addDictationLevelListener, useDictation } from '@hooks/useDictation'
@@ -433,7 +435,7 @@ function EmptyState({ t, onPick }) {
 
 const ChatScreen = () => {
   const colors = useColors()
-  const { user, addTransaction, editTransaction, addTransfer } = use(ExpensiaContext)
+  const { user, addTransaction, editTransaction, addTransfer, setCardDays } = use(ExpensiaContext)
   const { data: accounts = [] } = useAccounts()
   const { data: customCats = [] } = useCustomCategories()
   const qc = useQueryClient()
@@ -450,6 +452,9 @@ const ChatScreen = () => {
   const [keyboardVisible, setKeyboardVisible] = useState(false)
   // The draft whose Confirmar is saving, so a second tap does nothing
   const [busyDraft, setBusyDraft] = useState(null)
+  // A draft a meses whose card has no cutoff day on this phone: the sheet asks for it before saving
+  // ({ card, save(plan) }; "Ahora no" saves it without the plan)
+  const [cutoffAsk, setCutoffAsk] = useState(null)
   // What goes with the next message: one photo or one PDF (hooks/useChatAttachment)
   const [attachment, setAttachment] = useState(null)
   const [attaching, setAttaching] = useState(false)
@@ -666,31 +671,66 @@ const ChatScreen = () => {
       }
       // Its account or category isn't on this phone: the form, to pick it
       if (!refs.complete) return editForm()
+      // plan: set, changed or taken off by the draft; undefined leaves the row's as it is
+      const saveEdit = async (plan) => {
+        setBusyDraft(message.id)
+        try {
+          await editTransaction(row.id, { ...localValues(draft.transaction, refs), plan })
+          haptics.success()
+          setDraftStatus(message.id, 'confirmed')
+        } catch {
+          haptics.error()
+        } finally {
+          setBusyDraft(null)
+        }
+      }
+      const plan = planToSave(draft)
+      if (needsCutoffDay(plan, refs.account)) {
+        // "Ahora no": the other changes, the plan as it was; with nothing else to change, the draft waits
+        const others = Object.keys(draft.changes ?? {}).some((key) => !editsPlan({ [key]: true }))
+        return askCutoff(refs.account, plan, saveEdit, others ? () => saveEdit(undefined) : null)
+      }
+      return saveEdit(plan)
+    }
+    if (!refs.complete) return openForm({ ...formParams(draft.transaction), draftId: draft.id })
+    const saveNew = async (plan) => {
       setBusyDraft(message.id)
       try {
-        await editTransaction(row.id, localValues(draft.transaction, refs))
+        // The draft's id is the row's (and the server's clientId): a second save adds nothing
+        await addTransaction({ id: draft.id, ...localValues(draft.transaction, refs), plan })
         haptics.success()
         setDraftStatus(message.id, 'confirmed')
-      } catch {
-        haptics.error()
+      } catch (e) {
+        if (e?.message === ID_ALREADY_SAVED) setDraftStatus(message.id, 'confirmed')
+        else haptics.error()
       } finally {
         setBusyDraft(null)
       }
-      return
     }
-    if (!refs.complete) return openForm({ ...formParams(draft.transaction), draftId: draft.id })
-    setBusyDraft(message.id)
+    const plan = planToSave(draft)
+    // A purchase a meses on a card with no cutoff day here: the sheet first ("Ahora no": a regular expense)
+    if (needsCutoffDay(plan, refs.account)) return askCutoff(refs.account, plan, saveNew, () => saveNew(null))
+    return saveNew(plan)
+  }
+
+  // The cutoff sheet for a draft a meses: saving the card's days saves the draft with its plan
+  // (addTransaction reads the cutoff day just written); `skip` is "Ahora no", or null to just close
+  const askCutoff = (card, plan, save, skip) => {
+    Keyboard.dismiss()
+    haptics.light()
+    setCutoffAsk({ card, plan, save, skip })
+  }
+  const saveCutoffAsk = async (days) => {
+    const ask = cutoffAsk
+    if (!ask) return
     try {
-      // The draft's id is the row's (and the server's clientId): a second save adds nothing
-      await addTransaction({ id: draft.id, ...localValues(draft.transaction, refs) })
-      haptics.success()
-      setDraftStatus(message.id, 'confirmed')
-    } catch (e) {
-      if (e?.message === ID_ALREADY_SAVED) setDraftStatus(message.id, 'confirmed')
-      else haptics.error()
-    } finally {
-      setBusyDraft(null)
+      await setCardDays(ask.card.id, days)
+    } catch {
+      return // the toast said it failed; the sheet stays to try again
     }
+    setCutoffAsk(null)
+    // Saved without a cutoff day can't carry the plan (the sheet requires one; this is the guard)
+    await ask.save(days.cutoffDay ? ask.plan : null)
   }
 
   // ─── Transfers and card payments ─────────────────────────────────────────────
@@ -1218,6 +1258,15 @@ const ChatScreen = () => {
           </Glass>
         </SafeAreaView>
       </KeyboardAvoidingView>
+      <CutoffSheet
+        visible={cutoffAsk != null}
+        onClose={() => setCutoffAsk(null)}
+        cardName={cutoffAsk?.card?.name ?? ''}
+        cutoffDay={cutoffAsk?.card?.cutoffDay ?? null}
+        dueDay={cutoffAsk?.card?.dueDay ?? null}
+        onSave={saveCutoffAsk}
+        onSkip={cutoffAsk?.skip ? () => { const skip = cutoffAsk.skip; setCutoffAsk(null); void skip() } : undefined}
+      />
     </View>
   )
 }

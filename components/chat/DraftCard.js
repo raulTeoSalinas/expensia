@@ -3,7 +3,10 @@ import Animated, { Easing, FadeIn, FadeInDown, LinearTransition } from 'react-na
 import Text from '@components/Text'
 import { Glass, HapticPressable, Icon } from '@components/ui'
 import { formatMoney } from '@components/ui/Money'
+import PlanTag from '@components/installments/PlanTag'
 import { useColors } from '@context/themeContext'
+import { useTranslation } from '@hooks/useTranslation'
+import { draftPlan, editsPlan } from '@utils/chatPlan'
 import { matchesId } from '../../services/aiContext'
 import { formatLocalDate } from '@utils/dates'
 import { inkOn } from '@theme/colors'
@@ -31,8 +34,11 @@ export function dateLabel(iso, t, lang) {
   }
 }
 
+/** "12 MSI · $1,000.00/mes", "12 meses · $1,150.00/mes", or "Sin meses" */
+const planText = (plan, t, ti) => (plan ? `${ti.tag(plan.months, plan.withInterest)} · ${ti.perMonth(formatMoney(plan.monthly))}` : t.noPlan)
+
 /** One line per field the edit changes: [before, after] */
-function changeLines(draft, accounts, t, lang) {
+function changeLines(draft, accounts, t, ti, lang) {
   const { changes = {}, before = {}, transaction = {}, labels = {} } = draft
   const lines = []
   if ('type' in changes) lines.push([before.type === 'i' ? t.income : t.expense, transaction.type === 'i' ? t.income : t.expense])
@@ -44,6 +50,7 @@ function changeLines(draft, accounts, t, lang) {
   }
   if ('date' in changes) lines.push([dateLabel(before.date, t, lang), dateLabel(transaction.date, t, lang)])
   if ('description' in changes) lines.push([before.description || t.noDescription, transaction.description || t.noDescription])
+  if (editsPlan(changes)) lines.push([planText(draftPlan(before), t, ti), planText(draftPlan(transaction), t, ti)])
   return lines
 }
 
@@ -121,9 +128,32 @@ function adjustView(draft, accounts, pending, matched, t) {
 }
 
 /**
+ * A purchase a meses on its card, as the form shows it: the "12 MSI" (lavender) or "12 meses"
+ * (amber) tag and "$1,000.00 × 12"; with interest, what it costs over the price
+ */
+function PlanLine({ plan, ti }) {
+  return (
+    <View style={{ gap: 2, marginTop: 2 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s }}>
+        <PlanTag months={plan.months} withInterest={plan.withInterest} />
+        <Text variant="subhead" weight="medium" style={{ fontVariant: ['tabular-nums'] }}>
+          {formatMoney(plan.monthly)} × {plan.months}
+        </Text>
+      </View>
+      {plan.withInterest ? (
+        <Text variant="footnote" color="secondaryLabel">
+          {ti.interestPaid(formatMoney(plan.extra))}
+        </Text>
+      ) : null}
+    </View>
+  )
+}
+
+/**
  * A draft ExpensIA proposes, under its message. create: "Registrar $250.00" and
- * "Alimentos · Nu · hoy", with Confirmar / Editar / Cancelar. edit: "Cambiar", which transaction,
- * and a line per change ("Alimentos → Transporte"), with Confirmar / Cancelar. transfer:
+ * "Alimentos · Nu · hoy" (a meses: its plan, PlanLine), with Confirmar / Editar / Cancelar. edit: "Cambiar", which transaction,
+ * and a line per change ("Alimentos → Transporte", "Sin meses → 12 MSI · $1,000.00/mes"; with interest,
+ * what it costs over the price), with Confirmar / Cancelar. transfer:
  * "Transferir $2,000.00" / "BBVA → Nu · hoy" (a card payment: "Pagar AMEX $X" / "desde BBVA"), with
  * Confirmar / Editar / Cancelar. adjust: "Ajustar Nu" / the real balance, with Confirmar / Cancelar.
  * `status`: pending (only the newest draft can be), confirmed, cancelled or replaced. `matched`: an
@@ -131,6 +161,7 @@ function adjustView(draft, accounts, pending, matched, t) {
  */
 export default function DraftCard({ draft, status, matched, busy, accounts, t, lang, onConfirm, onEdit, onCancel }) {
   const colors = useColors()
+  const ti = useTranslation().installments
   const tx = draft.transaction ?? {}
   const labels = draft.labels ?? {}
   const pending = status === 'pending'
@@ -144,7 +175,9 @@ export default function DraftCard({ draft, status, matched, busy, accounts, t, l
     view = {
       title: t.edit,
       subject: [draft.before?.description || formatMoney(draft.before?.amount), labels.account, dateLabel(draft.before?.date, t, lang)],
-      lines: changeLines(draft, accounts, t, lang),
+      lines: changeLines(draft, accounts, t, ti, lang),
+      // A plan with interest after the change: what it costs over the price
+      extra: editsPlan(draft.changes) && draftPlan(tx)?.withInterest ? ti.interestPaid(formatMoney(draftPlan(tx).extra)) : null,
       doneText: t.confirmedEdit,
     }
   } else {
@@ -152,13 +185,15 @@ export default function DraftCard({ draft, status, matched, busy, accounts, t, l
       title: `${t.create} ${formatMoney(tx.amount)}`,
       tone: tx.type === 'i' ? colors.income : colors.expense,
       subject: [labels.category, labels.account, dateLabel(tx.date, t, lang)],
+      plan: tx.type === 'i' ? null : draftPlan(tx),
       note: tx.description,
       doneText: t.confirmedCreate,
     }
   }
-  const { title, tone, subject, note, lines = [], doneText } = view
+  const { title, tone, subject, plan, note, lines = [], extra, doneText } = view
   const canEdit = kind === 'create' || kind === 'transfer'
-  const a11y = [title, subject.filter(Boolean).join(', '), note, lines.map(([a, b]) => `${a} → ${b}`).join(', ')].filter(Boolean).join('. ')
+  const planA11y = plan ? [planText(plan, t, ti), plan.withInterest ? ti.interestPaid(formatMoney(plan.extra)) : null].filter(Boolean).join(', ') : null
+  const a11y = [title, subject.filter(Boolean).join(', '), planA11y, note, lines.map(([a, b]) => `${a} → ${b}`).join(', '), extra].filter(Boolean).join('. ')
 
   return (
     <Animated.View entering={rise} layout={LinearTransition.duration(200)}>
@@ -170,6 +205,7 @@ export default function DraftCard({ draft, status, matched, busy, accounts, t, l
           <Text variant="footnote" color="secondaryLabel">
             {subject.filter(Boolean).join(' · ')}
           </Text>
+          {plan ? <PlanLine plan={plan} ti={ti} /> : null}
           {note ? (
             <Text variant="footnote" color="tertiaryLabel" numberOfLines={2}>
               {note}
@@ -182,6 +218,11 @@ export default function DraftCard({ draft, status, matched, busy, accounts, t, l
               <Text variant="subhead" weight="bold">{now}</Text>
             </Text>
           ))}
+          {extra ? (
+            <Text variant="footnote" color="secondaryLabel">
+              {extra}
+            </Text>
+          ) : null}
         </View>
         {pending ? (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.s }}>

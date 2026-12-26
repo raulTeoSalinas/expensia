@@ -15,7 +15,8 @@
     "check:import-duplicates": "node scripts/check-import-duplicates.mjs",
     "check:installments": "node scripts/check-installments.mjs",
     "check:monitoring": "node scripts/check-monitoring.mjs",
-    "check:card-dates": "node scripts/check-card-dates.mjs"
+    "check:card-dates": "node scripts/check-card-dates.mjs",
+    "check:chat-installments": "node scripts/check-chat-installments.mjs"
   },
   "dependencies": {
     "@bacons/apple-targets": "^5.0.0",

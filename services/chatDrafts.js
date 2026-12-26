@@ -1,6 +1,7 @@
 import { queryOneSQL, querySQL } from './db'
 import { matchesId } from './aiContext'
 import Category from '@utils/category'
+import { PLAN_FIELDS, planFieldsOf, samePlanField } from '@utils/chatPlan'
 
 // The chat's drafts (contract: side-session notes, contrato-chat-borradores.md). The server only
 // proposes a transaction; the app shows it, the user confirms, and the app saves it its usual way.
@@ -10,9 +11,10 @@ import Category from '@utils/category'
 /**
  * What the request tells the server: this app shows drafts, transfers and card payments, and
  * balance adjustments (contrato-chat-transferencias-ajustes.md); it sends an image or a PDF, and
- * reviews several drafts at once (contrato-chat-imagenes-lotes-pdf.md)
+ * reviews several drafts at once (contrato-chat-imagenes-lotes-pdf.md); a purchase's draft may be
+ * a meses (contrato-chat-msi.md, utils/chatPlan)
  */
-export const CHAT_FEATURES = ['drafts', 'transfers', 'adjustments', 'images', 'batch', 'pdf']
+export const CHAT_FEATURES = ['drafts', 'transfers', 'adjustments', 'images', 'batch', 'pdf', 'installments']
 
 /** The kinds of draft this app can show; any other gets no card */
 export const DRAFT_KINDS = ['create', 'edit', 'transfer', 'adjust']
@@ -114,18 +116,23 @@ function asServer(row, accounts, customCats) {
     accountId: serverId(account),
     globalCategoryId: row.globalCategoryId ?? null,
     customCategoryId: row.customCategoryId ? serverId(custom) : null,
+    ...planFieldsOf(row),
   }
 }
 
 const FIELDS = ['type', 'amount', 'date', 'description', 'accountId', 'globalCategoryId', 'customCategoryId']
 const same = (key, a, b) =>
-  key === 'amount' ? cents(a) === cents(b) : key === 'description' ? (a ?? '').trim() === (b ?? '').trim() : (a ?? null) === (b ?? null)
+  PLAN_FIELDS.includes(key)
+    ? samePlanField(key, a, b)
+    : key === 'amount' ? cents(a) === cents(b) : key === 'description' ? (a ?? '').trim() === (b ?? '').trim() : (a ?? null) === (b ?? null)
+// The plan's fields count only where the draft has them: drafts from before compras a meses don't
+const withPlan = (expected) => [...FIELDS, ...PLAN_FIELDS.filter((key) => key in (expected ?? {}))]
 
 /**
  * Whether a local row has `expected`'s values (a draft's `before`, or its `changes`), in server
  * ids. `only` limits the check to some fields.
  */
-export function rowMatches(row, expected, accounts, customCats, only = FIELDS) {
+export function rowMatches(row, expected, accounts, customCats, only = withPlan(expected)) {
   if (!row || !expected) return false
   const mine = asServer(row, accounts, customCats)
   return only.every((key) => same(key, mine[key], expected[key]))
@@ -133,13 +140,15 @@ export function rowMatches(row, expected, accounts, customCats, only = FIELDS) {
 
 /** Whether an edit draft's changes are in the row now (saved from its card or from the form) */
 export function changesApplied(row, changes, accounts, customCats) {
-  const keys = Object.keys(changes ?? {}).filter((k) => FIELDS.includes(k))
+  const keys = Object.keys(changes ?? {}).filter((k) => FIELDS.includes(k) || PLAN_FIELDS.includes(k))
   return keys.length > 0 && rowMatches(row, changes, accounts, customCats, keys)
 }
 
 /** Whether a local row now differs from an earlier read of it (both in local ids) */
 export function rowChanged(before, now) {
-  return !!before && !!now && FIELDS.some((key) => !same(key, now[key], before[key]))
+  if (!before || !now) return false
+  const [was, is] = [planFieldsOf(before), planFieldsOf(now)]
+  return FIELDS.some((key) => !same(key, now[key], before[key])) || PLAN_FIELDS.some((key) => !same(key, is[key], was[key]))
 }
 
 /** The local row a draft for a new transaction was saved as (its id is the draft's), or null */
@@ -168,11 +177,12 @@ export function savedDraft(draft, row, accounts, customCats, lang) {
   const next = { ...draft, transaction, labels: { ...draft.labels, account: account?.name ?? draft.labels?.account, category } }
   if (draft.kind !== 'edit' || !draft.before) return next
 
-  // An edit's changes, from what was saved: the category's two keys go together
-  const changed = FIELDS.filter((key) => !same(key, transaction[key], draft.before[key]))
+  // An edit's changes, from what was saved: the category's two keys go together, and so do the plan's
+  const changed = withPlan(draft.before).filter((key) => !same(key, transaction[key], draft.before[key]))
   if (changed.includes('globalCategoryId') || changed.includes('customCategoryId')) {
     changed.push('globalCategoryId', 'customCategoryId')
   }
+  if (changed.some((key) => PLAN_FIELDS.includes(key))) changed.push(...PLAN_FIELDS)
   next.changes = Object.fromEntries([...new Set(changed)].map((key) => [key, transaction[key]]))
   return next
 }
@@ -187,9 +197,17 @@ export function formParams(tx) {
     prefillCustomCategoryId: tx.customCategoryId ?? undefined,
     prefillDate: tx.date ?? undefined,
     prefillDescription: tx.description ?? '',
+    // A purchase a meses: the form opens with "A meses" on
+    ...planParams(planFieldsOf(tx)),
   }
   Object.keys(params).forEach((k) => params[k] === undefined && delete params[k])
   return params
+}
+
+// The form's plan params: the months ('0' takes the plan off) and, with interest, the monthly payment
+function planParams({ installments, installmentAmount }, off = false) {
+  if (installments == null) return off ? { prefillInstallments: '0' } : {}
+  return { prefillInstallments: String(installments), ...(installmentAmount != null ? { prefillInstallmentAmount: String(installmentAmount) } : {}) }
 }
 
 const CHANGE_PARAMS = {
@@ -212,6 +230,11 @@ export function changeParams(changes = {}) {
     if (key in changes && changes[key] != null) params[param] = String(changes[key])
   }
   if ('description' in changes) params.prefillDescription = changes.description ?? ''
+  if ('installments' in changes) {
+    Object.assign(params, planParams({ installments: changes.installments ?? null, installmentAmount: changes.installmentAmount ?? null }, true))
+  } else if (changes.installmentAmount != null) {
+    params.prefillInstallmentAmount = String(changes.installmentAmount)
+  }
   return params
 }
 

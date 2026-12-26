@@ -219,6 +219,10 @@ const TransactionScreen = () => {
     const prefillDescription     = route.params?.prefillDescription     ?? null
     const prefillDate            = route.params?.prefillDate            ?? null
     const prefillTranscript      = route.params?.prefillTranscript      ?? null
+    // A chat draft a meses (services/chatDrafts formParams): its months ('0': the plan comes off)
+    // and, with interest, its monthly payment
+    const prefillInstallments    = route.params?.prefillInstallments    ?? null
+    const prefillInstallmentAmount = route.params?.prefillInstallmentAmount ?? null
     // An Apple Pay payment from the "por completar" inbox: it carries local ids, not backend ones,
     // and saving it takes it out of the inbox
     const pendingId              = route.params?.pendingId              ?? null
@@ -233,7 +237,7 @@ const TransactionScreen = () => {
     // True for both voice (has transcript) and image/PDF (no transcript but has other prefill data)
     const hasAIPrefill           = isFromIA || pendingId != null || prefillAmount != null || prefillGlobalCategoryId != null || prefillCustomCategoryId != null
     // Editing with values to lay on top of the row (a chat draft's changes): any of them counts
-    const hasEditPrefill         = !!idTransactionClicked && (hasAIPrefill || prefillAccountId != null || prefillDate != null || prefillDescription != null || route.params?.typeTrans != null)
+    const hasEditPrefill         = !!idTransactionClicked && (hasAIPrefill || prefillAccountId != null || prefillDate != null || prefillDescription != null || route.params?.typeTrans != null || prefillInstallments != null || prefillInstallmentAmount != null)
     // While this form shows an inbox payment, a second link to it comes back here (applePayCapture)
     useEffect(() => (pendingId ? pendingFormOpened(pendingId) : undefined), [pendingId])
 
@@ -328,6 +332,18 @@ const TransactionScreen = () => {
         if (prefillAccountId || prefillLocalAccountId) {
             const acc = accounts.find((a) => (prefillLocalAccountId ? a.id === prefillLocalAccountId : matchesId(a, prefillAccountId)))
             if (acc) setSelectedValue(acc)
+        }
+
+        // A draft a meses: "A meses" on with its months (and its monthly payment with interest),
+        // or off when the draft takes the plan off. Only the monthly payment: on the row's plan.
+        const monthlyText = prefillInstallmentAmount != null ? formatAmountInput(String(prefillInstallmentAmount)) ?? '' : ''
+        if (prefillInstallments != null) {
+            const n = Number(prefillInstallments)
+            const listed = INSTALLMENT_CHOICES.includes(n)
+            if (n >= 2) setPlan({ on: true, months: listed ? n : 12, other: !listed, otherText: listed ? '' : String(n), monthlyText })
+            else setPlan((p) => ({ ...p, on: false }))
+        } else if (prefillInstallmentAmount != null) {
+            setPlan((p) => ({ ...p, monthlyText }))
         }
     }, [accounts, customCats, customCatsReady, hasAIPrefill, hasEditPrefill, idTransactionClicked, prefilled,
         prefillAmount, prefillGlobalCategoryId, prefillCustomCategoryId, prefillAccountId,
