@@ -17,7 +17,7 @@ const file = path.join(dir, 'cardDates.mjs')
 writeFileSync(file, readFileSync(path.join(root, 'utils/cardDates.js'), 'utf8')
   .replace("from './installments'", `from '${pathToFileURL(path.join(root, 'utils/installments.js')).href}'`))
 const {
-  addDays, daysBetween, dueForPurchasesAfter, monthDates, nextCutoff, nextDueDate, normalizeCardReminder, reminderDates, statementCycle,
+  addDays, daysBetween, dueForPurchasesAfter, FIRST_DATES, firstDates, monthDates, nextCutoff, nextDueDate, normalizeCardReminder, reminderDates, statementCycle,
 } = await import(pathToFileURL(file).href)
 
 let failures = 0
@@ -126,6 +126,18 @@ scenario('the calendar\'s month', () => {
   eq(monthDates(28, 28, 2027, 3).map((d) => [d.kind, d.date]), [['due', '2027-03-28'], ['cutoff', '2027-03-28']], 'both on one day: one due, one cutoff')
   eq(monthDates(15, null, 2027, 1).map((d) => d.kind), ['cutoff'], 'no due day')
   eq(monthDates(null, 5, 2027, 1), [], 'no cutoff day')
+})
+
+scenario('the card dates list, collapsed', () => {
+  const ev = (...days) => days.map((d) => ({ date: `2027-01-${String(d).padStart(2, '0')}` }))
+  const days = (list) => list.map((e) => Number(e.date.slice(8)))
+  eq(days(firstDates(ev(5, 15, 18, 28, 30), '2027-01-01')), [5, 15, 18], 'another month: the first three from the 1st')
+  eq(days(firstDates(ev(5, 15, 18, 28, 30), '2027-01-16')), [18, 28, 30], 'this month: the next three from today')
+  eq(days(firstDates(ev(5, 15, 18, 28, 30), '2027-01-18')), [18, 28, 30], 'a date today counts as next')
+  eq(days(firstDates(ev(5, 15, 18, 28, 30), '2027-01-29')), [18, 28, 30], 'fewer than three left: the latest earlier ones fill in')
+  eq(days(firstDates(ev(5, 15, 18, 28), '2027-01-31')), [15, 18, 28], 'none left: the last three')
+  eq(days(firstDates(ev(5, 15, 18), '2027-01-20')), [5, 15, 18], 'three or fewer: all of them')
+  eq(FIRST_DATES, 3, 'three by default')
 })
 
 console.log(failures ? `\n${failures} failed in ${cases} cases` : `\nAll ${cases} cases pass`)

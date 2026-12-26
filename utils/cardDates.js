@@ -158,3 +158,19 @@ export function reminderDates({ cutoffDay, dueDay }, settings, today, { months =
 export const weekdayOf = (date) => new Date(toUtc(date)).getUTCDay()
 
 export { daysInMonth }
+
+// Collapsed, Resumen's card dates list shows this many
+export const FIRST_DATES = 3
+
+/**
+ * The dates the collapsed list shows: the next FIRST_DATES from `start` (today in the current
+ * month, the 1st in any other). When fewer are left this month, the latest earlier ones fill in,
+ * so the list never collapses to nothing. Kept in date order.
+ */
+export function firstDates(events, start, count = FIRST_DATES) {
+  if (events.length <= count) return events
+  const from = events.findIndex((e) => e.date >= start)
+  const at = from === -1 ? events.length : from
+  const begin = Math.max(0, Math.min(at, events.length - count))
+  return events.slice(begin, begin + count)
+}

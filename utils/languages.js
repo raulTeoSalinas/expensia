@@ -302,6 +302,8 @@ export const es = {
         cutoffBody: (due) => due ? `Lo que compres desde mañana se paga hasta el ${esDay(due)}.` : "Lo que compres desde mañana entra en tu siguiente estado.",
         // The calendar
         calendarTitle: "Fechas de tus tarjetas",
+        showMore: (n) => `Ver ${n} más`,
+        showLess: "Ver menos",
         rowDate: (iso) => `${ES_WEEKDAYS[weekdayIndex(iso)].slice(0, 3)} ${Number(iso.slice(8, 10))}`,
         legendDue: "Fecha límite",
         legendCutoff: "Corte",
@@ -1785,6 +1787,8 @@ export const en = {
         cutoffTitle: (card) => `Your ${card} statement closes today`,
         cutoffBody: (due) => due ? `What you buy from tomorrow on is due ${enDay(due)}.` : "What you buy from tomorrow on goes on your next statement.",
         calendarTitle: "Your card dates",
+        showMore: (n) => `Show ${n} more`,
+        showLess: "Show less",
         rowDate: (iso) => `${EN_WEEKDAYS[weekdayIndex(iso)].slice(0, 3)} ${Number(iso.slice(8, 10))}`,
         legendDue: "Due date",
         legendCutoff: "Statement",
