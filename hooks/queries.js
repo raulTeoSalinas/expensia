@@ -471,7 +471,7 @@ export function useTransaction(id) {
 
 // A card's purchases with a plan (compras a meses), newest first: utils/installments works out
 // what's paid, left and due from them. Under 'transactions', so every save refreshes it.
-/** Every credit card's purchases a meses, for the cards' calendar (screens/CardCalendarScreen) */
+/** Every credit card's purchases a meses, for the card dates under Resumen's calendar (components/summary/CardDates) */
 export function useAllCardPlans() {
   return useQuery({
     queryKey: ['transactions', 'plans', 'all'],

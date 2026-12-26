@@ -105,11 +105,30 @@ export function monthDates(cutoffDay, dueDay, y, m) {
   return out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.kind === 'due' ? -1 : 1))
 }
 
+/** The due date reminder's choices: on the day (0) or 1, 3 or 5 days before; null is none */
+export const DUE_ALERT_CHOICES = [0, 1, 3, 5]
+export const isDueAlert = (v) => v !== null && v !== undefined && DUE_ALERT_CHOICES.includes(Number(v))
+
 /**
- * Card reminders from `today` for `months` months: what fires when. settings: { before, daysBefore,
- * onDay, cutoff } (booleans, daysBefore 1–5). A date that's already gone (or today, if the time has
- * passed: `nowTime` 'HH:MM' against `time`) is left out. Each is { kind, date, due, cutoff } with
- * `kind` 'before' | 'onDay' | 'cutoff', `due` the due date it is about and `cutoff` the statement.
+ * A card's saved reminder settings in today's shape: { dueAlert, cutoff, hour, minute }. Settings
+ * saved before there was one choice for the due date ({ before, daysBefore, onDay }) become
+ * dueAlert: before's days if it was on, else 0 if onDay was, else null.
+ */
+export function normalizeCardReminder(raw) {
+  if (!raw || typeof raw !== 'object') return {}
+  const { before, daysBefore, onDay, ...rest } = raw
+  if ('dueAlert' in raw) return { ...rest, dueAlert: isDueAlert(raw.dueAlert) ? Number(raw.dueAlert) : null }
+  const days = Number(daysBefore)
+  return { ...rest, dueAlert: before ? (days > 0 && isDueAlert(days) ? days : 3) : onDay ? 0 : null }
+}
+
+/**
+ * Card reminders from `today` for `months` months: what fires when. settings: { dueAlert, cutoff }:
+ * dueAlert is null (none) or the days before each due date (0: on the day), so at most one per due
+ * date; cutoff a boolean. A date that's already gone (or today, if the time has passed: `nowTime`
+ * 'HH:MM' against `time`) is left out. Each is { kind, date, due, cutoff } with `kind` 'before' |
+ * 'onDay' | 'cutoff', `due` the due date it is about and `cutoff` the statement ('before' and
+ * 'onDay' also carry `daysBefore`).
  */
 export function reminderDates({ cutoffDay, dueDay }, settings, today, { months = 2, time = '09:00', nowTime = '00:00' } = {}) {
   if (!valid(cutoffDay) || !settings) return []
@@ -121,11 +140,12 @@ export function reminderDates({ cutoffDay, dueDay }, settings, today, { months =
   let statement = cutoffBefore(latestStatement(cutoffDay, today), cutoffDay)
   while (statement <= until) {
     const due = valid(dueDay) ? dueDateAfter(statement, dueDay) : null
-    if (due && settings.before) {
-      const date = addDays(due, -Number(settings.daysBefore || 3))
-      if (upcoming(date) && date <= until) out.push({ kind: 'before', date, due, cutoff: statement })
+    // At most one per due date: dueAlert days before it (0: on the day), or none (null)
+    if (due && isDueAlert(settings.dueAlert)) {
+      const days = Number(settings.dueAlert)
+      const date = addDays(due, -days)
+      if (upcoming(date) && date <= until) out.push({ kind: days ? 'before' : 'onDay', date, due, cutoff: statement, daysBefore: days })
     }
-    if (due && settings.onDay && upcoming(due) && due <= until) out.push({ kind: 'onDay', date: due, due, cutoff: statement })
     if (settings.cutoff && upcoming(statement)) {
       out.push({ kind: 'cutoff', date: statement, due: dueForPurchasesAfter(statement, cutoffDay, dueDay), cutoff: statement })
     }

@@ -10,6 +10,7 @@ import { LogoMark } from '@components/Wordmark'
 import SyncStatusIcon from '@components/SyncStatusIcon'
 import { Figure, HapticPressable, Icon, Kicker, Money, MoneyHero, Panel, Screen } from '@components/ui'
 import MonthCalendar from '@components/summary/MonthCalendar'
+import CardDatesList, { useMonthCardDates } from '@components/summary/CardDates'
 import MonthPickerSheet from '@components/summary/MonthPickerSheet'
 import CategoryBreakdown from '@components/summary/CategoryBreakdown'
 import PendingPaymentsNotice from '@components/summary/PendingPaymentsNotice'
@@ -305,6 +306,7 @@ const MainScreen = () => {
     return lang === 'en' ? `${short} 1–${lastDay}` : `1–${lastDay} ${short.toLowerCase()}`
   })()
   const { data: markedDates = {} } = useCalendarDots(month)
+  const cardDates = useMonthCardDates(month)
   const { data: breakdown = { typeI: {}, typeE: {} } } = useMonthCategoryBreakdown(month)
 
   const firstName = (user?.name ?? '').split(' ')[0]
@@ -398,12 +400,15 @@ const MainScreen = () => {
         <MonthCalendar
           month={month}
           markedDates={markedDates}
+          cardMarks={cardDates.marks}
           monthNames={calendarLocale.monthNames}
           dayNamesShort={calendarLocale.dayNamesShort}
           onMonthChange={setMonth}
           onTitlePress={() => setPickerVisible(true)}
           onDayPress={(date) => router.push(`/day/${date}`)}
         />
+        {/* The credit cards' cutoff and due dates this month, marked above in their colors */}
+        <CardDatesList events={cardDates.events} />
       </Panel>
 
       {Object.keys(breakdown.typeE).length + Object.keys(breakdown.typeI).length > 0 ? (

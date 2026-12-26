@@ -6,6 +6,7 @@ import { GlassIconButton, HapticPressable, Icon } from '@components/ui'
 import getCurrentDate from '@utils/getCurrentDay'
 import haptics from '@utils/haptics'
 import { useColors } from '@context/themeContext'
+import { DueMark } from '@components/summary/CardDates'
 import { radius, space } from '@theme/tokens'
 
 export function shiftMonth(month, delta) {
@@ -30,8 +31,11 @@ function buildWeeks(month) {
 /**
  * Glass month calendar with income/expense dots. Swipe horizontally or use the
  * chevrons to change month; tap the title to jump to any month.
+ * `cardMarks` (components/summary/CardDates): the credit cards' dates by day, in each card's color:
+ * a due date is a piece of bar under the dots (one per card), a cutoff a ring around the day (the
+ * first card's; it takes the place of today's neutral ring).
  */
-export default function MonthCalendar({ month, markedDates = {}, monthNames, dayNamesShort, onDayPress, onMonthChange, onTitlePress }) {
+export default function MonthCalendar({ month, markedDates = {}, cardMarks = {}, monthNames, dayNamesShort, onDayPress, onMonthChange, onTitlePress }) {
   const colors = useColors()
   const weeks = useMemo(() => buildWeeks(month), [month])
   const today = getCurrentDate()
@@ -85,6 +89,9 @@ export default function MonthCalendar({ month, markedDates = {}, monthNames, day
                 const hasIncome = dots.some((d) => d.key === 'income')
                 const hasExpense = dots.some((d) => d.key === 'expense')
                 const isToday = date === today
+                const cards = cardMarks[date]
+                const dues = cards?.due ?? []
+                const ring = cards?.cutoff?.[0]
                 return (
                   <HapticPressable
                     key={date}
@@ -92,7 +99,7 @@ export default function MonthCalendar({ month, markedDates = {}, monthNames, day
                     haptic="light"
                     pressScale={0.88}
                     style={{ flex: 1, alignItems: 'center' }}
-                    accessibilityLabel={date}
+                    accessibilityLabel={cards ? [date, ...dues.map((d) => d.label), ...cards.cutoff.map((c) => c.label)].join(', ') : date}
                   >
                     <View
                       style={{
@@ -104,9 +111,10 @@ export default function MonthCalendar({ month, markedDates = {}, monthNames, day
                         justifyContent: 'center',
                         gap: 3,
                         // Today gets a neutral ring, not a fill: lime means income, and its
-                        // income/expense dots keep their own colors.
+                        // income/expense dots keep their own colors. A card's cutoff rings the
+                        // day in the card's color instead (a legible shade if it sinks in).
                         borderWidth: 1.5,
-                        borderColor: isToday ? colors.label : 'transparent',
+                        borderColor: ring ? ring.ring : isToday ? colors.label : 'transparent',
                       }}
                     >
                       <Text
@@ -114,7 +122,7 @@ export default function MonthCalendar({ month, markedDates = {}, monthNames, day
                           fontSize: 16,
                           fontWeight: isToday ? '700' : '500',
                           fontVariant: ['tabular-nums'],
-                          color: isToday || dots.length ? colors.label : colors.secondaryLabel,
+                          color: isToday || dots.length || cards ? colors.label : colors.secondaryLabel,
                         }}
                       >
                         {Number(date.slice(8))}
@@ -123,6 +131,12 @@ export default function MonthCalendar({ month, markedDates = {}, monthNames, day
                         {hasIncome && <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: colors.incomeFill }} />}
                         {hasExpense && <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: colors.expenseFill }} />}
                       </View>
+                      {dues.length ? (
+                        // Pinned to the cell's foot so the number stays level with the other days
+                        <View style={{ position: 'absolute', bottom: 3, flexDirection: 'row', gap: 2 }}>
+                          {dues.map((d, i) => <DueMark key={i} color={d.color} edge={d.edge} width={dues.length > 2 ? 10 : dues.length > 1 ? 14 : 16} />)}
+                        </View>
+                      ) : null}
                     </View>
                   </HapticPressable>
                 )

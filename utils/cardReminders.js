@@ -2,10 +2,11 @@ import * as Notifications from 'expo-notifications'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { whileSystemUI } from '../services/appLock'
 import { formatLocalDate } from './dates'
-import { reminderDates } from './cardDates'
+import { isDueAlert, normalizeCardReminder, reminderDates } from './cardDates'
 import { es, en } from './languages'
 
-// A credit card's reminders: days before its due date, on the day, and when its statement closes.
+// A credit card's reminders: one for its due date (on the day, or 1, 3 or 5 days before) and one
+// when its statement closes.
 // Local notifications like the daily reminder (utils/reminders): no server, and they fire offline.
 // A monthly trigger can't say "the 31st, or the month's last day", so each one is scheduled on its
 // concrete dates for the next two months (utils/cardDates: reminderDates) and they're all worked
@@ -22,35 +23,46 @@ const ID_PREFIX = 'card-reminder-'
 const MONTHS_AHEAD = 2
 const MAX_SCHEDULED = 50
 
-export const DAYS_BEFORE_CHOICES = [1, 3, 5]
-export const DEFAULT_CARD_REMINDER = { before: false, daysBefore: 3, onDay: false, cutoff: false, hour: 9, minute: 0 }
+// A new card starts with no reminders; dueAlert: null | 0 (on the day) | 1 | 3 | 5 days before
+export const DEFAULT_CARD_REMINDER = { dueAlert: null, cutoff: false, hour: 9, minute: 0 }
 
 const pad = (n) => String(n).padStart(2, '0')
 
-/** Every card's settings, by card id */
+/**
+ * Every card's settings, by card id. Settings saved with the two due date switches (before / on
+ * the day) are moved to the one choice the first time they're read, and saved that way.
+ */
 export async function getCardReminderSettings() {
   try {
     const raw = await AsyncStorage.getItem(STORAGE_KEY)
     const parsed = raw ? JSON.parse(raw) : {}
-    return parsed && typeof parsed === 'object' ? parsed : {}
+    if (!parsed || typeof parsed !== 'object') return {}
+    let migrated = false
+    const all = {}
+    for (const [id, settings] of Object.entries(parsed)) {
+      if (settings && typeof settings === 'object' && !('dueAlert' in settings)) migrated = true
+      all[id] = normalizeCardReminder(settings)
+    }
+    if (migrated) await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(all)).catch(() => {})
+    return all
   } catch {
     return {}
   }
 }
 
 /** One card's settings, with the defaults for what it hasn't set */
-export const cardReminderOf = (all, cardId) => ({ ...DEFAULT_CARD_REMINDER, ...(all?.[String(cardId)] ?? {}) })
+export const cardReminderOf = (all, cardId) => ({ ...DEFAULT_CARD_REMINDER, ...normalizeCardReminder(all?.[String(cardId)]) })
 
 async function saveCardReminder(cardId, settings) {
   const all = await getCardReminderSettings()
-  all[String(cardId)] = settings
+  all[String(cardId)] = normalizeCardReminder(settings)
   await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(all))
 }
 
 /** How many of the card's reminders are on, counting only those its saved dates allow */
 export function activeCount(card, settings) {
   if (!card?.cutoffDay) return 0
-  return (settings.cutoff ? 1 : 0) + (card.dueDay ? (settings.before ? 1 : 0) + (settings.onDay ? 1 : 0) : 0)
+  return (settings.cutoff ? 1 : 0) + (card.dueDay && isDueAlert(settings.dueAlert) ? 1 : 0)
 }
 
 /** A reminder's { title, body } in 'es' or 'en' */
@@ -71,10 +83,9 @@ export function upcomingReminders(card, settings, language, now = new Date()) {
   const nowTime = `${pad(now.getHours())}:${pad(now.getMinutes())}`
   return reminderDates(card, settings, formatLocalDate(now), { months: MONTHS_AHEAD, time, nowTime }).map((r) => ({
     ...r,
-    daysBefore: settings.daysBefore,
     hour: settings.hour,
     minute: settings.minute,
-    ...reminderContent(card, { ...r, daysBefore: settings.daysBefore }, language),
+    ...reminderContent(card, r, language),
   }))
 }
 

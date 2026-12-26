@@ -3,7 +3,7 @@ import { Linking, View } from 'react-native'
 import DateTimePicker from '@expo/ui/community/datetime-picker'
 import { Stack, useFocusEffect, useLocalSearchParams } from 'expo-router'
 import Text from '@components/Text'
-import { Button, Chip, ChipGroup, ListRow, Panel, Screen, Separator, Sheet, Toggle } from '@components/ui'
+import { Button, Icon, ListRow, Panel, Screen, Separator, Sheet, Toggle } from '@components/ui'
 import CutoffSheet from '@components/installments/CutoffSheet'
 import { CUTOFF_IN_USE, ExpensiaContext } from '@context/expensiaContext'
 import { useColors } from '@context/themeContext'
@@ -11,8 +11,8 @@ import { useTranslation } from '@hooks/useTranslation'
 import { useAccounts } from '@hooks/queries'
 import haptics from '@utils/haptics'
 import { showAlert } from '@utils/keyboard'
+import { DUE_ALERT_CHOICES, isDueAlert } from '@utils/cardDates'
 import {
-  DAYS_BEFORE_CHOICES,
   cardReminderOf,
   getCardReminderSettings,
   notificationsBlocked,
@@ -28,10 +28,11 @@ const atTime = ({ hour, minute }) => {
 }
 
 /**
- * A card's reminders (utils/cardReminders): days before its due date (1, 3 or 5), on the day, and
- * when its statement closes, at one time of day (9:00 by default). Each needs that date saved on
- * the card: without it, the section offers to add it (the dates sheet). Turning one on asks for
- * notifications the first time. At the bottom, the next one that will fire.
+ * A card's reminders (utils/cardReminders): one choice for its due date (none, on the day, or 1, 3
+ * or 5 days before) and a switch for when its statement closes, at one time of day (9:00 by
+ * default). Each needs that date saved on the card: without it, the section offers to add it (the
+ * dates sheet). Choosing a reminder asks for notifications the first time. At the bottom, the next
+ * one that will fire.
  */
 export default function CardRemindersScreen() {
   const { id } = useLocalSearchParams()
@@ -77,7 +78,9 @@ export default function CardRemindersScreen() {
       { text: t.openSettings, onPress: () => Linking.openSettings() },
     ])
   }
-  const anyOn = settings.before || settings.onDay || settings.cutoff
+  const anyOn = isDueAlert(settings.dueAlert) || settings.cutoff
+  const dueOptions = [null, ...DUE_ALERT_CHOICES]
+  const dueLabel = (v) => (v === null ? t.dueAlertNone : v === 0 ? t.dueAlertOnDay : t.dueAlertBefore(v))
 
   const saveDates = ({ cutoffDay, dueDay }) => {
     setDatesSheet(null)
@@ -108,26 +111,26 @@ export default function CardRemindersScreen() {
         <>
           <Panel label={card.dueDay ? t.dueSection(card.dueDay) : t.dueTab} gap={space.xs} padding={0} style={{ paddingHorizontal: space.xl, paddingTop: space.l }}>
             {card.dueDay ? (
-              <>
-                <ListRow
-                  title={t.before}
-                  subtitle={t.beforeSub}
-                  trailing={<Toggle value={settings.before} onValueChange={(v) => update({ before: v }, v)} accessibilityLabel={t.before} />}
-                />
-                {settings.before ? (
-                  <ChipGroup style={{ paddingBottom: space.m }}>
-                    {DAYS_BEFORE_CHOICES.map((n) => (
-                      <Chip key={n} label={t.daysChip(n)} selected={settings.daysBefore === n} onPress={() => update({ daysBefore: n })} />
-                    ))}
-                  </ChipGroup>
-                ) : null}
-                <Separator />
-                <ListRow
-                  title={t.onDay}
-                  subtitle={t.onDaySub}
-                  trailing={<Toggle value={settings.onDay} onValueChange={(v) => update({ onDay: v }, v)} accessibilityLabel={t.onDay} />}
-                />
-              </>
+              <View accessibilityRole="radiogroup" accessibilityLabel={t.dueAlertTitle}>
+                <Text variant="subhead" weight="semibold" style={{ paddingTop: space.xs, paddingBottom: space.xs }}>{t.dueAlertTitle}</Text>
+                {dueOptions.map((v, i) => {
+                  const chosen = (isDueAlert(settings.dueAlert) ? Number(settings.dueAlert) : null) === v
+                  return (
+                    <View key={String(v)}>
+                      {i > 0 ? <Separator /> : null}
+                      <ListRow
+                        title={dueLabel(v)}
+                        haptic="selection"
+                        selected={chosen}
+                        onPress={() => {
+                          if (!chosen) update({ dueAlert: v }, v !== null)
+                        }}
+                        trailing={chosen ? <Icon name="checkmark" md="check" size={16} color={colors.tint} weight="bold" /> : null}
+                      />
+                    </View>
+                  )
+                })}
+              </View>
             ) : (
               <View style={{ gap: space.m, paddingVertical: space.m, paddingBottom: space.l }}>
                 <Text variant="subhead" color="secondaryLabel">{t.noDue}</Text>

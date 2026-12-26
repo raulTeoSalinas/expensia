@@ -117,17 +117,6 @@ const WalletScreen = () => {
       <SettingsButton />
       {/* Same hide-amounts eye as Summary, since balances are what this page shows */}
       <Stack.Toolbar placement="right">
-        {/* The cards' cutoff and due dates on a month (screens/CardCalendarScreen) */}
-        {cards.length ? (
-          <Stack.Toolbar.Button
-            icon="calendar"
-            accessibilityLabel={strings.cardDates.calendarA11y}
-            onPress={() => {
-              haptics.light()
-              router.push('/wallet/calendar')
-            }}
-          />
-        ) : null}
         <Stack.Toolbar.Button
           icon={user?.isPrivacyEnabled ? 'eye.slash' : 'eye'}
           accessibilityLabel={strings.mainScreen.privacy}

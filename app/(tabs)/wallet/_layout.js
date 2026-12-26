@@ -7,7 +7,6 @@ export default function TabStack() {
   return (
     <Stack screenOptions={largeHeaderOptions}>
       <Stack.Screen name="index" />
-      <Stack.Screen name="calendar" options={inlineHeaderOptions} />
       <Stack.Screen name="reminders/[id]" options={inlineHeaderOptions} />
     </Stack>
   )

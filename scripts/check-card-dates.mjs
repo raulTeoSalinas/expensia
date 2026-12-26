@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Checks a card's cutoff and due dates (utils/cardDates.js): short months, a due date in the next
-// month, a reminder days before that falls in another month, and what the dates sheet, the
-// reminders and the calendar read from them.
+// month, a reminder days before that falls in another month (at most one per due date), the move
+// of saved settings to that one choice, and what the dates sheet, the reminders and Resumen's
+// calendar read from them.
 // Run: npm run check:card-dates
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -16,7 +17,7 @@ const file = path.join(dir, 'cardDates.mjs')
 writeFileSync(file, readFileSync(path.join(root, 'utils/cardDates.js'), 'utf8')
   .replace("from './installments'", `from '${pathToFileURL(path.join(root, 'utils/installments.js')).href}'`))
 const {
-  addDays, daysBetween, dueForPurchasesAfter, monthDates, nextCutoff, nextDueDate, reminderDates, statementCycle,
+  addDays, daysBetween, dueForPurchasesAfter, monthDates, nextCutoff, nextDueDate, normalizeCardReminder, reminderDates, statementCycle,
 } = await import(pathToFileURL(file).href)
 
 let failures = 0
@@ -39,7 +40,7 @@ function scenario(name, fn) {
     console.log(`    FAIL threw: ${e.stack ?? e}`)
   }
 }
-const ON = { before: true, daysBefore: 3, onDay: true, cutoff: true }
+const ON = { dueAlert: 3, cutoff: true }
 
 scenario('short months: a day past the end is the month\'s last day', () => {
   eq(nextCutoff(31, '2027-02-10'), '2027-02-28', 'cutoff 31 in February')
@@ -78,10 +79,9 @@ scenario('the warning: under 10 or over 30 days between cutoff and due date', ()
 scenario('a reminder days before that falls in another month', () => {
   // Cutoff 15, due 2: the Dec 15 statement is paid by Jan 2; 3 days before is Dec 30
   const dates = reminderDates({ cutoffDay: 15, dueDay: 2 }, ON, '2026-12-20')
-  eq(dates[0], { kind: 'before', date: '2026-12-30', due: '2027-01-02', cutoff: '2026-12-15' }, '3 days before Jan 2')
-  eq(dates[1], { kind: 'onDay', date: '2027-01-02', due: '2027-01-02', cutoff: '2026-12-15' }, 'then the day itself')
-  eq(dates[2], { kind: 'cutoff', date: '2027-01-15', due: '2027-03-02', cutoff: '2027-01-15' }, 'then the next cutoff, its purchases paid by Mar 2')
-  const five = reminderDates({ cutoffDay: 20, dueDay: 3 }, { before: true, daysBefore: 5 }, '2027-02-01')
+  eq(dates[0], { kind: 'before', date: '2026-12-30', due: '2027-01-02', cutoff: '2026-12-15', daysBefore: 3 }, '3 days before Jan 2')
+  eq(dates[1], { kind: 'cutoff', date: '2027-01-15', due: '2027-03-02', cutoff: '2027-01-15' }, 'then the next cutoff, its purchases paid by Mar 2: no second one for Jan 2')
+  const five = reminderDates({ cutoffDay: 20, dueDay: 3 }, { dueAlert: 5 }, '2027-02-01')
   eq(five[0].date, '2027-02-26', '5 days before Mar 3, back in February')
   eq(addDays('2028-03-01', -1), '2028-02-29', 'leap day')
   eq(daysBetween('2026-12-15', '2027-01-05'), 21, 'days across the year')
@@ -89,20 +89,35 @@ scenario('a reminder days before that falls in another month', () => {
 
 scenario('what has gone is left out; today only before the hour', () => {
   const dates = reminderDates({ cutoffDay: 15, dueDay: 2 }, ON, '2027-01-01')
-  eq(dates[0].kind + ' ' + dates[0].date, 'onDay 2027-01-02', 'Dec 30 has gone, Jan 2 is ahead')
-  const early = reminderDates({ cutoffDay: 15, dueDay: 2 }, { onDay: true }, '2027-01-02', { nowTime: '08:00' })
+  eq(dates[0].kind + ' ' + dates[0].date, 'cutoff 2027-01-15', 'Dec 30 (3 days before Jan 2) has gone: nothing for Jan 2')
+  eq(dates[1].kind + ' ' + dates[1].date, 'before 2027-01-30', 'then 3 days before Feb 2')
+  const early = reminderDates({ cutoffDay: 15, dueDay: 2 }, { dueAlert: 0 }, '2027-01-02', { nowTime: '08:00' })
   eq(early[0]?.date, '2027-01-02', 'today at 9:00, before 9:00')
-  const late = reminderDates({ cutoffDay: 15, dueDay: 2 }, { onDay: true }, '2027-01-02', { nowTime: '09:30' })
+  const late = reminderDates({ cutoffDay: 15, dueDay: 2 }, { dueAlert: 0 }, '2027-01-02', { nowTime: '09:30' })
   eq(late[0]?.date, '2027-02-02', 'after 9:00, next month\'s')
 })
 
 scenario('only what the card has and what is on', () => {
   eq(reminderDates({ cutoffDay: 15, dueDay: null }, ON, '2026-12-20').map((d) => d.kind), ['cutoff', 'cutoff'], 'no due day: cutoff reminders only')
   eq(reminderDates({ cutoffDay: null, dueDay: 5 }, ON, '2026-12-20'), [], 'no cutoff day: none')
-  eq(reminderDates({ cutoffDay: 15, dueDay: 5 }, { before: false, onDay: false, cutoff: false }, '2026-12-20'), [], 'all off: none')
+  eq(reminderDates({ cutoffDay: 15, dueDay: 5 }, { dueAlert: null, cutoff: false }, '2026-12-20'), [], 'all off: none')
   const two = reminderDates({ cutoffDay: 15, dueDay: 5 }, ON, '2026-12-20')
-  eq(two.length, 6, 'two months: two of each')
-  eq(two.map((d) => d.date), ['2027-01-02', '2027-01-05', '2027-01-15', '2027-02-02', '2027-02-05', '2027-02-15'], 'in order')
+  eq(two.length, 4, 'two months: one per due date, one per cutoff')
+  eq(two.map((d) => d.date), ['2027-01-02', '2027-01-15', '2027-02-02', '2027-02-15'], 'in order')
+  const onDay = reminderDates({ cutoffDay: 15, dueDay: 5 }, { dueAlert: 0 }, '2026-12-20')
+  eq(onDay.map((d) => d.kind + ' ' + d.date), ['onDay 2027-01-05', 'onDay 2027-02-05'], 'on the day: one per due date')
+  eq(reminderDates({ cutoffDay: 15, dueDay: 5 }, { dueAlert: 2 }, '2026-12-20'), [], 'a value that is not a choice: none')
+})
+
+scenario('settings saved with the two switches move to the one choice', () => {
+  eq(normalizeCardReminder({ before: true, daysBefore: 5, onDay: true, cutoff: true, hour: 8, minute: 30 }), { cutoff: true, hour: 8, minute: 30, dueAlert: 5 }, 'before on: its days (on the day is dropped)')
+  eq(normalizeCardReminder({ before: true, daysBefore: 1, onDay: false }), { dueAlert: 1 }, 'before on, 1 day')
+  eq(normalizeCardReminder({ before: false, daysBefore: 3, onDay: true, cutoff: false }), { cutoff: false, dueAlert: 0 }, 'only on the day: 0')
+  eq(normalizeCardReminder({ before: false, daysBefore: 3, onDay: false, cutoff: true }), { cutoff: true, dueAlert: null }, 'neither: null')
+  eq(normalizeCardReminder({ before: true }), { dueAlert: 3 }, 'before on without days: the old default, 3')
+  eq(normalizeCardReminder({ dueAlert: 1, cutoff: true }), { dueAlert: 1, cutoff: true }, 'already moved: kept')
+  eq(normalizeCardReminder({ dueAlert: 0 }), { dueAlert: 0 }, 'on the day is 0, not none')
+  eq(normalizeCardReminder(undefined), {}, 'nothing saved')
 })
 
 scenario('the calendar\'s month', () => {

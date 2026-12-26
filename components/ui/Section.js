@@ -77,7 +77,7 @@ export function IconBadge({ icon, md, color: colorProp, size = 36, children }) {
  * Standard list row: leading badge, title/subtitle, trailing value and chevron. The subtitle keeps
  * to one line unless `subtitleLines` allows more.
  */
-export function ListRow({ leading, title, subtitle, subtitleLines = 1, trailing, chevron = false, onPress, haptic = 'light', destructive = false, style }) {
+export function ListRow({ leading, title, subtitle, subtitleLines = 1, trailing, chevron = false, onPress, haptic = 'light', destructive = false, selected, style }) {
   const colors = useColors()
   const body = (
     <View style={[{ flexDirection: 'row', alignItems: 'center', gap: space.m, paddingVertical: space.m, minHeight: 52 }, style]}>
@@ -92,7 +92,13 @@ export function ListRow({ leading, title, subtitle, subtitleLines = 1, trailing,
   )
   if (!onPress) return body
   return (
-    <HapticPressable onPress={onPress} haptic={haptic} pressScale={0.98}>
+    <HapticPressable
+      onPress={onPress}
+      haptic={haptic}
+      pressScale={0.98}
+      accessibilityRole="button"
+      accessibilityState={selected === undefined ? undefined : { selected }}
+    >
       {body}
     </HapticPressable>
   )
