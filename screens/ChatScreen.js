@@ -391,12 +391,11 @@ function LoadingBubble() {
   )
 }
 
-// The empty chat's examples, by what they show: record a movement, pay a card, import a PDF, ask
+// The empty chat's examples, by what they show: ask about the money, record a movement, import a PDF
 const SUGGESTION_ICONS = {
-  record: { sf: 'plus.circle', md: 'add_circle_outline' },
-  pay: { sf: 'creditcard', md: 'credit_card' },
-  pdf: { sf: 'doc.text', md: 'description' },
   ask: { sf: 'text.bubble', md: 'chat_bubble_outline' },
+  record: { sf: 'plus.circle', md: 'add_circle_outline' },
+  pdf: { sf: 'doc.text', md: 'description' },
 }
 
 function EmptyState({ t, onPick }) {
