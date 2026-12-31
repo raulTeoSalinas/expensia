@@ -1,9 +1,11 @@
 import { Fragment, useState } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { Modal, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { Image } from 'expo-image'
 import { Stack } from 'expo-router'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { StatusBar } from 'expo-status-bar'
 import Text from '@components/Text'
-import { ColorTile, Icon, ListRow, Panel, Screen } from '@components/ui'
+import { ColorTile, GlassIconButton, HapticPressable, Icon, ListRow, Panel, Screen } from '@components/ui'
 import { useColors } from '@context/themeContext'
 import { useLanguage } from '@hooks/useTranslation'
 import { simulatePayment } from '../modules/expensia-capture'
@@ -57,6 +59,17 @@ const SHOTS = {
     shot(require('../assets/images/apple-pay-guide/en-5-options.webp'), require('../assets/images/apple-pay-guide/en-5-options-dark.webp'), 677 / 166),
   ],
 }
+
+// The finished automation (Wallet's options open, Expensia's action with its three fields), shown
+// after step 5. A bigger crop than the steps': on a small phone it's still legible, and a tap opens
+// it full screen to zoom.
+const RESULT = {
+  es: shot(require('../assets/images/apple-pay-guide/es-6-result.webp'), require('../assets/images/apple-pay-guide/es-6-result-dark.webp'), 1200 / 1175),
+  en: shot(require('../assets/images/apple-pay-guide/en-6-result.webp'), require('../assets/images/apple-pay-guide/en-6-result-dark.webp'), 1200 / 1075),
+}
+// After which step (0-based) it goes: Wallet's options, before "Listo"
+const RESULT_AFTER = 4
+const RESULT_MAX = 560
 
 const TILE = 26
 
@@ -118,6 +131,82 @@ function Step({ index, text, image }) {
   )
 }
 
+/** "Así debe quedar": the whole automation as it must end up; a tap shows it full screen. */
+function Result({ t, image }) {
+  const colors = useColors()
+  const [open, setOpen] = useState(false)
+  return (
+    <View style={{ gap: space.s }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.m }}>
+        <ColorTile color={colors.tintFill} size={TILE}>
+          <Icon name="checkmark" md="check" size={13} weight="bold" color={inkOn(colors.tintFill)} />
+        </ColorTile>
+        <Text variant="callout" weight="semibold" style={{ flex: 1 }}>
+          {t.guideResultTitle}
+        </Text>
+      </View>
+      <HapticPressable
+        haptic="light"
+        pressScale={0.98}
+        onPress={() => setOpen(true)}
+        accessibilityRole="imagebutton"
+        accessibilityLabel={t.guideResultA11y}
+        accessibilityHint={t.guideResultHint}
+        // Whole on a phone; on an iPad or the open Duo no wider than this, so it doesn't outgrow the screen
+        style={{ width: '100%', maxWidth: RESULT_MAX, alignSelf: 'center' }}
+      >
+        <Crop image={image} />
+      </HapticPressable>
+      <Text variant="footnote" color="secondaryLabel" style={{ textAlign: 'center' }} accessible={false}>
+        {t.guideResultHint}
+      </Text>
+      <ResultViewer visible={open} onClose={() => setOpen(false)} t={t} image={image} />
+    </View>
+  )
+}
+
+// The finished automation full screen, zooming up to 4x with a pinch, like a chat photo's preview
+function ResultViewer({ visible, onClose, t, image }) {
+  const colors = useColors()
+  const insets = useSafeAreaInsets()
+  const { width, height } = useWindowDimensions()
+  // As wide as fits, and never taller than the space under the bar
+  const room = height - insets.top - insets.bottom - 56 - space.l * 2
+  const w = Math.min(width - space.l * 2, room * image.ratio, 900)
+  return (
+    <Modal visible={visible} animationType="fade" presentationStyle="overFullScreen" transparent statusBarTranslucent onRequestClose={onClose}>
+      <View style={{ flex: 1, backgroundColor: colors.background }}>
+        <StatusBar style={colors.scheme === 'light' ? 'dark' : 'light'} />
+        <ScrollView
+          style={{ flex: 1, marginTop: insets.top + 56, marginBottom: insets.bottom }}
+          contentContainerStyle={{ flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: space.l }}
+          maximumZoomScale={4}
+          minimumZoomScale={1}
+          bouncesZoom
+          centerContent
+          showsHorizontalScrollIndicator={false}
+          showsVerticalScrollIndicator={false}
+        >
+          <Image
+            source={colors.scheme === 'dark' ? image.dark : image.light}
+            contentFit="contain"
+            accessibilityLabel={t.guideResultA11y}
+            accessibilityIgnoresInvertColors
+            style={{ width: w, aspectRatio: image.ratio }}
+          />
+        </ScrollView>
+        <View style={{ position: 'absolute', top: insets.top + space.s, left: space.l, right: space.l, flexDirection: 'row', alignItems: 'center', gap: space.m }}>
+          <View style={{ width: 40 }} />
+          <Text variant="subhead" weight="semibold" numberOfLines={1} style={{ flex: 1, textAlign: 'center' }}>
+            {t.guideResultTitle}
+          </Text>
+          <GlassIconButton icon="xmark" md="close" size={40} accessibilityLabel={t.guideResultClose} onPress={onClose} />
+        </View>
+      </View>
+    </Modal>
+  )
+}
+
 // A step's image: one crop, a row of crops, or a list of those shown one under another
 const parts = (image) => (!image ? [] : Array.isArray(image) && Array.isArray(image[0]) ? image : [image])
 
@@ -136,7 +225,10 @@ export function ApplePayGuide({ lang }) {
 
       <Panel gap={space.xl}>
         {t.guideSteps.map((step, i) => (
-          <Step key={i} index={i + 1} text={step} image={shots[i]} />
+          <Fragment key={i}>
+            <Step index={i + 1} text={step} image={shots[i]} />
+            {i === RESULT_AFTER ? <Result t={t} image={RESULT[lang === 'en' ? 'en' : 'es']} /> : null}
+          </Fragment>
         ))}
       </Panel>
 
