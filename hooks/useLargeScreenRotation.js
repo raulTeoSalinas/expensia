@@ -42,7 +42,11 @@ export default function useLargeScreenRotation() {
         // A Duo closed: back to a phone's screen
         unlocked = false
         holdUpright()
-      } else if (notPhoneShaped(screen) && !probe) {
+      } else if (!notPhoneShaped(screen)) {
+        // An iPhone: upright, as app.json's initialOrientation already holds it (this only matters
+        // if the app ever starts without that lock)
+        holdUpright()
+      } else if (!probe) {
         unlock()
         probe = setTimeout(() => {
           probe = null

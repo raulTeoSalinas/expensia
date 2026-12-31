@@ -1,4 +1,4 @@
-import { useWindowDimensions, View } from 'react-native'
+import { Platform, useWindowDimensions, View } from 'react-native'
 import { BlurView } from 'expo-blur'
 import Animated, { Easing, FadeInDown } from 'react-native-reanimated'
 import { router, useLocalSearchParams } from 'expo-router'
@@ -12,6 +12,9 @@ import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import { useColors } from '@context/themeContext'
 import { radius, space } from '@theme/tokens'
 import { useWindowLayout } from '@hooks/useWindowLayout'
+
+// Height of an iPad window's buttons (close, minimize, full screen) in its top left corner
+const WINDOW_CONTROLS = 40
 
 // Panels rise in one after another with an ease-out curve (no spring).
 const enter = (i) =>
@@ -86,6 +89,10 @@ const TypeTransactionScreen = () => {
   // At 375 points wide (iPhone SE, mini) the wordmark at 30 runs past its panel
   const markSize = useWindowDimensions().width < 390 ? 25 : 30
 
+  // An iPad window has its close/minimize buttons at the top left, over the screen and outside the
+  // safe area: the title row starts below them
+  const top = Platform.OS === 'ios' && Platform.isPad ? Math.max(insets.top, WINDOW_CONTROLS) : insets.top
+
   const open = (type) => router.replace({ pathname: '/transaction', params: { typeTrans: type, ...(date ? { date } : {}) } })
 
   return (
@@ -93,7 +100,7 @@ const TypeTransactionScreen = () => {
       <BlurView intensity={40} tint={colors.scheme === 'light' ? 'light' : 'dark'} style={{ position: 'absolute', inset: 0 }} />
       <View style={{ position: 'absolute', inset: 0, backgroundColor: colors.scrim }} />
 
-      <View style={{ flex: 1, paddingTop: insets.top + space.s, paddingBottom: insets.bottom + space.s, ...sides, gap: space.s }}>
+      <View style={{ flex: 1, paddingTop: top + space.s, paddingBottom: insets.bottom + space.s, ...sides, gap: space.s }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 40, paddingBottom: space.s }}>
           <Text variant="caption2" color="secondaryLabel" style={{ textTransform: 'uppercase', letterSpacing: 1.6 }}>
             {t.title}

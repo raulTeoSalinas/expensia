@@ -8,6 +8,7 @@ import { useHeaderHeight } from 'expo-router/react-navigation'
 import * as Clipboard from 'expo-clipboard'
 import Text from '@components/Text'
 import SettingsButton from '@components/SettingsButton'
+import { useHeaderNewTransaction } from '@components/NewTransactionButton'
 import Wordmark from '@components/Wordmark'
 import { Glass, HapticPressable, Icon, LiquidOrb, screenBackground } from '@components/ui'
 import { ExpensiaContext, ID_ALREADY_SAVED } from '@context/expensiaContext'
@@ -447,6 +448,7 @@ const ChatScreen = () => {
   const { gate } = useSubscription()
   const { isLoggedIn, backendUser } = useAuth()
   const strings = useTranslation()
+  const newTransaction = useHeaderNewTransaction()
   const t = strings.chatScreen
 
   const [messages, setMessages] = useState([])
@@ -1148,9 +1150,10 @@ const ChatScreen = () => {
       {/* The empty state already shows the logo and the wordmark; the header only carries it once a chat starts. */}
       <Stack.Screen options={{ title: '', headerTitle: messages.length > 0 ? () => <Wordmark ai size={17} /> : '' }} />
       <SettingsButton />
-      {messages.length > 0 ? (
+      {messages.length > 0 || newTransaction ? (
         <Stack.Toolbar placement="right">
-          <Stack.Toolbar.Button icon="square.and.pencil" accessibilityLabel={t.newChatBtn} onPress={startNewChat} />
+          {messages.length > 0 ? <Stack.Toolbar.Button icon="square.and.pencil" accessibilityLabel={t.newChatBtn} onPress={startNewChat}>{t.newChatBtn}</Stack.Toolbar.Button> : null}
+          {newTransaction}
         </Stack.Toolbar>
       ) : null}
 

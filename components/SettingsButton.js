@@ -2,8 +2,11 @@ import { router, Stack } from 'expo-router'
 import { useTranslation } from '@hooks/useTranslation'
 import haptics from '@utils/haptics'
 
-/** Gear at the top left of a tab's header that opens Settings as a sheet. */
-export default function SettingsButton() {
+/**
+ * Gear at the top left of a tab's header that opens Settings as a sheet. `children` are more
+ * Stack.Toolbar items to put after it (the left toolbar can't be split into two).
+ */
+export default function SettingsButton({ children }) {
   const strings = useTranslation()
   return (
     <Stack.Toolbar placement="left">
@@ -15,6 +18,7 @@ export default function SettingsButton() {
           router.push('/settings')
         }}
       />
+      {children}
     </Stack.Toolbar>
   )
 }

@@ -5,6 +5,7 @@ import { router, Stack } from 'expo-router'
 import { useHeaderHeight } from 'expo-router/react-navigation'
 import Text from '@components/Text'
 import SettingsButton from '@components/SettingsButton'
+import { useHeaderNewTransaction } from '@components/NewTransactionButton'
 import { LogoMark } from '@components/Wordmark'
 import SyncStatusIcon from '@components/SyncStatusIcon'
 import { Columns, Figure, HapticPressable, Icon, Kicker, Money, MoneyHero, Panel, Screen } from '@components/ui'
@@ -267,6 +268,7 @@ const MainScreen = () => {
   const headerHeight = useHeaderHeight()
   const { user, togglePrivacy } = use(ExpensiaContext)
   const strings = useTranslation()
+  const newTransaction = useHeaderNewTransaction()
   const lang = useLanguage()
   const calendarLocale = lang === 'en' ? calendarEN : calendarES
 
@@ -368,6 +370,7 @@ const MainScreen = () => {
             togglePrivacy()
           }}
         />
+        {newTransaction}
       </Stack.Toolbar>
 
       <Text variant="largeTitle" accessibilityRole="header" style={{ fontSize: 34, letterSpacing: -0.4 }}>

@@ -50,5 +50,5 @@ export function useWindowLayout() {
     return { paddingLeft: left + edge + extra, paddingRight: right + edge + extra }
   }
 
-  return { width, usable, size, compact: size === 'compact', columns: size === 'wide' ? 2 : 1, pad, measure }
+  return { x, width, usable, size, compact: size === 'compact', columns: size === 'wide' ? 2 : 1, pad, measure }
 }

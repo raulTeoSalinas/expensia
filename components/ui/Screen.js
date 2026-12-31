@@ -1,11 +1,12 @@
-import { useContext, useEffect, useRef, useState } from 'react'
-import { Dimensions, Keyboard, LayoutAnimation, ScrollView, StyleSheet, TextInput, View } from 'react-native'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { Dimensions, Keyboard, LayoutAnimation, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native'
 import { HeaderHeightContext } from 'expo-router/react-navigation'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { colors } from '@theme/colors'
 import { useColors } from '@context/themeContext'
 import { gutter, space } from '@theme/tokens'
 import { MAX_WIDTH, useWindowLayout } from '@hooks/useWindowLayout'
+import { KeyboardDoneColumn } from './KeyboardDone'
 
 // The gradient lives on the scroll view's own layer (not its content), so it stays fixed while
 // content scrolls. Keeping the ScrollView as the screen's first native child is what lets the
@@ -35,6 +36,11 @@ export default function Screen({ children, scroll = true, contentStyle, padded =
   const layout = useWindowLayout()
   const sides = layout.pad(wide && layout.columns > 1 ? MAX_WIDTH.columns : MAX_WIDTH.column, padded ? gutter : 0)
   useColors()
+  const window = useWindowDimensions()
+  // This screen's content column in the window, for the keyboard's "Done" capsule (KeyboardDone)
+  const left = layout.x + sides.paddingLeft
+  const right = window.width - layout.x - layout.width + sides.paddingRight
+  const column = useMemo(() => ({ left, right }), [left, right])
   const [footerHeight, setFooterHeight] = useState(0)
   const keyboard = useFooterOverKeyboard(avoidKeyboard && scroll && !!footer, footerHeight)
 
@@ -47,6 +53,7 @@ export default function Screen({ children, scroll = true, contentStyle, padded =
   if (!scroll) {
     return <View style={[{ flex: 1 }, screenBackground(), style]}>{children}</View>
   }
+  const content = <KeyboardDoneColumn value={column}>{children}</KeyboardDoneColumn>
 
   const scrollView = (
     <ScrollView
@@ -65,7 +72,7 @@ export default function Screen({ children, scroll = true, contentStyle, padded =
       onLayout={onLayout}
       {...keyboard.scrollProps({ ...rest, onLayout })}
     >
-      {children}
+      {content}
     </ScrollView>
   )
 
@@ -88,7 +95,7 @@ export default function Screen({ children, scroll = true, contentStyle, padded =
           experimental_backgroundImage: colors.footerFade,
         }}
       >
-        {footer}
+        <KeyboardDoneColumn value={column}>{footer}</KeyboardDoneColumn>
       </View>
     </View>
   )
@@ -120,7 +127,10 @@ function useFooterOverKeyboard(enabled, footerHeight) {
       })
     }
     const change = (e) => {
-      const covered = Math.max(0, Math.round(Dimensions.get('screen').height - e.endCoordinates.screenY))
+      // React Native gives the keyboard's frame in the window's coordinates (RCTKeyboardObserver
+      // converts it), so what it covers is measured against the window, not the screen: an iPad
+      // window smaller than the screen, or a Duo, would otherwise lift the footer too far
+      const covered = Math.max(0, Math.round(Dimensions.get('window').height - e.endCoordinates.screenY))
       if (covered === box.current.keyboard) return
       box.current.keyboard = covered
       animate(e)

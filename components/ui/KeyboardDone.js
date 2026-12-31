@@ -7,7 +7,8 @@ import HapticPressable from './HapticPressable'
 import Glass from './Glass'
 import { useColors } from '@context/themeContext'
 import { useTranslation } from '@hooks/useTranslation'
-import { gutter, space } from '@theme/tokens'
+import { space } from '@theme/tokens'
+import { MAX_WIDTH, useWindowLayout } from '@hooks/useWindowLayout'
 
 // iOS's number and decimal pads have no key to close themselves, so a "Done" capsule floats just
 // above the keyboard while a numeric field is focused. It is drawn in a window-wide overlay (above
@@ -56,6 +57,14 @@ const subscribeUp = (l) => {
  */
 export const KeyboardDoneLabel = createContext(undefined)
 
+/**
+ * The content column of the screen a field is in, as { left, right } distances from the window's
+ * edges. Screen provides it from its own measured frame, so the capsule lines up with the form
+ * even in a sheet that covers only part of the window (an iPad, an open Duo). Without it, the
+ * capsule keeps to the window's centered column.
+ */
+export const KeyboardDoneColumn = createContext(null)
+
 /** Keyboards with no key of their own to close them. */
 export const isNumericPad = (keyboardType) => keyboardType === 'decimal-pad' || keyboardType === 'number-pad'
 
@@ -73,18 +82,22 @@ export function useKeyboardDone(label, lead = null) {
   labelRef.current = label ?? contextLabel
   const leadRef = useRef(lead)
   leadRef.current = lead
+  const column = use(KeyboardDoneColumn)
+  const columnRef = useRef(column)
+  columnRef.current = column
   // A field that unmounts while focused takes its capsule with it
   useEffect(() => () => {
     if (store.get()?.id === id) store.set(null)
   }, [id])
-  // While focused, the lead follows the screen's renders (it hides, or its handler changes)
+  // While focused, the lead follows the screen's renders (it hides, or its handler changes), and so
+  // does the column (a field focused on mount is focused before its screen has measured itself)
   useEffect(() => {
     const current = store.get()
-    if (current?.id === id && current.lead !== lead) store.set({ ...current, lead })
+    if (current?.id === id && (current.lead !== lead || current.column !== column)) store.set({ ...current, lead, column })
   })
   return useMemo(
     () => ({
-      onFocus: () => store.set({ id, label: labelRef.current, lead: leadRef.current }),
+      onFocus: () => store.set({ id, label: labelRef.current, lead: leadRef.current, column: columnRef.current }),
       onBlur: () => {
         if (store.get()?.id === id) store.set(null)
       },
@@ -111,6 +124,10 @@ export default function KeyboardDoneHost() {
   const { height: windowHeight } = useWindowDimensions()
   const up = useSyncExternalStore(subscribeUp, () => keyboardUp)
   const keyboardTop = useSharedValue(windowHeight)
+  // On a window wider than a phone, the capsule keeps to the content's column (the focused field's
+  // screen's, or the window's centered one) instead of the screen's far edge; on an iPhone upright
+  // it's the gutter as before
+  const sides = useWindowLayout().pad(MAX_WIDTH.column)
 
   useEffect(() => {
     if (Platform.OS !== 'ios') return
@@ -129,12 +146,14 @@ export default function KeyboardDoneHost() {
   // above any modal presented since.
   if (Platform.OS !== 'ios' || !req || !up) return null
   const text = req.label ?? t.keyboard.done
+  const left = req.column?.left ?? sides.paddingLeft
+  const right = req.column?.right ?? sides.paddingRight
   return (
     <FullWindowOverlay>
       <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
         {/* A line with no height at the keyboard's top edge; what floats sits on it */}
         <Animated.View pointerEvents="box-none" style={[{ position: 'absolute', top: 0, left: 0, right: 0, height: 0 }, followKeyboard]}>
-          <View pointerEvents="box-none" style={{ position: 'absolute', bottom: space.s, left: gutter, right: gutter, alignItems: 'flex-end', gap: space.s }}>
+          <View pointerEvents="box-none" style={{ position: 'absolute', bottom: space.s, left, right, alignItems: 'flex-end', gap: space.s }}>
             {req.lead ? <View style={{ alignSelf: 'stretch' }}>{req.lead}</View> : null}
             <HapticPressable haptic="light" pressScale={0.94} onPress={() => Keyboard.dismiss()} accessibilityRole="button" accessibilityLabel={text} hitSlop={8}>
               <Glass interactive radius={BUTTON_HEIGHT / 2} style={{ height: BUTTON_HEIGHT, paddingHorizontal: 20, justifyContent: 'center' }}>

@@ -3,8 +3,10 @@ import { View } from 'react-native'
 import { router, Stack, useLocalSearchParams } from 'expo-router'
 import Text from '@components/Text'
 import SettingsButton from '@components/SettingsButton'
+import TabTitle from '@components/TabTitle'
+import { useHeaderNewTransaction } from '@components/NewTransactionButton'
 import SyncStatusIcon from '@components/SyncStatusIcon'
-import { HapticPressable, Icon, Money, Panel, Screen, Separator } from '@components/ui'
+import { Columns, HapticPressable, Icon, Money, Panel, Screen, Separator } from '@components/ui'
 import NoAccounts from '@components/NoAccounts'
 import { useAccountSheet } from '@components/AccountSheet'
 import { ExpensiaContext } from '@context/expensiaContext'
@@ -16,6 +18,7 @@ import { accountColorMap, accountInk } from '@theme/colors'
 import AccountTile from '@components/AccountTile'
 import { useColors } from '@context/themeContext'
 import { space } from '@theme/tokens'
+import { useWindowLayout } from '@hooks/useWindowLayout'
 
 function AccountGroup({ title, accounts, colorOf, onEdit, onAdd, addLabel, onPay, payLabel, payA11y }) {
   const colors = useColors()
@@ -89,7 +92,9 @@ const WalletScreen = () => {
   const colors = useColors()
   const { user, togglePrivacy } = use(ExpensiaContext)
   const strings = useTranslation()
+  const newTransaction = useHeaderNewTransaction()
   const t = strings.walletScreen
+  const { columns } = useWindowLayout()
   const { data: accounts = [] } = useAccounts()
   const colorOf = accountColorMap(accounts)
 
@@ -111,9 +116,26 @@ const WalletScreen = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cardParam, at, accounts])
 
+  const liquidGroup = (
+    <AccountGroup title={t.liquidSection} accounts={liquid} colorOf={colorOf} onEdit={openEdit} onAdd={() => openAdd(false)} addLabel={t.addAccountBtn} />
+  )
+  const cardGroup = (
+    <AccountGroup
+      title={t.ccSection}
+      accounts={cards}
+      colorOf={colorOf}
+      onEdit={openEdit}
+      onAdd={() => openAdd(true)}
+      addLabel={t.addCardBtn}
+      onPay={(card) => router.push({ pathname: '/pay', params: { toId: String(card.id), fixed: '1' } })}
+      payLabel={strings.payments.walletPay}
+      payA11y={strings.payments.walletPayA11y}
+    />
+  )
+
   return (
-    <Screen>
-      <Stack.Screen.Title large>{t.title}</Stack.Screen.Title>
+    <Screen wide>
+      <TabTitle>{t.title}</TabTitle>
       <SettingsButton />
       {/* Same hide-amounts eye as Summary, since balances are what this page shows */}
       <Stack.Toolbar placement="right">
@@ -125,6 +147,7 @@ const WalletScreen = () => {
             togglePrivacy()
           }}
         />
+        {newTransaction}
       </Stack.Toolbar>
 
       {accounts.length === 0 ? <NoAccounts /> : null}
@@ -149,18 +172,14 @@ const WalletScreen = () => {
       ) : null}
 
       {/* Both sections always show, each ending in its own add row, so a card can be the first account */}
-      <AccountGroup title={t.liquidSection} accounts={liquid} colorOf={colorOf} onEdit={openEdit} onAdd={() => openAdd(false)} addLabel={t.addAccountBtn} />
-      <AccountGroup
-        title={t.ccSection}
-        accounts={cards}
-        colorOf={colorOf}
-        onEdit={openEdit}
-        onAdd={() => openAdd(true)}
-        addLabel={t.addCardBtn}
-        onPay={(card) => router.push({ pathname: '/pay', params: { toId: String(card.id), fixed: '1' } })}
-        payLabel={strings.payments.walletPay}
-        payA11y={strings.payments.walletPayA11y}
-      />
+      {/* On a wide window (an iPad, an open Duo) accounts on one side and cards on the other, the
+          same Columns as Resumen; on a phone, one after the other as always */}
+      {columns > 1 ? <Columns left={liquidGroup} right={cardGroup} gap={space.xl} /> : (
+        <>
+          {liquidGroup}
+          {cardGroup}
+        </>
+      )}
 
       {accountSheet}
     </Screen>
