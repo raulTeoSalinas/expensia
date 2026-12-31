@@ -1,4 +1,4 @@
-import { use, useEffect, useMemo, useState } from 'react'
+import { use, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Platform, SectionList, View } from 'react-native'
 import { Stack, useLocalSearchParams } from 'expo-router'
 import SegmentedControl from '@expo/ui/community/segmented-control'
@@ -69,6 +69,7 @@ const TransactionsScreen = () => {
     return groupByDay(transactions)
   }, [transactions, filters.sortBy])
 
+  const searchRef = useRef(null)
   const filterButton = (
     <Stack.Toolbar.Button
       icon={activeCount > 0 ? 'line.3.horizontal.decrease.circle.fill' : 'line.3.horizontal.decrease'}
@@ -76,6 +77,8 @@ const TransactionsScreen = () => {
       accessibilityLabel={strings.transactionsScreen.filters}
       onPress={() => {
         haptics.light()
+        // The search keyboard would stay up over the sheet
+        searchRef.current?.blur()
         setFilterVisible(true)
       }}
     >
@@ -92,12 +95,16 @@ const TransactionsScreen = () => {
           the right keeps the eye and the "+", as in Resumen and Cartera. On a phone it stays as is. */}
       {Platform.isPad ? <SettingsButton>{filterButton}</SettingsButton> : <SettingsButton />}
       <Stack.SearchBar
+        ref={searchRef}
         placeholder={strings.transactionsScreen.searchPlaceHolder}
         onChangeText={(e) => setSearch(e.nativeEvent.text)}
         onCancelButtonPress={() => setSearch('')}
         hideWhenScrolling={false}
         // On iPad, a field under the bar: as a button it took one of those two places on the right
         placement={Platform.isPad ? 'stacked' : undefined}
+        // On iPad iOS hides the whole bar while searching (tabs, Settings, filter, eye and "+"), and it
+        // only came back after clearing the text: keep it
+        hideNavigationBar={Platform.isPad ? false : undefined}
         barTintColor={colors.surface}
         textColor={colors.label}
         tintColor={colors.tint}
