@@ -47,7 +47,7 @@ import BatchCard from '@components/chat/BatchCard'
 import AttachmentPreview from '@components/chat/AttachmentPreview'
 import { addDictationLevelListener, useDictation } from '@hooks/useDictation'
 import { useChatAttachment } from '@hooks/useChatAttachment'
-import { onPasteImage } from '../modules/expensia-paste'
+import { addPasteImageListener, hasClipboardImage, setImagePaste } from '../modules/expensia-paste'
 import { stash } from '@utils/routeHandoff'
 import { isCardPayment, savedIds, savable } from '../services/chatBatch'
 import { useAccounts, useCustomCategories } from '@hooks/queries'
@@ -506,30 +506,29 @@ const ChatScreen = () => {
     { source: 'camera', icon: 'camera', md: 'photo_camera', label: t.attach.camera, short: t.attach.camera },
     { source: 'photos', icon: 'photo.on.rectangle', md: 'image', label: t.attach.photos, short: t.attach.photos },
     { source: 'pdf', icon: 'doc.text', md: 'description', label: t.attach.file, short: 'PDF' },
-    ...(clipboardImage ? [{ source: 'clipboard', icon: 'doc.on.clipboard', md: 'content_paste', label: t.attach.paste, short: t.attach.pasteShort }] : []),
+    ...(clipboardImage ? [{ source: 'clipboard', icon: 'doc.on.clipboard', md: 'content_paste', label: t.attach.paste, short: t.attach.paste }] : []),
   ]
   const toggleAttach = () => {
     haptics.selection()
     if (!attachOpen) {
-      Clipboard.hasImageAsync()
-        .then(setClipboardImage)
-        .catch(() => setClipboardImage(false))
+      hasClipboardImage().then(setClipboardImage)
     }
     setAttachOpen((open) => !open)
   }
   // An image pasted in the field (long press > Pegar) is attached like one from Fotos; what's typed
-  // stays and the keyboard stays up. Like the + while it works, nothing else starts meanwhile.
-  const busyAttaching = useRef(false)
-  busyAttaching.current = attaching
-  useEffect(
-    () =>
-      onPasteImage(CHAT_INPUT_ID, (image) => {
-        if (busyAttaching.current) return
-        setAttachOpen(false)
-        void pick('clipboard', image)
-      }),
-    []
-  )
+  // stays and the keyboard stays up. It follows the + exactly: while the + is off, the field doesn't
+  // take an image (iOS doesn't offer "Pegar" with only an image copied).
+  const attachDisabled = isLoading || attaching || dictation.listening
+  useEffect(() => setImagePaste(CHAT_INPUT_ID, !attachDisabled), [attachDisabled])
+  useEffect(() => () => setImagePaste(CHAT_INPUT_ID, false), [])
+  // The latest render's handler, so a paste uses the current language and state
+  const onPasted = useRef(null)
+  onPasted.current = (image) => {
+    if (attachDisabled) return
+    setAttachOpen(false)
+    void pick('clipboard', image)
+  }
+  useEffect(() => addPasteImageListener((image) => onPasted.current?.(image)), [])
   const openSource = (source) => {
     Keyboard.dismiss()
     setAttachOpen(false)
@@ -1221,7 +1220,7 @@ const ChatScreen = () => {
                 md={attachOpen ? 'close' : 'add'}
                 label={attachOpen ? t.attach.close : t.attach.label}
                 onPress={toggleAttach}
-                disabled={isLoading || attaching || dictation.listening}
+                disabled={attachDisabled}
               />
               <TextInput
                 ref={inputRef}
@@ -1272,7 +1271,8 @@ const ChatScreen = () => {
                     onPress={() => openSource(s.source)}
                     accessibilityRole="button"
                     accessibilityLabel={s.label}
-                    style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 999, borderCurve: 'continuous', backgroundColor: colors.surfaceStrong }}
+                    // "Pegar imagen" takes a row of its own under the other three
+                    style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 999, borderCurve: 'continuous', backgroundColor: colors.surfaceStrong, ...(s.source === 'clipboard' ? { flexBasis: '100%' } : null) }}
                   >
                     <Icon name={s.icon} md={s.md} size={20} color={colors.label} weight="semibold" />
                     <Text variant="footnote" weight="medium">{s.short}</Text>

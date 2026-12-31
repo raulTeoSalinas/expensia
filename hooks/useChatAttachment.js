@@ -3,6 +3,7 @@ import * as Clipboard from 'expo-clipboard'
 import * as FileSystem from 'expo-file-system/legacy'
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator'
 import { whileSystemUI } from '../services/appLock'
+import { hasClipboardImage, readClipboardImage } from '../modules/expensia-paste'
 import { showAlert } from '@utils/keyboard'
 import haptics from '@utils/haptics'
 import { pickImage, pickPdf, readAsBase64 } from '../services/mediaPicker'
@@ -111,16 +112,26 @@ export function useChatAttachment(t, pdfText) {
 
   // An image copied to the clipboard. `pasted` is the file the chat field's own "Pegar" saved
   // (modules/expensia-paste, read without asking); without it the clipboard is read here, which iOS
-  // may confirm with its paste prompt (system UI, so the app lock lets it be).
+  // may confirm with its paste prompt (system UI, so the app lock lets it be). On iOS the module
+  // reads it (a transparent PNG goes on white); elsewhere expo-clipboard does.
   const clipboard = async (pasted) => {
     if (pasted) return fromImage(pasted)
+    let saved
+    try {
+      saved = await whileSystemUI(() => readClipboardImage())
+    } catch {
+      return fail(t.failedTitle, t.failedBody)
+    }
+    // Nothing read: either the image is gone, or iOS didn't allow the read (the user said no to its
+    // prompt, or "Pegar desde otras apps" is off). The field's own "Pegar" needs no permission.
+    if (saved === null) return fail(t.failedTitle, (await hasClipboardImage()) ? t.pasteDenied : t.pasteEmpty)
+    if (saved) return fromImage(saved)
     let image
     try {
       image = await whileSystemUI(() => Clipboard.getImageAsync({ format: 'jpeg', jpegQuality: 1 }))
     } catch {
       return fail(t.failedTitle, t.failedBody)
     }
-    // Nothing there any more, or the paste wasn't allowed
     const b64 = image?.data?.replace(/^data:[^,]*,/, '')
     if (!b64) return fail(t.failedTitle, t.pasteEmpty)
     const uri = `${FileSystem.cacheDirectory}pasted-${Date.now()}.jpg`

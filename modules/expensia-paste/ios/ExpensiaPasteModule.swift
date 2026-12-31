@@ -1,17 +1,40 @@
 import ExpoModulesCore
 import ObjectiveC
 import UIKit
+import UniformTypeIdentifiers
 
 // "Pegar" with an image in a React Native text input. RN's TextInput (RCTUITextView, the multiline
 // one) only pastes text: with just an image copied, iOS doesn't even offer "Pegar". For the inputs
-// JS names here by testID, two of its methods get a step in front:
+// JS turns on here by testID, two of its methods get a step in front:
 //   - canPerformAction(paste:) says yes when the clipboard has an image and no text;
 //   - paste: saves that image as a JPEG in the temporary folder and sends `onPasteImage` instead
-//     of pasting (the text already typed stays as it is).
+//     of pasting (the text already typed stays as it is). It does the same when the only text is a
+//     web address, as Safari's "Copiar" on an image leaves it: the image with its own address.
 // Reading the clipboard inside the system's own "Pegar" doesn't bring up iOS's paste prompt.
-// With text on the clipboard nothing changes: RN pastes it as always.
+// With any other text on the clipboard nothing changes: RN pastes it as always.
 
 private let pasteNotification = Notification.Name("ExpensiaPasteImage")
+
+private enum ClipboardImage {
+  // The first image type on the clipboard. Reading `types` doesn't read the contents, so it doesn't
+  // ask the user.
+  static var type: String? {
+    UIPasteboard.general.types.first { UTType($0)?.conforms(to: .image) == true }
+  }
+
+  // hasImages only counts PNG, JPEG, GIF and TIFF: a photo copied as HEIC (from Safari, say) is an
+  // image too
+  static var present: Bool {
+    UIPasteboard.general.hasImages || type != nil
+  }
+
+  static func read() -> UIImage? {
+    let board = UIPasteboard.general
+    if let image = board.image { return image }
+    guard let type, let data = board.data(forPasteboardType: type) else { return nil }
+    return UIImage(data: data)
+  }
+}
 
 private enum PasteTargets {
   // testIDs (accessibilityIdentifier) of the inputs that take an image
@@ -29,15 +52,31 @@ private enum PasteTargets {
     return false
   }
 
-  // Neither property reads the contents, so neither asks the user
+  // None of these read the contents, so none asks the user
   static var imageOnly: Bool {
+    ClipboardImage.present && !UIPasteboard.general.hasStrings
+  }
+
+  // Whether "Pegar" takes the image rather than the text. This one reads the text, so it's only
+  // asked inside the system's own paste, where reading doesn't bring up the prompt.
+  static var prefersImage: Bool {
     let board = UIPasteboard.general
-    return board.hasImages && !board.hasStrings
+    guard ClipboardImage.present else { return false }
+    guard board.hasStrings else { return true }
+    let strings = board.strings ?? []
+    let urls = Set((board.urls ?? []).map(\.absoluteString))
+    return !strings.isEmpty && strings.allSatisfy { text in
+      let address = text.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !address.contains(where: \.isWhitespace), let url = URL(string: address),
+            let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https", url.host != nil else { return false }
+      // When the clipboard names the address too, the text has to be that address
+      return urls.isEmpty || urls.contains(address)
+    }
   }
 }
 
 private enum PasteHooks {
-  static var installed = false
+  private static var installed = false
 
   static func install() {
     guard !installed, let cls = NSClassFromString("RCTUITextView") else { return }
@@ -60,7 +99,7 @@ private enum PasteHooks {
       typealias Paste = @convention(c) (AnyObject, Selector, Any?) -> Void
       let original = unsafeBitCast(old, to: Paste.self)
       let block: @convention(block) (AnyObject, Any?) -> Void = { view, sender in
-        if PasteTargets.wants(view), PasteTargets.imageOnly, let image = savePastedImage() {
+        if PasteTargets.wants(view), PasteTargets.prefersImage, let image = savePastedImage() {
           NotificationCenter.default.post(name: pasteNotification, object: nil, userInfo: image)
           return
         }
@@ -80,13 +119,19 @@ private enum PasteHooks {
   }
 
   // The clipboard's image as a JPEG file, upright, in pixels. JS draws it again at the chat's size.
-  private static func savePastedImage() -> [String: Any]? {
-    guard let pasted = UIPasteboard.general.image else { return nil }
+  static func savePastedImage() -> [String: Any]? {
+    guard let pasted = ClipboardImage.read() else { return nil }
     var image = pasted
-    if image.imageOrientation != .up {
+    // JPEG has no transparency: a PNG's clear parts would turn black, so it goes on white
+    let alpha = pasted.cgImage?.alphaInfo ?? .none
+    let transparent = ![.none, .noneSkipFirst, .noneSkipLast].contains(alpha)
+    if image.imageOrientation != .up || transparent {
       let format = UIGraphicsImageRendererFormat()
       format.scale = image.scale
-      image = UIGraphicsImageRenderer(size: image.size, format: format).image { _ in
+      format.opaque = true
+      image = UIGraphicsImageRenderer(size: image.size, format: format).image { context in
+        UIColor.white.setFill()
+        context.fill(CGRect(origin: .zero, size: pasted.size))
         pasted.draw(in: CGRect(origin: .zero, size: pasted.size))
       }
     }
@@ -111,19 +156,29 @@ public class ExpensiaPasteModule: Module {
 
     Events("onPasteImage")
 
-    // The input with this testID takes a pasted image from now on
-    Function("enable") { (id: String) in
+    // Whether the input with this testID takes a pasted image (JS turns it off while the chat's
+    // attach button is off)
+    Function("setEnabled") { (id: String, enabled: Bool) in
       DispatchQueue.main.async {
-        PasteHooks.install()
-        PasteTargets.ids.insert(id)
+        if enabled {
+          PasteHooks.install()
+          PasteTargets.ids.insert(id)
+        } else {
+          PasteTargets.ids.remove(id)
+        }
       }
     }
 
-    Function("disable") { (id: String) in
-      DispatchQueue.main.async {
-        PasteTargets.ids.remove(id)
-      }
-    }
+    // Whether the clipboard holds an image, of any kind, without reading it (no prompt)
+    AsyncFunction("hasImage") { () -> Bool in
+      ClipboardImage.present
+    }.runOnQueue(.main)
+
+    // The clipboard's image, saved like a pasted one (upright, on white), or nil. Reading it from
+    // here (not from the system's "Pegar") may bring up iOS's paste prompt.
+    AsyncFunction("readImage") { () -> [String: Any]? in
+      PasteHooks.savePastedImage()
+    }.runOnQueue(.main)
 
     OnStartObserving { [weak self] in
       guard let self else { return }
