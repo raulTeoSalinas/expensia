@@ -15,6 +15,7 @@ import { es, en } from '@utils/languages'
 import haptics from '@utils/haptics'
 import { setAuthLanguage, setAuthName } from '@utils/authLanguage'
 import { font, gutter, space } from '@theme/tokens'
+import { useWindowLayout } from '@hooks/useWindowLayout'
 
 const deviceLanguage = () => {
   try {
@@ -48,6 +49,8 @@ function BarButton({ icon, md, label, onPress }) {
 }
 
 const CreateUserScreen = () => {
+  // Clear of a side tab bar; a centered column on a window wider than a phone
+  const sides = useWindowLayout().pad()
   const colors = useColors()
   // Picked here, it's the app's theme from now on: ThemeProvider stores it on the device, and
   // nothing in onboarding or sign-in sets it again
@@ -105,7 +108,7 @@ const CreateUserScreen = () => {
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="interactive"
             showsVerticalScrollIndicator={false}
-            contentContainerStyle={{ flexGrow: 1, paddingHorizontal: gutter, paddingTop: space.m, paddingBottom: space.m }}
+            contentContainerStyle={{ flexGrow: 1, ...sides, paddingTop: space.m, paddingBottom: space.m }}
           >
             {/* Brand bar */}
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -177,7 +180,7 @@ const CreateUserScreen = () => {
 
           </ScrollView>
 
-          <View style={{ paddingHorizontal: gutter, paddingTop: space.m, paddingBottom: keyboardUp ? space.m : Math.max(insets.bottom, space.m), gap: space.l }}>
+          <View style={{ ...sides, paddingTop: space.m, paddingBottom: keyboardUp ? space.m : Math.max(insets.bottom, space.m), gap: space.l }}>
             <Button title={t.acceptBtn} onPress={handleStart} />
             <HapticPressable
               haptic="light"

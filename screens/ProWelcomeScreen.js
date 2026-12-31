@@ -11,7 +11,8 @@ import { formatPlanDate } from '@utils/plan'
 import { askForTrialReminder, notificationPermission, trialReminderDay } from '@utils/trialReminder'
 import haptics from '@utils/haptics'
 import { inkOn } from '@theme/colors'
-import { font, gutter, radius, space } from '@theme/tokens'
+import { font, radius, space } from '@theme/tokens'
+import { useWindowLayout } from '@hooks/useWindowLayout'
 
 const DAY = 24 * 60 * 60 * 1000
 const ACTIONS = [
@@ -28,6 +29,10 @@ const enter = (reduce, i) => (reduce ? undefined : FadeInDown.delay(i * 70).dura
  * charge comes. Asks for notification permission here, saying what for, when it was never asked.
  */
 export default function ProWelcomeScreen({ onDone, onGo, sheet = false }) {
+  // Clear of a side tab bar; a centered column on a window wider than a phone, measured on the
+  // screen itself so a sheet on an iPad goes by its own width
+  const layout = useWindowLayout()
+  const sides = layout.pad()
   const colors = useColors()
   const insets = useSafeAreaInsets()
   const reduce = useReducedMotion()
@@ -62,11 +67,11 @@ export default function ProWelcomeScreen({ onDone, onGo, sheet = false }) {
   }
 
   return (
-    <View style={[{ flex: 1 }, screenBackground()]}>
+    <View onLayout={layout.measure} style={[{ flex: 1 }, screenBackground()]}>
       <ScrollView
         style={{ flex: 1 }}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingHorizontal: gutter, paddingTop: (sheet ? 0 : insets.top) + space.xxl, paddingBottom: space.xxl, gap: space.xl }}
+        contentContainerStyle={{ ...sides, paddingTop: (sheet ? 0 : insets.top) + space.xxl, paddingBottom: space.xxl, gap: space.xl }}
       >
         <Animated.View entering={reduce ? undefined : ZoomIn.duration(260).easing(Easing.out(Easing.cubic))}>
           <View
@@ -174,7 +179,7 @@ export default function ProWelcomeScreen({ onDone, onGo, sheet = false }) {
         ) : null}
       </ScrollView>
 
-      <View style={{ paddingHorizontal: gutter, paddingTop: space.m, paddingBottom: Math.max(insets.bottom, space.l) }}>
+      <View style={{ ...sides, paddingTop: space.m, paddingBottom: Math.max(insets.bottom, space.l) }}>
         <Button title={t.start} onPress={onDone} />
       </View>
     </View>

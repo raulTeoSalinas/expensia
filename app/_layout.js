@@ -17,6 +17,7 @@ import { ThemeProvider as AppThemeProvider, useColors } from '@context/themeCont
 import ExpensiaContextProvider, { ExpensiaContext } from '@context/expensiaContext'
 import { SubscriptionProvider } from '@context/subscriptionContext'
 import useApplePayCapture from '@hooks/useApplePayCapture'
+import useLargeScreenRotation from '@hooks/useLargeScreenRotation'
 import { useNetworkStatus } from '@hooks/useNetworkStatus'
 import { syncAll } from '../services/syncService'
 import { configureNotifications, migrateDailyReminder } from '@utils/reminders'
@@ -244,6 +245,8 @@ function RootStack() {
 
 function Shell() {
   const insets = useSafeAreaInsets()
+  // Fills an iPad's or an open Duo's screen, turning with it; a phone stays upright
+  useLargeScreenRotation()
   const ready = useAppReady()
   const [splashDone, setSplashDone] = useState(false)
   const finishSplash = useCallback(() => setSplashDone(true), [])

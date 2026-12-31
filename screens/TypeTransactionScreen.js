@@ -10,7 +10,8 @@ import { useAuth } from '@context/authContext'
 import { useSubscription } from '@context/subscriptionContext'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import { useColors } from '@context/themeContext'
-import { gutter, radius, space } from '@theme/tokens'
+import { radius, space } from '@theme/tokens'
+import { useWindowLayout } from '@hooks/useWindowLayout'
 
 // Panels rise in one after another with an ease-out curve (no spring).
 const enter = (i) =>
@@ -68,6 +69,8 @@ function Panel({ index, title, subtitle, icon, md, fill, onTint = true, accent, 
  * moving money between accounts, screens/PayScreen) and AI capture.
  */
 const TypeTransactionScreen = () => {
+  // Clear of a side tab bar; a centered column on a window wider than a phone
+  const sides = useWindowLayout().pad()
   const colors = useColors()
   const { date } = useLocalSearchParams()
   const { isLoggedIn } = useAuth()
@@ -90,7 +93,7 @@ const TypeTransactionScreen = () => {
       <BlurView intensity={40} tint={colors.scheme === 'light' ? 'light' : 'dark'} style={{ position: 'absolute', inset: 0 }} />
       <View style={{ position: 'absolute', inset: 0, backgroundColor: colors.scrim }} />
 
-      <View style={{ flex: 1, paddingTop: insets.top + space.s, paddingBottom: insets.bottom + space.s, paddingHorizontal: gutter, gap: space.s }}>
+      <View style={{ flex: 1, paddingTop: insets.top + space.s, paddingBottom: insets.bottom + space.s, ...sides, gap: space.s }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 40, paddingBottom: space.s }}>
           <Text variant="caption2" color="secondaryLabel" style={{ textTransform: 'uppercase', letterSpacing: 1.6 }}>
             {t.title}

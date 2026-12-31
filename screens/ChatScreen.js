@@ -13,6 +13,7 @@ import { Glass, HapticPressable, Icon, LiquidOrb, screenBackground } from '@comp
 import { ExpensiaContext, ID_ALREADY_SAVED } from '@context/expensiaContext'
 import { useColors } from '@context/themeContext'
 import { useTranslation } from '@hooks/useTranslation'
+import { useWindowLayout } from '@hooks/useWindowLayout'
 import { useQueryClient } from '@tanstack/react-query'
 import { callAPI } from '../services/apiService'
 import { syncAll } from '../services/syncService'
@@ -59,7 +60,7 @@ import { useSubscription } from '@context/subscriptionContext'
 import { useAuth } from '@context/authContext'
 import haptics from '@utils/haptics'
 import { brandGradient, colors, inkOn } from '@theme/colors'
-import { font, gutter, radius, space } from '@theme/tokens'
+import { font, radius, space } from '@theme/tokens'
 import { showAlert } from '@utils/keyboard'
 import { formatLocalDate } from '@utils/dates'
 import { reportAiRequestFailed } from '../services/monitoring'
@@ -466,6 +467,8 @@ const ChatScreen = () => {
   const requestFiles = useRef(new Map())
   const lang = user?.language === 'en' ? 'en' : 'es'
 
+  // Clear of a side tab bar; a centered column on a window wider than a phone
+  const sides = useWindowLayout().pad()
   const headerHeight = useHeaderHeight()
   const listRef = useRef(null)
   const inputRef = useRef(null)
@@ -1174,7 +1177,7 @@ const ChatScreen = () => {
           }}
           onContentSizeChange={() => followEnd(true)}
           onLayout={() => followEnd(false)}
-          contentContainerStyle={{ flexGrow: 1, paddingHorizontal: gutter, paddingTop: headerHeight + space.m, paddingBottom: space.l, gap: space.l }}
+          contentContainerStyle={{ flexGrow: 1, ...sides, paddingTop: headerHeight + space.m, paddingBottom: space.l, gap: space.l }}
           ListEmptyComponent={
             <EmptyState
               t={t}
@@ -1191,7 +1194,7 @@ const ChatScreen = () => {
 
         {/* Composer: the native SafeAreaView pads by this view's safe area, which includes the tab bar.
             While the keyboard is up the tab bar is hidden behind it, so drop that padding. */}
-        <SafeAreaView edges={keyboardVisible ? [] : ['bottom']} style={{ paddingHorizontal: gutter, paddingBottom: space.s }}>
+        <SafeAreaView edges={keyboardVisible ? [] : ['bottom']} style={{ ...sides, paddingBottom: space.s }}>
           {/* The credits left; not while a message is on its way or being typed */}
           <CreditMeter hidden={isLoading || keyboardVisible} compact style={{ paddingHorizontal: space.s, marginBottom: space.m }} />
           {error ? (

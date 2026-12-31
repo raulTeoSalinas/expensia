@@ -14,7 +14,8 @@ import { formatDayHeader, groupByDay } from '@utils/dates'
 import haptics from '@utils/haptics'
 import { useColors } from '@context/themeContext'
 import { ExpensiaContext } from '@context/expensiaContext'
-import { gutter, space } from '@theme/tokens'
+import { space } from '@theme/tokens'
+import { useWindowLayout } from '@hooks/useWindowLayout'
 
 const TYPES = ['all', 'i', 'e']
 
@@ -26,6 +27,8 @@ function positionOf(index, length) {
 }
 
 const TransactionsScreen = () => {
+  // Clear of a side tab bar; a centered column on a window wider than a phone
+  const sides = useWindowLayout().pad()
   const colors = useColors()
   const strings = useTranslation()
   const lang = useLanguage()
@@ -110,7 +113,7 @@ const TransactionsScreen = () => {
         keyboardDismissMode="on-drag"
         stickySectionHeadersEnabled={false}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingHorizontal: gutter, paddingBottom: space.xxxl * 2 }}
+        contentContainerStyle={{ ...sides, paddingBottom: space.xxxl * 2 }}
         ListHeaderComponent={
           <SegmentedControl
             values={[strings.transactionsScreen.selectTypeAll, strings.transactionsScreen.selectTypeIncome, strings.transactionsScreen.selectTypeExpenses]}

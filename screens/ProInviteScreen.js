@@ -8,7 +8,8 @@ import { useColors } from '@context/themeContext'
 import { useTranslation } from '@hooks/useTranslation'
 import useProOffer from '@hooks/useProOffer'
 import { noteInviteClosed } from '@utils/proNudges'
-import { gutter, space } from '@theme/tokens'
+import { space } from '@theme/tokens'
+import { useWindowLayout } from '@hooks/useWindowLayout'
 
 /**
  * The weekly invitation to Pro (hooks/useProNudges), a light sheet that leads to the paywall. Its
@@ -17,6 +18,10 @@ import { gutter, space } from '@theme/tokens'
  * Closed fast three times in a row, it rests 60 days (utils/proNudgeRules).
  */
 export default function ProInviteScreen() {
+  // Clear of a side tab bar; a centered column on a window wider than a phone, measured on the
+  // screen itself so a sheet on an iPad goes by its own width
+  const layout = useWindowLayout()
+  const sides = layout.pad()
   const insets = useSafeAreaInsets()
   const colors = useColors()
   const t = useTranslation().proInvite
@@ -34,7 +39,7 @@ export default function ProInviteScreen() {
   }
 
   return (
-    <View style={{ paddingHorizontal: gutter, paddingTop: space.xxxl, paddingBottom: Math.max(insets.bottom, space.l), gap: space.l }}>
+    <View onLayout={layout.measure} style={{ ...sides, paddingTop: space.xxxl, paddingBottom: Math.max(insets.bottom, space.l), gap: space.l }}>
       <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' }}>
         <LiquidOrb size={48} glow={false} />
         <HapticPressable haptic="light" onPress={() => router.back()} hitSlop={16} accessibilityRole="button" accessibilityLabel={t.close}>
