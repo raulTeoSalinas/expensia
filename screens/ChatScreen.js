@@ -51,6 +51,7 @@ import { addDictationLevelListener, useDictation } from '@hooks/useDictation'
 import { useChatAttachment } from '@hooks/useChatAttachment'
 import { addPasteImageListener, setImagePaste } from '../modules/expensia-paste'
 import { stash } from '@utils/routeHandoff'
+import { accountFromAnswer } from '@utils/accountAnswer'
 import { isCardPayment, savedIds, savable } from '../services/chatBatch'
 import { useAccounts, useCustomCategories } from '@hooks/queries'
 import { planErrorOf } from '../services/subscriptionService'
@@ -437,6 +438,10 @@ function EmptyState({ t, onPick }) {
 
 // The composer's testID: modules/expensia-paste lets this input take a pasted image
 const CHAT_INPUT_ID = 'chat-input'
+
+// The chat's "which account is this from?" and the files each one is asked about: a statement's PDF,
+// or an image (a screenshot, a ticket; expensia-api PR 36, feature image_account).
+const ACCOUNT_REQUESTS = { statement_account: ['pdf'], image_account: ['image'] }
 
 const ChatScreen = () => {
   const colors = useColors()
@@ -966,21 +971,24 @@ const ChatScreen = () => {
     />
   )
 
-  // ─── "¿De qué cuenta es este estado?" ────────────────────────────────────────
-  const pickStatementAccount = (message, choice) => {
+  // ─── "¿De qué cuenta es?" (a statement, a screenshot, a ticket) ──────────────
+  // Open while it's the chat's last message, unanswered, and its file is still here to send again
+  const requestOpen = (message) =>
+    !!message?.attachmentRequest && !message.requestAnswered && message.id === messages[messages.length - 1]?.id && requestFiles.current.has(message.id)
+
+  const pickAttachmentAccount = (message, choice) => {
     const file = requestFiles.current.get(message.id)
     if (!file || isLoading) return
     haptics.selection()
-    requestFiles.current.delete(message.id)
     void sendMessage({
-      content: t.attach.statementAccount(choice.name),
+      content: t.attach.attachmentAccount(choice.name),
       attachment: { ...file, accountId: choice.accountId },
       answered: { id: message.id, accountId: choice.accountId },
     })
   }
 
   const renderRequest = (message) => {
-    const open = !message.requestAnswered && message.id === messages[messages.length - 1]?.id && requestFiles.current.has(message.id)
+    const open = requestOpen(message)
     return (
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s }}>
         {message.attachmentRequest.choices.map((c) => {
@@ -991,7 +999,7 @@ const ChatScreen = () => {
               haptic="none"
               pressScale={0.95}
               disabled={!open || isLoading}
-              onPress={() => pickStatementAccount(message, c)}
+              onPress={() => pickAttachmentAccount(message, c)}
               accessibilityRole="button"
               accessibilityState={{ selected: picked, disabled: !open }}
               style={{
@@ -1029,9 +1037,25 @@ const ChatScreen = () => {
       />
     ) : null
 
-  // `resend`: { content, attachment } for a message the app sends itself (the statement's account,
-  // picked from the chat's question), instead of what's in the composer
-  const sendMessage = async (resend) => {
+  // `picked`: { content, attachment, answered } for a message the app sends itself (the account a
+  // file is from, tapped in the chat's question), instead of what's in the composer
+  const sendMessage = async (picked) => {
+    let resend = picked
+    // Typed instead of tapped: while the question is the chat's last message, an answer that names
+    // one of its accounts ("Nu") sends the question's file again with it, under the typed text.
+    // Anything else goes as a message of its own, without the file.
+    const asked = !resend && !attachment ? messages[messages.length - 1] : null
+    const typed = requestOpen(asked) ? accountFromAnswer(inputText, asked.attachmentRequest.choices) : null
+    if (typed) {
+      resend = {
+        content: inputText.trim(),
+        attachment: { ...requestFiles.current.get(asked.id), accountId: typed.accountId },
+        answered: { id: asked.id, accountId: typed.accountId },
+        typed: true,
+      }
+    }
+    // What the composer holds is sent (or comes back to it, when the message isn't answered)
+    const fromComposer = !resend || resend.typed
     const content = resend ? resend.content : inputText.trim()
     const sent = resend ? resend.attachment : attachment
     if ((!content && !sent) || isLoading || attaching) return
@@ -1041,6 +1065,8 @@ const ChatScreen = () => {
       return
     }
     if (gate(sent ? (sent.type === 'pdf' ? 'pdf' : 'photo') : 'chat')) return
+    // The question's file goes with this message; reopen() puts it back if it isn't answered
+    if (resend?.answered) requestFiles.current.delete(resend.answered.id)
     dictation.detach()
     setAttachOpen(false)
     haptics.light()
@@ -1062,7 +1088,7 @@ const ChatScreen = () => {
     }
     atEnd.current = true
     setMessages(nextMessages)
-    if (!resend) {
+    if (fromComposer) {
       setInputText('')
       setAttachment(null)
     }
@@ -1073,10 +1099,9 @@ const ChatScreen = () => {
     // The attachment goes only with this message
     if (sent) {
       const file = { type: sent.type, mime: sent.mime, data: attachmentData }
-      if (sent.type === 'pdf') {
-        file.filename = sent.name
-        if (sent.accountId) file.accountId = sent.accountId
-      }
+      if (sent.type === 'pdf') file.filename = sent.name
+      // The account picked in the chat's question, for a statement or an image
+      if (sent.accountId) file.accountId = sent.accountId
       history[history.length - 1] = { role: 'user', content, attachments: [file] }
     }
 
@@ -1099,9 +1124,9 @@ const ChatScreen = () => {
     if (planError) {
       setMessages((prev) => prev.filter((m) => m.id !== userMsg.id))
       reopen()
-      if (!resend) {
+      if (fromComposer) {
         setInputText((current) => current || content)
-        if (sent) setAttachment((current) => current ?? sent)
+        if (!resend && sent) setAttachment((current) => current ?? sent)
       }
       handlePlanError(planError, lang, sent ? (sent.type === 'pdf' ? 'pdf' : 'photo') : 'chat')
       return
@@ -1118,9 +1143,9 @@ const ChatScreen = () => {
       // A file the server can't take (too big, locked, too many pages) stays out; the text comes back
       const fileProblem = attachmentProblem(errorCode, t.attach, strings.iaTransactionsScreen)
       if (!fileProblem) reopen()
-      if (!resend) {
+      if (fromComposer) {
         setInputText((current) => current || content)
-        if (sent && !fileProblem) setAttachment((current) => current ?? sent)
+        if (!resend && sent && !fileProblem) setAttachment((current) => current ?? sent)
       }
       setError(fileProblem ?? t.errorGeneric)
       return
@@ -1135,10 +1160,13 @@ const ChatScreen = () => {
       : data.draft
       ? { ...reply, draft: data.draft }
       : reply
-    // The chat asks which account a statement is from: the same PDF goes again with the one picked
-    if (data.attachmentRequest?.reason === 'statement_account' && sent?.type === 'pdf' && data.attachmentRequest.choices?.length) {
-      requestFiles.current.set(reply.id, sent)
-      withDraft = { ...withDraft, attachmentRequest: { reason: 'statement_account', choices: data.attachmentRequest.choices } }
+    // The chat asks which account a statement, a screenshot or a ticket is from: the same file goes
+    // again with the one picked (tapped, or typed while the question is the last message)
+    const request = data.attachmentRequest
+    if (sent && request?.choices?.length && ACCOUNT_REQUESTS[request.reason]?.includes(sent.type)) {
+      const { accountId, ...file } = sent
+      requestFiles.current.set(reply.id, file)
+      withDraft = { ...withDraft, attachmentRequest: { reason: request.reason, choices: request.choices } }
     }
     setMessages((prev) => [...prev, withDraft])
   }

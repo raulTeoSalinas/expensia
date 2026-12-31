@@ -1169,8 +1169,8 @@ export const es = {
             pdfTooLong: (max) => `El PDF tiene más de ${max} páginas.`,
             unsupported: 'Ese archivo no es una imagen o un PDF que pueda leer.',
             tooLarge: 'El archivo es demasiado grande para leerlo.',
-            // Sent for the user when they pick the statement's account in the chat
-            statementAccount: (name) => `Es de ${name}`,
+            // Sent for the user when they pick, in the chat, the account a statement, screenshot or ticket is from
+            attachmentAccount: (name) => `Cuenta: ${name}`,
             cameraDeniedTitle: 'Activa la cámara',
             cameraDeniedBody: 'Para tomar la foto del ticket, permite la cámara en Ajustes > Expensia.',
             openSettings: 'Abrir Ajustes',
@@ -2645,7 +2645,8 @@ export const en = {
             pdfTooLong: (max) => `The PDF has more than ${max} pages.`,
             unsupported: "That file isn't an image or a PDF I can read.",
             tooLarge: 'The file is too big to read.',
-            statementAccount: (name) => `It's from ${name}`,
+            // Sent for the user when they pick, in the chat, the account a statement, screenshot or ticket is from
+            attachmentAccount: (name) => `Account: ${name}`,
             cameraDeniedTitle: 'Turn on the camera',
             cameraDeniedBody: 'To take a photo of the receipt, allow the camera in Settings > Expensia.',
             openSettings: 'Open Settings',
