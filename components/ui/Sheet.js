@@ -13,7 +13,7 @@ import { BlurView } from 'expo-blur'
 import Text from '@components/Text'
 import Glass from './Glass'
 import GlassIconButton from './GlassIconButton'
-import { KEYBOARD_DONE_SPACE, useKeyboardDoneShown } from './KeyboardDone'
+import { KEYBOARD_DONE_SPACE, KeyboardDoneColumn, useKeyboardDoneShown } from './KeyboardDone'
 import { useColors } from '@context/themeContext'
 import { gutter, radius, space } from '@theme/tokens'
 import { useWindowLayout } from '@hooks/useWindowLayout'
@@ -96,6 +96,11 @@ const Sheet = forwardRef(function Sheet(
   // instead of one from edge to edge. On an iPhone upright there's no margin at all.
   const edges = useWindowLayout().pad(SHEET_MAX, 0)
   const sheetStyle = edges.paddingLeft || edges.paddingRight ? { marginLeft: edges.paddingLeft, marginRight: edges.paddingRight } : undefined
+  // The sheet's content column, for the keyboard's "Done" capsule over a numeric field in it
+  const doneColumn = useMemo(
+    () => ({ left: edges.paddingLeft + gutter, right: edges.paddingRight + gutter }),
+    [edges.paddingLeft, edges.paddingRight]
+  )
 
   const store = useRef(null)
   if (!store.current) store.current = createHeaderStore({ title, leading, header, onClose })
@@ -171,11 +176,11 @@ const Sheet = forwardRef(function Sheet(
           >
             <BlurView intensity={40} tint={colors.scheme} style={StyleSheet.absoluteFill} />
             <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.sheetTint }]} />
-            {footer}
+            <KeyboardDoneColumn value={doneColumn}>{footer}</KeyboardDoneColumn>
           </View>
         </BottomSheetFooter>
       ) : null,
-    [footer, bottomInset, colors.scheme, doneShown]
+    [footer, bottomInset, colors.scheme, doneShown, doneColumn]
   )
 
   const Body = list ? Bare : scrollable ? BottomSheetScrollView : BottomSheetView
@@ -207,7 +212,7 @@ const Sheet = forwardRef(function Sheet(
         contentContainerStyle={scrollable ? [{ paddingHorizontal: gutter, paddingTop: space.s, paddingBottom: footerSpace, gap: space.l }, contentStyle] : undefined}
         style={!scrollable ? [{ paddingHorizontal: gutter, paddingTop: space.s, paddingBottom: footerSpace, gap: space.l }, contentStyle] : undefined}
       >
-        {children}
+        <KeyboardDoneColumn value={doneColumn}>{children}</KeyboardDoneColumn>
       </Body>
     </BottomSheetModal>
   )
