@@ -169,17 +169,6 @@ public class ExpensiaPasteModule: Module {
       }
     }
 
-    // Whether the clipboard holds an image, of any kind, without reading it (no prompt)
-    AsyncFunction("hasImage") { () -> Bool in
-      ClipboardImage.present
-    }.runOnQueue(.main)
-
-    // The clipboard's image, saved like a pasted one (upright, on white), or nil. Reading it from
-    // here (not from the system's "Pegar") may bring up iOS's paste prompt.
-    AsyncFunction("readImage") { () -> [String: Any]? in
-      PasteHooks.savePastedImage()
-    }.runOnQueue(.main)
-
     OnStartObserving { [weak self] in
       guard let self else { return }
       self.observer = NotificationCenter.default.addObserver(forName: pasteNotification, object: nil, queue: .main) { [weak self] note in

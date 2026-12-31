@@ -47,7 +47,7 @@ import BatchCard from '@components/chat/BatchCard'
 import AttachmentPreview from '@components/chat/AttachmentPreview'
 import { addDictationLevelListener, useDictation } from '@hooks/useDictation'
 import { useChatAttachment } from '@hooks/useChatAttachment'
-import { addPasteImageListener, hasClipboardImage, setImagePaste } from '../modules/expensia-paste'
+import { addPasteImageListener, setImagePaste } from '../modules/expensia-paste'
 import { stash } from '@utils/routeHandoff'
 import { isCardPayment, savedIds, savable } from '../services/chatBatch'
 import { useAccounts, useCustomCategories } from '@hooks/queries'
@@ -480,9 +480,9 @@ const ChatScreen = () => {
     setInputText(text)
   }
 
-  // ─── Attach: Cámara / Fotos / Archivo (PDF) / Pegar imagen ──────────────────
+  // ─── Attach: Cámara / Fotos / Archivo (PDF) ─────────────────────────────────
   const pickers = useChatAttachment(t.attach, strings.iaTransactionsScreen)
-  // `arg`: the image the field's own "Pegar" already saved (clipboard only)
+  // `arg`: the image the field's own "Pegar" saved (clipboard only)
   const pick = async (source, arg) => {
     setAttaching(true)
     try {
@@ -498,21 +498,16 @@ const ChatScreen = () => {
       setAttaching(false)
     }
   }
-  // The + shows the sources under the input, each with its icon. "Pegar imagen" only while the
-  // clipboard has an image: asking whether it has one doesn't bring up iOS's paste prompt.
+  // The three sources sit under the input, each with its icon
+  // The + shows the three sources under the input, each with its icon
   const [attachOpen, setAttachOpen] = useState(false)
-  const [clipboardImage, setClipboardImage] = useState(false)
   const attachSources = [
     { source: 'camera', icon: 'camera', md: 'photo_camera', label: t.attach.camera, short: t.attach.camera },
     { source: 'photos', icon: 'photo.on.rectangle', md: 'image', label: t.attach.photos, short: t.attach.photos },
     { source: 'pdf', icon: 'doc.text', md: 'description', label: t.attach.file, short: 'PDF' },
-    ...(clipboardImage ? [{ source: 'clipboard', icon: 'doc.on.clipboard', md: 'content_paste', label: t.attach.paste, short: t.attach.paste }] : []),
   ]
   const toggleAttach = () => {
     haptics.selection()
-    if (!attachOpen) {
-      hasClipboardImage().then(setClipboardImage)
-    }
     setAttachOpen((open) => !open)
   }
   // An image pasted in the field (long press > Pegar) is attached like one from Fotos; what's typed
@@ -1259,9 +1254,9 @@ const ChatScreen = () => {
                 <Icon name="arrow.up" md="arrow_upward" size={18} color={canSend ? colors.onTint : colors.tertiaryLabel} weight="bold" />
               </HapticPressable>
             </View>
-            {/* The + opens the sources under the input: camera, photos, PDF, and a copied image */}
+            {/* The + opens the sources under the input: camera, photos, PDF */}
             {attachOpen ? (
-              <Animated.View entering={FadeInDown.duration(180)} exiting={FadeOut.duration(120)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s, paddingHorizontal: 2, paddingBottom: 2 }}>
+              <Animated.View entering={FadeInDown.duration(180)} exiting={FadeOut.duration(120)} style={{ flexDirection: 'row', gap: space.s, paddingHorizontal: 2, paddingBottom: 2 }}>
                 {attachSources.map((s) => (
                   <HapticPressable
                     key={s.source}
@@ -1271,8 +1266,7 @@ const ChatScreen = () => {
                     onPress={() => openSource(s.source)}
                     accessibilityRole="button"
                     accessibilityLabel={s.label}
-                    // "Pegar imagen" takes a row of its own under the other three
-                    style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 999, borderCurve: 'continuous', backgroundColor: colors.surfaceStrong, ...(s.source === 'clipboard' ? { flexBasis: '100%' } : null) }}
+                    style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 999, borderCurve: 'continuous', backgroundColor: colors.surfaceStrong }}
                   >
                     <Icon name={s.icon} md={s.md} size={20} color={colors.label} weight="semibold" />
                     <Text variant="footnote" weight="medium">{s.short}</Text>
