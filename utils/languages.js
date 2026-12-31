@@ -1159,6 +1159,10 @@ export const es = {
             camera: 'Cámara',
             photos: 'Fotos',
             file: 'Archivo (PDF)',
+            // A copied image (the clipboard): the + shows it only while there is one
+            paste: 'Pegar imagen',
+            pasteShort: 'Pegar',
+            pasteEmpty: 'Ya no hay una imagen copiada. Vuelve a copiarla e inténtalo de nuevo.',
             remove: 'Quitar adjunto',
             imageLabel: 'Foto adjunta',
             placeholder: 'Agrega una nota',
@@ -2635,6 +2639,10 @@ export const en = {
             camera: 'Camera',
             photos: 'Photos',
             file: 'File (PDF)',
+            // A copied image (the clipboard): the + shows it only while there is one
+            paste: 'Paste image',
+            pasteShort: 'Paste',
+            pasteEmpty: "There's no copied image anymore. Copy it again and try again.",
             remove: 'Remove attachment',
             imageLabel: 'Attached photo',
             placeholder: 'Add a note',

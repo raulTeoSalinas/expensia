@@ -1,5 +1,8 @@
 import { Linking } from 'react-native'
+import * as Clipboard from 'expo-clipboard'
+import * as FileSystem from 'expo-file-system/legacy'
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator'
+import { whileSystemUI } from '../services/appLock'
 import { showAlert } from '@utils/keyboard'
 import haptics from '@utils/haptics'
 import { pickImage, pickPdf, readAsBase64 } from '../services/mediaPicker'
@@ -19,6 +22,11 @@ const PICKER_OPTIONS = { mediaTypes: ['images'], quality: 1, base64: false, exif
 const decodedBytes = (b64) => Math.floor((b64.length * 3) / 4) - (b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0)
 
 async function imageAttachment(asset) {
+  // An image without its size (the clipboard's) is measured first, in pixels
+  if (!asset.width || !asset.height) {
+    const probe = await ImageManipulator.manipulate(asset.uri).renderAsync()
+    asset = { ...asset, width: probe.width, height: probe.height }
+  }
   const context = ImageManipulator.manipulate(asset.uri)
   if (Math.max(asset.width ?? 0, asset.height ?? 0) > IMAGE_MAX_SIDE) {
     context.resize(asset.width >= asset.height ? { width: IMAGE_MAX_SIDE } : { height: IMAGE_MAX_SIDE })
@@ -32,9 +40,9 @@ async function imageAttachment(asset) {
 }
 
 /**
- * The attach button's three sources. Each resolves to an attachment, or null when the user backs
- * out or a problem was already explained in an alert. `t` is chatScreen.attach, `pdfText`
- * iaTransactionsScreen (its bankPdf* messages).
+ * The attach button's sources: camera, photos, PDF and the clipboard. Each resolves to an
+ * attachment, or null when the user backs out or a problem was already explained in an alert. `t`
+ * is chatScreen.attach, `pdfText` iaTransactionsScreen (its bankPdf* messages).
  */
 export function useChatAttachment(t, pdfText) {
   const fail = (title, body, settings) => {
@@ -101,5 +109,28 @@ export function useChatAttachment(t, pdfText) {
     return { type: 'pdf', mime: 'application/pdf', data, bytes, name: file.name ?? 'statement.pdf', uri: file.uri }
   }
 
-  return { camera, photos, pdf }
+  // An image copied to the clipboard. `pasted` is the file the chat field's own "Pegar" saved
+  // (modules/expensia-paste, read without asking); without it the clipboard is read here, which iOS
+  // may confirm with its paste prompt (system UI, so the app lock lets it be).
+  const clipboard = async (pasted) => {
+    if (pasted) return fromImage(pasted)
+    let image
+    try {
+      image = await whileSystemUI(() => Clipboard.getImageAsync({ format: 'jpeg', jpegQuality: 1 }))
+    } catch {
+      return fail(t.failedTitle, t.failedBody)
+    }
+    // Nothing there any more, or the paste wasn't allowed
+    const b64 = image?.data?.replace(/^data:[^,]*,/, '')
+    if (!b64) return fail(t.failedTitle, t.pasteEmpty)
+    const uri = `${FileSystem.cacheDirectory}pasted-${Date.now()}.jpg`
+    try {
+      await FileSystem.writeAsStringAsync(uri, b64, { encoding: FileSystem.EncodingType.Base64 })
+    } catch {
+      return fail(t.failedTitle, t.imageUnreadable)
+    }
+    return fromImage({ uri })
+  }
+
+  return { camera, photos, pdf, clipboard }
 }

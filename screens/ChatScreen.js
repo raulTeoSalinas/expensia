@@ -47,6 +47,7 @@ import BatchCard from '@components/chat/BatchCard'
 import AttachmentPreview from '@components/chat/AttachmentPreview'
 import { addDictationLevelListener, useDictation } from '@hooks/useDictation'
 import { useChatAttachment } from '@hooks/useChatAttachment'
+import { onPasteImage } from '../modules/expensia-paste'
 import { stash } from '@utils/routeHandoff'
 import { isCardPayment, savedIds, savable } from '../services/chatBatch'
 import { useAccounts, useCustomCategories } from '@hooks/queries'
@@ -432,6 +433,9 @@ function EmptyState({ t, onPick }) {
 
 // ─── ChatScreen ──────────────────────────────────────────────────────────────
 
+// The composer's testID: modules/expensia-paste lets this input take a pasted image
+const CHAT_INPUT_ID = 'chat-input'
+
 const ChatScreen = () => {
   const colors = useColors()
   const { user, addTransaction, editTransaction, addTransfer, setCardDays } = use(ExpensiaContext)
@@ -476,12 +480,13 @@ const ChatScreen = () => {
     setInputText(text)
   }
 
-  // ─── Attach: Cámara / Fotos / Archivo (PDF) ─────────────────────────────────
+  // ─── Attach: Cámara / Fotos / Archivo (PDF) / Pegar imagen ──────────────────
   const pickers = useChatAttachment(t.attach, strings.iaTransactionsScreen)
-  const pick = async (source) => {
+  // `arg`: the image the field's own "Pegar" already saved (clipboard only)
+  const pick = async (source, arg) => {
     setAttaching(true)
     try {
-      const picked = await pickers[source]()
+      const picked = await pickers[source](arg)
       if (picked) {
         haptics.light()
         setAttachment(picked)
@@ -493,18 +498,38 @@ const ChatScreen = () => {
       setAttaching(false)
     }
   }
-  // The three sources sit under the input, each with its icon
-  // The + shows the three sources under the input, each with its icon
+  // The + shows the sources under the input, each with its icon. "Pegar imagen" only while the
+  // clipboard has an image: asking whether it has one doesn't bring up iOS's paste prompt.
   const [attachOpen, setAttachOpen] = useState(false)
+  const [clipboardImage, setClipboardImage] = useState(false)
   const attachSources = [
     { source: 'camera', icon: 'camera', md: 'photo_camera', label: t.attach.camera, short: t.attach.camera },
     { source: 'photos', icon: 'photo.on.rectangle', md: 'image', label: t.attach.photos, short: t.attach.photos },
     { source: 'pdf', icon: 'doc.text', md: 'description', label: t.attach.file, short: 'PDF' },
+    ...(clipboardImage ? [{ source: 'clipboard', icon: 'doc.on.clipboard', md: 'content_paste', label: t.attach.paste, short: t.attach.pasteShort }] : []),
   ]
   const toggleAttach = () => {
     haptics.selection()
+    if (!attachOpen) {
+      Clipboard.hasImageAsync()
+        .then(setClipboardImage)
+        .catch(() => setClipboardImage(false))
+    }
     setAttachOpen((open) => !open)
   }
+  // An image pasted in the field (long press > Pegar) is attached like one from Fotos; what's typed
+  // stays and the keyboard stays up. Like the + while it works, nothing else starts meanwhile.
+  const busyAttaching = useRef(false)
+  busyAttaching.current = attaching
+  useEffect(
+    () =>
+      onPasteImage(CHAT_INPUT_ID, (image) => {
+        if (busyAttaching.current) return
+        setAttachOpen(false)
+        void pick('clipboard', image)
+      }),
+    []
+  )
   const openSource = (source) => {
     Keyboard.dismiss()
     setAttachOpen(false)
@@ -1200,6 +1225,7 @@ const ChatScreen = () => {
               />
               <TextInput
                 ref={inputRef}
+                testID={CHAT_INPUT_ID}
                 value={inputText}
                 onChangeText={onChangeInput}
                 placeholder={dictation.listening ? t.voice.listening : attachment ? t.attach.placeholder : t.inputPlaceholder}
@@ -1234,9 +1260,9 @@ const ChatScreen = () => {
                 <Icon name="arrow.up" md="arrow_upward" size={18} color={canSend ? colors.onTint : colors.tertiaryLabel} weight="bold" />
               </HapticPressable>
             </View>
-            {/* The + opens the sources under the input: camera, photos, PDF */}
+            {/* The + opens the sources under the input: camera, photos, PDF, and a copied image */}
             {attachOpen ? (
-              <Animated.View entering={FadeInDown.duration(180)} exiting={FadeOut.duration(120)} style={{ flexDirection: 'row', gap: space.s, paddingHorizontal: 2, paddingBottom: 2 }}>
+              <Animated.View entering={FadeInDown.duration(180)} exiting={FadeOut.duration(120)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s, paddingHorizontal: 2, paddingBottom: 2 }}>
                 {attachSources.map((s) => (
                   <HapticPressable
                     key={s.source}
