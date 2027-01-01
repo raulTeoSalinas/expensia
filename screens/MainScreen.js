@@ -5,9 +5,11 @@ import { router, Stack } from 'expo-router'
 import { useHeaderHeight } from 'expo-router/react-navigation'
 import Text from '@components/Text'
 import SettingsButton from '@components/SettingsButton'
+import { useHeaderNewTransaction } from '@components/NewTransactionButton'
 import { LogoMark } from '@components/Wordmark'
 import SyncStatusIcon from '@components/SyncStatusIcon'
-import { Figure, HapticPressable, Icon, Kicker, Money, MoneyHero, Panel, Screen } from '@components/ui'
+import { Columns, Figure, HapticPressable, Icon, Kicker, Money, MoneyHero, Panel, Screen } from '@components/ui'
+import { useWindowLayout } from '@hooks/useWindowLayout'
 import MonthCalendar from '@components/summary/MonthCalendar'
 import CardDatesList, { useMonthCardDates } from '@components/summary/CardDates'
 import MonthPickerSheet from '@components/summary/MonthPickerSheet'
@@ -266,6 +268,7 @@ const MainScreen = () => {
   const headerHeight = useHeaderHeight()
   const { user, togglePrivacy } = use(ExpensiaContext)
   const strings = useTranslation()
+  const newTransaction = useHeaderNewTransaction()
   const lang = useLanguage()
   const calendarLocale = lang === 'en' ? calendarEN : calendarES
 
@@ -300,11 +303,42 @@ const MainScreen = () => {
   // Had Pro and lost it: the paywall now and then as the app opens (every 3 days at most)
   // The Pro modals that come up by themselves (billing, lapsed, Guarda tu cuenta, invitation)
   useProNudges()
+  const { columns } = useWindowLayout()
+
+  // Resumen's three blocks: one after the other on a phone, in two columns on a wide window
+  const hero = accounts.length > 0 ? <HeroSection accounts={accounts} strings={strings} /> : null
+  const monthPanel = (
+    <Panel gap={space.xl}>
+      <Kicker
+        label={month === today.slice(0, 7) ? strings.mainScreen.monthTitle : `${calendarLocale.monthNames[Number(month.slice(5)) - 1]} ${month.slice(0, 4)}`}
+      />
+      <MonthTotals summary={summary} previous={prevSummary} prevName={prevMonthName} strings={strings} />
+      <MonthCalendar
+        month={month}
+        markedDates={markedDates}
+        cardMarks={cardDates.marks}
+        monthNames={calendarLocale.monthNames}
+        dayNamesShort={calendarLocale.dayNamesShort}
+        onMonthChange={setMonth}
+        onTitlePress={() => setPickerVisible(true)}
+        onDayPress={(date) => router.push(`/day/${date}`)}
+      />
+      {/* The credit cards' cutoff and due dates this month, marked above in their colors */}
+      <CardDatesList events={cardDates.events} />
+    </Panel>
+  )
+  const categories =
+    Object.keys(breakdown.typeE).length + Object.keys(breakdown.typeI).length > 0 ? (
+      <Panel>
+        <Kicker label={strings.mainScreen.categoriesTitle} />
+        <CategoryBreakdown key={month} breakdown={breakdown} month={month} />
+      </Panel>
+    ) : null
 
   return (
     // The top of this screen sits at offset -headerHeight (iOS insets the content under the bar),
     // and React Native's scrollTo stops at 0 unless scrollToOverflowEnabled is set.
-    <Screen ref={scrollRef} scrollToOverflowEnabled contentStyle={{ gap: space.l }}>
+    <Screen ref={scrollRef} scrollToOverflowEnabled wide contentStyle={{ gap: space.l }}>
       {/* The Expensia mark sits in the middle of the bar, between Settings and the privacy eye,
           and like a tap on an iOS bar it scrolls back to the top. iOS hides the bar's center
           while a native large title shows, so the greeting is drawn in the content instead. */}
@@ -336,6 +370,7 @@ const MainScreen = () => {
             togglePrivacy()
           }}
         />
+        {newTransaction}
       </Stack.Toolbar>
 
       <Text variant="largeTitle" accessibilityRole="header" style={{ fontSize: 34, letterSpacing: -0.4 }}>
@@ -375,33 +410,25 @@ const MainScreen = () => {
       {/* This month's movements with no category, and the way to categorize them */}
       <UncategorizedNotice />
 
-      {accounts.length > 0 ? <HeroSection accounts={accounts} strings={strings} /> : null}
-
-      <Panel gap={space.xl}>
-        <Kicker
-          label={month === today.slice(0, 7) ? strings.mainScreen.monthTitle : `${calendarLocale.monthNames[Number(month.slice(5)) - 1]} ${month.slice(0, 4)}`}
+      {/* On a wide window (an iPad, an open Duo) the money on one side and the month on the other;
+          on a phone, one after the other as always */}
+      {columns > 1 ? (
+        <Columns
+          left={
+            <>
+              {hero}
+              {categories}
+            </>
+          }
+          right={monthPanel}
         />
-        <MonthTotals summary={summary} previous={prevSummary} prevName={prevMonthName} strings={strings} />
-        <MonthCalendar
-          month={month}
-          markedDates={markedDates}
-          cardMarks={cardDates.marks}
-          monthNames={calendarLocale.monthNames}
-          dayNamesShort={calendarLocale.dayNamesShort}
-          onMonthChange={setMonth}
-          onTitlePress={() => setPickerVisible(true)}
-          onDayPress={(date) => router.push(`/day/${date}`)}
-        />
-        {/* The credit cards' cutoff and due dates this month, marked above in their colors */}
-        <CardDatesList events={cardDates.events} />
-      </Panel>
-
-      {Object.keys(breakdown.typeE).length + Object.keys(breakdown.typeI).length > 0 ? (
-        <Panel>
-          <Kicker label={strings.mainScreen.categoriesTitle} />
-          <CategoryBreakdown key={month} breakdown={breakdown} month={month} />
-        </Panel>
-      ) : null}
+      ) : (
+        <>
+          {hero}
+          {monthPanel}
+          {categories}
+        </>
+      )}
 
       <MonthPickerSheet
         visible={pickerVisible}

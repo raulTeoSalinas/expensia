@@ -98,12 +98,17 @@ export default function AnimatedSplash({ ready, onDone }) {
     if (imageReady) appear.value = withTiming(1, { duration: 700, easing: Easing.out(Easing.quad) })
   }, [imageReady, appear])
 
+  // The entrance plays once. Its timers live in a ref and are cleared only on unmount, not when a value
+  // the effect reads changes while they wait (a resize during launch, the Duo opening or closing, used
+  // to do that): cancelling them then left the splash up forever, since the entrance never starts twice.
+  const timers = useRef({ raf: 0, id: 0 })
+  const canStart = imageReady && ready && !!target && wordWidth > 0
   useEffect(() => {
-    if (!imageReady || !ready || !target || !wordWidth || started.current) return
+    if (!canStart || started.current) return
     started.current = true
-    let id
-    const raf = requestAnimationFrame(() => {
-      id = setTimeout(() => {
+    const t = timers.current
+    t.raf = requestAnimationFrame(() => {
+      t.id = setTimeout(() => {
         if (reduceMotion) {
           // No travel: the big logo fades out while the wordmark fades in
           travel.value = 1
@@ -112,21 +117,27 @@ export default function AnimatedSplash({ ready, onDone }) {
           travel.value = withTiming(1, { duration: ENTER_MS, easing: Easing.inOut(Easing.cubic) })
           reveal.value = withDelay(ENTER_MS * 0.7, withTiming(1, { duration: 420, easing: Easing.out(Easing.cubic) }))
         }
-        id = setTimeout(() => setEntered(true), HOLD_MS)
+        t.id = setTimeout(() => setEntered(true), HOLD_MS)
       }, SETTLE_MS)
     })
-    return () => {
-      cancelAnimationFrame(raf)
-      clearTimeout(id)
-    }
-  }, [imageReady, ready, target, wordWidth, reduceMotion, travel, reveal])
-
+  }, [canStart, reduceMotion, travel, reveal])
   useEffect(() => {
-    if (!entered) return
+    const t = timers.current
+    return () => {
+      cancelAnimationFrame(t.raf)
+      clearTimeout(t.id)
+    }
+  }, [])
+
+  // Fade out once; a later change of `ready` or `onDone` must not start the exit (or call onDone) again
+  const exiting = useRef(false)
+  useEffect(() => {
+    if (!entered || exiting.current) return
+    exiting.current = true
     exit.value = withTiming(1, { duration: EXIT_MS, easing: Easing.in(Easing.quad) }, (finished) => {
       if (finished) runOnJS(onDone)()
     })
-  }, [ready, entered, exit, onDone])
+  }, [entered, exit, onDone])
 
   const scaleTo = MARK / NATIVE_LOGO
   const logoStyle = useAnimatedStyle(() => {
@@ -170,10 +181,13 @@ export default function AnimatedSplash({ ready, onDone }) {
         <View
           style={{ flexDirection: 'row', alignItems: 'flex-end' }}
           onLayout={(e) => {
-            const { x, y, height } = e.nativeEvent.layout
-            const markLeft = x
-            const markBottom = y + height - WORD * BASELINE
-            setTarget({ x: markLeft + MARK / 2 - W / 2, y: markBottom - MARK / 2 - H / 2 })
+            // The row is centered on the screen, so where the "e" slot sits relative to the center depends
+            // only on the row's own size. Reading the window size here instead could pair a new layout with
+            // the old size while the window is resizing, and the logo would land beside the wordmark.
+            const { width, height } = e.nativeEvent.layout
+            const x = MARK / 2 - width / 2
+            const y = height / 2 - WORD * BASELINE - MARK / 2
+            setTarget((t) => (t && t.x === x && t.y === y ? t : { x, y }))
           }}
         >
           <View style={{ width: MARK, height: MARK, marginBottom: WORD * BASELINE, marginRight: WORD * GAP }} />

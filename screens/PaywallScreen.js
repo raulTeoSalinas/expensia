@@ -21,7 +21,8 @@ import { priceLike, priceWithCurrency, shortPrice, spokenPrice, yearlySaving } f
 import { TRIAL_REMINDER_DAYS } from '@utils/trialReminder'
 import haptics from '@utils/haptics'
 import { inkOn } from '@theme/colors'
-import { gutter, radius, space } from '@theme/tokens'
+import { radius, space } from '@theme/tokens'
+import { useWindowLayout } from '@hooks/useWindowLayout'
 import { MCP_ENABLED } from '../constants/features'
 
 const BENEFIT_ICONS = {
@@ -253,6 +254,10 @@ function TrialTimeline({ days, price, credits, t, reduce }) {
  * which already starts below the status bar.
  */
 export default function PaywallScreen({ source = 'settings', onClose, onPurchased, sheet: asSheet = false }) {
+  // Clear of a side tab bar; a centered column on a window wider than a phone, measured on the
+  // screen itself so a sheet on an iPad goes by its own width
+  const layout = useWindowLayout()
+  const sides = layout.pad()
   const colors = useColors()
   const insets = useSafeAreaInsets()
   // A link that opens the app on the paywall leaves nothing behind it: then it's the stack's first
@@ -457,14 +462,14 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
   )
 
   return (
-    <View style={[{ flex: 1 }, screenBackground()]}>
+    <View onLayout={layout.measure} style={[{ flex: 1 }, screenBackground()]}>
       <Aurora running={running} />
       {/* The X is there from the first frame, in a row of its own: it never covers the text */}
       <View
         style={{
           flexDirection: 'row',
           justifyContent: 'flex-end',
-          paddingHorizontal: gutter,
+          ...sides,
           paddingTop: sheet ? (tight ? space.s : space.l) : insets.top + space.s,
           paddingBottom: space.xs,
         }}
@@ -476,7 +481,7 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
         style={{ flex: 1 }}
         showsVerticalScrollIndicator={false}
         onLayout={(e) => setViewportHeight(e.nativeEvent.layout.height)}
-        contentContainerStyle={{ flexGrow: 1, paddingHorizontal: gutter, gap, paddingBottom: footerHeight + tail }}
+        contentContainerStyle={{ flexGrow: 1, ...sides, gap, paddingBottom: footerHeight + tail }}
       >
         {/* Tall screens: Pro at work, first thing on the screen */}
         {heroHeight ? (
@@ -603,7 +608,7 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
           right: 0,
           bottom: 0,
           gap: space.m,
-          paddingHorizontal: gutter,
+          ...sides,
           paddingTop: tight ? space.s : compact ? space.m : space.xl,
           paddingBottom: Math.max(insets.bottom, space.l),
           experimental_backgroundImage: colors.footerFade,

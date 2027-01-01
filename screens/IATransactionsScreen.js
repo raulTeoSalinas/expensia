@@ -34,6 +34,7 @@ import Category from '@utils/category'
 import { accountColorMap, accountInk, accountSpectrum, brandGradient, categoryColor, categoryInk, colors, creditSpectrum, inkOn, palette } from '@theme/colors'
 import AccountTile from '@components/AccountTile'
 import { gutter, radius, space } from '@theme/tokens'
+import { MAX_WIDTH, useWindowLayout } from '@hooks/useWindowLayout'
 import { showAlert } from '@utils/keyboard'
 
 const ORB = 132
@@ -414,6 +415,9 @@ function BankSignHelp({ visible, onClose, strings }) {
 // ─── Screen ──────────────────────────────────────────────────────────────────
 
 export default function IATransactionsScreen() {
+  // Clear of a side tab bar; a centered column on a window wider than a phone (the gutter stays inside)
+  const layout = useWindowLayout()
+  const sides = layout.pad(MAX_WIDTH.column, 0)
   const colors = useColors()
   const insets = useSafeAreaInsets()
   const strings = useTranslation().iaTransactionsScreen
@@ -561,7 +565,7 @@ export default function IATransactionsScreen() {
   const example = activeTab === 'voice' ? strings.exampleVoice : activeTab === 'receipt' ? strings.exampleReceipt : strings.exampleBank
 
   return (
-    <View style={[{ flex: 1, paddingTop: insets.top + space.s, paddingBottom: insets.bottom + space.l }, screenBackground()]}>
+    <View onLayout={layout.measure} style={[{ flex: 1, paddingTop: insets.top + space.s, paddingBottom: insets.bottom + space.l, ...sides }, screenBackground()]}>
       <StatusBar style={colors.scheme === 'light' ? 'dark' : 'light'} />
 
       {/* Top bar */}

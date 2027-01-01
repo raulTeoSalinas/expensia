@@ -13,9 +13,10 @@ import { BlurView } from 'expo-blur'
 import Text from '@components/Text'
 import Glass from './Glass'
 import GlassIconButton from './GlassIconButton'
-import { KEYBOARD_DONE_SPACE, useKeyboardDoneShown } from './KeyboardDone'
+import { KEYBOARD_DONE_SPACE, KeyboardDoneColumn, useKeyboardDoneShown } from './KeyboardDone'
 import { useColors } from '@context/themeContext'
 import { gutter, radius, space } from '@theme/tokens'
+import { useWindowLayout } from '@hooks/useWindowLayout'
 
 function SheetBackground({ style }) {
   const colors = useColors()
@@ -62,6 +63,9 @@ function createHeaderStore(initial) {
  */
 export const SheetTopInset = createContext(undefined)
 
+// The widest a sheet gets on an iPad or an open Duo
+const SHEET_MAX = 600
+
 /**
  * Glass bottom sheet. The title row (optional leading action + close button) and an optional
  * `header` (e.g. a search field) stay fixed at the top, the `footer` stays fixed at the bottom,
@@ -88,6 +92,15 @@ const Sheet = forwardRef(function Sheet(
   // tab bar, so only the window's own inset (the home indicator) applies down here.
   const bottomInset = initialWindowMetrics?.insets.bottom ?? insets.bottom
   useImperativeHandle(ref, () => sheetRef.current)
+  // Clear of a side tab bar, and on a window wider than a phone a centered sheet SHEET_MAX wide
+  // instead of one from edge to edge. On an iPhone upright there's no margin at all.
+  const edges = useWindowLayout().pad(SHEET_MAX, 0)
+  const sheetStyle = edges.paddingLeft || edges.paddingRight ? { marginLeft: edges.paddingLeft, marginRight: edges.paddingRight } : undefined
+  // The sheet's content column, for the keyboard's "Done" capsule over a numeric field in it
+  const doneColumn = useMemo(
+    () => ({ left: edges.paddingLeft + gutter, right: edges.paddingRight + gutter }),
+    [edges.paddingLeft, edges.paddingRight]
+  )
 
   const store = useRef(null)
   if (!store.current) store.current = createHeaderStore({ title, leading, header, onClose })
@@ -163,11 +176,11 @@ const Sheet = forwardRef(function Sheet(
           >
             <BlurView intensity={40} tint={colors.scheme} style={StyleSheet.absoluteFill} />
             <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.sheetTint }]} />
-            {footer}
+            <KeyboardDoneColumn value={doneColumn}>{footer}</KeyboardDoneColumn>
           </View>
         </BottomSheetFooter>
       ) : null,
-    [footer, bottomInset, colors.scheme, doneShown]
+    [footer, bottomInset, colors.scheme, doneShown, doneColumn]
   )
 
   const Body = list ? Bare : scrollable ? BottomSheetScrollView : BottomSheetView
@@ -176,6 +189,7 @@ const Sheet = forwardRef(function Sheet(
   return (
     <BottomSheetModal
       ref={sheetRef}
+      style={sheetStyle}
       snapPoints={snapPoints}
       enableDynamicSizing={!snapPoints}
       enablePanDownToClose
@@ -198,7 +212,7 @@ const Sheet = forwardRef(function Sheet(
         contentContainerStyle={scrollable ? [{ paddingHorizontal: gutter, paddingTop: space.s, paddingBottom: footerSpace, gap: space.l }, contentStyle] : undefined}
         style={!scrollable ? [{ paddingHorizontal: gutter, paddingTop: space.s, paddingBottom: footerSpace, gap: space.l }, contentStyle] : undefined}
       >
-        {children}
+        <KeyboardDoneColumn value={doneColumn}>{children}</KeyboardDoneColumn>
       </Body>
     </BottomSheetModal>
   )

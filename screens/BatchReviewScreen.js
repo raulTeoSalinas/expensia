@@ -40,7 +40,8 @@ import {
 } from '../services/chatBatch'
 import { accountColorMap, accountInk, categoryColor, categoryInk, inkOn } from '@theme/colors'
 import { useColors } from '@context/themeContext'
-import { font, gutter, radius, space } from '@theme/tokens'
+import { font, radius, space } from '@theme/tokens'
+import { useWindowLayout } from '@hooks/useWindowLayout'
 
 const NO_DRAFTS = []
 // The account picker's target when it moves the whole batch (otherwise a row's localKey)
@@ -133,6 +134,10 @@ async function offerStatementAdjustment(statement, statementAccount, draftIds, a
 // checks duplicates again against it, on this phone only (the server's flag was for the first
 // account), and compares the statement with its balance.
 const BatchReviewScreen = () => {
+  // Clear of a side tab bar; a centered column on a window wider than a phone, measured on the
+  // screen itself so a sheet on an iPad goes by its own width
+  const layout = useWindowLayout()
+  const sides = layout.pad()
   const colors = useColors()
   const insets = useSafeAreaInsets()
   const { addTransactionsBulk, addDraftRows, addTransaction } = use(ExpensiaContext)
@@ -441,12 +446,13 @@ const BatchReviewScreen = () => {
       </Stack.Toolbar>
 
       <ScrollView
+        onLayout={layout.measure}
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"
         automaticallyAdjustKeyboardInsets
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingHorizontal: gutter, paddingTop: space.m, paddingBottom: 120, gap: space.m }}
+        contentContainerStyle={{ ...sides, paddingTop: space.m, paddingBottom: 120, gap: space.m }}
       >
         {/* Summary */}
         <View style={{ alignItems: 'center', gap: 4, paddingBottom: space.s }}>
@@ -666,7 +672,7 @@ const BatchReviewScreen = () => {
           left: 0,
           right: 0,
           bottom: 0,
-          paddingHorizontal: gutter,
+          ...sides,
           paddingTop: space.xxl,
           paddingBottom: Math.max(insets.bottom, space.l),
           experimental_backgroundImage: colors.footerFade,

@@ -32,7 +32,8 @@ export default function MonthPickerSheet({ visible, month, monthNames, onClose, 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
       <Pressable onPress={onClose} style={{ flex: 1, backgroundColor: colors.overlay, justifyContent: 'center', paddingHorizontal: gutter }}>
-        <Pressable onPress={() => {}}>
+        {/* As wide as on a phone, centered, on an iPad or an open Duo */}
+        <Pressable onPress={() => {}} style={{ width: '100%', maxWidth: 420, alignSelf: 'center' }}>
           <Glass radius={radius.xxl} style={{ padding: space.xl, gap: space.l }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
               <GlassIconButton icon="chevron.left" md="chevron_left" size={36} haptic="selection" onPress={() => setYear((v) => v - 1)} />

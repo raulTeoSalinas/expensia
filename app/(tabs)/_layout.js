@@ -6,6 +6,7 @@ import { useSubscription } from '@context/subscriptionContext'
 import { useTranslation } from '@hooks/useTranslation'
 import haptics from '@utils/haptics'
 import { useColors } from '@context/themeContext'
+import { NEW_TRANSACTION_IN_HEADER } from '@components/NewTransactionButton'
 
 export default function TabsLayout() {
   const strings = useTranslation()
@@ -48,6 +49,8 @@ export default function TabsLayout() {
           the press still fires tabPress, which opens the new-transaction chooser. */}
       <NativeTabs.Trigger
         name="create"
+        // On iPad the "+" is in each tab's header instead (components/NewTransactionButton)
+        hidden={NEW_TRANSACTION_IN_HEADER}
         prominent
         disabled
         listeners={{

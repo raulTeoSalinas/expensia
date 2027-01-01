@@ -1,10 +1,12 @@
-import { useContext, useEffect, useRef, useState } from 'react'
-import { Dimensions, Keyboard, LayoutAnimation, ScrollView, StyleSheet, TextInput, View } from 'react-native'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { Dimensions, Keyboard, LayoutAnimation, ScrollView, StyleSheet, TextInput, View, useWindowDimensions } from 'react-native'
 import { HeaderHeightContext } from 'expo-router/react-navigation'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { colors } from '@theme/colors'
 import { useColors } from '@context/themeContext'
 import { gutter, space } from '@theme/tokens'
+import { MAX_WIDTH, useWindowLayout } from '@hooks/useWindowLayout'
+import { KeyboardDoneColumn } from './KeyboardDone'
 
 // The gradient lives on the scroll view's own layer (not its content), so it stays fixed while
 // content scrolls. Keeping the ScrollView as the screen's first native child is what lets the
@@ -23,16 +25,35 @@ export const screenBackground = () => ({ backgroundColor: colors.background, exp
  *
  * `avoidKeyboard` (with a footer, for forms): the footer rides on the keyboard, without the home
  * indicator's inset, and the focused field is scrolled up just above it.
+ *
+ * The content keeps clear of the side safe areas (the tab bar as a rail on the right, on a Duo or
+ * an iPad in landscape). On a window wider than a phone it's a centered column, `MAX_WIDTH.column`
+ * wide; `wide` lets it grow to `MAX_WIDTH.columns`, for a screen laid out in two columns
+ * (components/ui/Columns). On an iPhone upright none of this changes anything.
  */
-export default function Screen({ children, scroll = true, contentStyle, padded = true, style, footer, avoidKeyboard = false, ...rest }) {
+export default function Screen({ children, scroll = true, contentStyle, padded = true, wide = false, style, footer, avoidKeyboard = false, ...rest }) {
   const insets = useSafeAreaInsets()
+  const layout = useWindowLayout()
+  const sides = layout.pad(wide && layout.columns > 1 ? MAX_WIDTH.columns : MAX_WIDTH.column, padded ? gutter : 0)
   useColors()
+  const window = useWindowDimensions()
+  // This screen's content column in the window, for the keyboard's "Done" capsule (KeyboardDone)
+  const left = layout.x + sides.paddingLeft
+  const right = window.width - layout.x - layout.width + sides.paddingRight
+  const column = useMemo(() => ({ left, right }), [left, right])
   const [footerHeight, setFooterHeight] = useState(0)
   const keyboard = useFooterOverKeyboard(avoidKeyboard && scroll && !!footer, footerHeight)
+
+  // Measures the screen, so a sheet on an iPad is laid out by its own width (hooks/useWindowLayout)
+  const onLayout = (e) => {
+    layout.measure(e)
+    rest.onLayout?.(e)
+  }
 
   if (!scroll) {
     return <View style={[{ flex: 1 }, screenBackground(), style]}>{children}</View>
   }
+  const content = <KeyboardDoneColumn value={column}>{children}</KeyboardDoneColumn>
 
   const scrollView = (
     <ScrollView
@@ -43,14 +64,15 @@ export default function Screen({ children, scroll = true, contentStyle, padded =
       showsVerticalScrollIndicator={false}
       contentContainerStyle={keyboard.contentStyle([
         { gap: space.xl, paddingBottom: space.xxxl * 2, paddingTop: space.s },
-        padded && { paddingHorizontal: gutter },
+        sides,
         contentStyle,
         footer && { paddingBottom: footerHeight + space.l },
       ])}
       {...rest}
-      {...keyboard.scrollProps(rest)}
+      onLayout={onLayout}
+      {...keyboard.scrollProps({ ...rest, onLayout })}
     >
-      {children}
+      {content}
     </ScrollView>
   )
 
@@ -67,13 +89,13 @@ export default function Screen({ children, scroll = true, contentStyle, padded =
           right: 0,
           bottom: keyboard.height,
           gap: space.s,
-          paddingHorizontal: gutter,
+          ...layout.pad(MAX_WIDTH.column),
           paddingTop: space.xxl,
           paddingBottom: keyboard.height ? space.l : Math.max(insets.bottom, space.l),
           experimental_backgroundImage: colors.footerFade,
         }}
       >
-        {footer}
+        <KeyboardDoneColumn value={column}>{footer}</KeyboardDoneColumn>
       </View>
     </View>
   )
@@ -105,7 +127,10 @@ function useFooterOverKeyboard(enabled, footerHeight) {
       })
     }
     const change = (e) => {
-      const covered = Math.max(0, Math.round(Dimensions.get('screen').height - e.endCoordinates.screenY))
+      // React Native gives the keyboard's frame in the window's coordinates (RCTKeyboardObserver
+      // converts it), so what it covers is measured against the window, not the screen: an iPad
+      // window smaller than the screen, or a Duo, would otherwise lift the footer too far
+      const covered = Math.max(0, Math.round(Dimensions.get('window').height - e.endCoordinates.screenY))
       if (covered === box.current.keyboard) return
       box.current.keyboard = covered
       animate(e)

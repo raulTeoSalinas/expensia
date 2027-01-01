@@ -11,7 +11,8 @@ import { useColors } from '@context/themeContext'
 import useProOffer from '@hooks/useProOffer'
 import { useTranslation } from '@hooks/useTranslation'
 import { inkOn, palette } from '@theme/colors'
-import { gutter, radius, space } from '@theme/tokens'
+import { radius, space } from '@theme/tokens'
+import { useWindowLayout } from '@hooks/useWindowLayout'
 
 const SWATCH = { lime: palette.lime, teal: palette.tealSoft, lavender: palette.lavender, amber: palette.amber }
 
@@ -330,13 +331,17 @@ function Sample({ source, t }) {
  * or on a 402). The button leads to the paywall with this `source`.
  */
 export default function ProSheetScreen({ source }) {
+  // Clear of a side tab bar; a centered column on a window wider than a phone, measured on the
+  // screen itself so a sheet on an iPad goes by its own width
+  const layout = useWindowLayout()
+  const sides = layout.pad()
   const insets = useSafeAreaInsets()
   const strings = useTranslation().subscription
   const t = strings.sheet
   const { trialDays } = useProOffer()
 
   return (
-    <View style={{ paddingHorizontal: gutter, paddingTop: space.xxxl, paddingBottom: Math.max(insets.bottom, space.l), gap: space.l }}>
+    <View onLayout={layout.measure} style={{ ...sides, paddingTop: space.xxxl, paddingBottom: Math.max(insets.bottom, space.l), gap: space.l }}>
       <View style={{ gap: space.s }}>
         <ProHeading source={source} size={26} />
         <Text variant="subhead" color="secondaryLabel">

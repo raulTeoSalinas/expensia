@@ -8,7 +8,8 @@ import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import { useDayTransactions } from '@hooks/queries'
 import { formatDayHeader } from '@utils/dates'
 import { useColors } from '@context/themeContext'
-import { gutter, space } from '@theme/tokens'
+import { space } from '@theme/tokens'
+import { useWindowLayout } from '@hooks/useWindowLayout'
 
 // The day opens as a native form sheet, so on iOS its rows sit on the system's sheet material, not
 // on the app's background. The account badges' ring takes the rows' color there, matched on screen.
@@ -22,6 +23,10 @@ function positionOf(index, length) {
 }
 
 const DayTransactionScreen = () => {
+  // Clear of a side tab bar; a centered column on a window wider than a phone, measured on the
+  // screen itself so a sheet on an iPad goes by its own width
+  const layout = useWindowLayout()
+  const sides = layout.pad()
   const colors = useColors()
   const { date } = useLocalSearchParams()
   const strings = useTranslation()
@@ -36,7 +41,8 @@ const DayTransactionScreen = () => {
 
   return (
     <ScrollView
-      contentContainerStyle={{ paddingHorizontal: gutter, paddingTop: space.xl, paddingBottom: space.xxxl * 2, gap: space.l }}
+      onLayout={layout.measure}
+      contentContainerStyle={{ ...sides, paddingTop: space.xl, paddingBottom: space.xxxl * 2, gap: space.l }}
       showsVerticalScrollIndicator={false}
     >
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.m }}>

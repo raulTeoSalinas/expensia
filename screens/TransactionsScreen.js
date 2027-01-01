@@ -1,9 +1,11 @@
-import { use, useEffect, useMemo, useState } from 'react'
-import { ActivityIndicator, SectionList, View } from 'react-native'
+import { use, useEffect, useMemo, useRef, useState } from 'react'
+import { ActivityIndicator, Platform, SectionList, View } from 'react-native'
 import { Stack, useLocalSearchParams } from 'expo-router'
 import SegmentedControl from '@expo/ui/community/segmented-control'
 import Text from '@components/Text'
 import SettingsButton from '@components/SettingsButton'
+import TabTitle from '@components/TabTitle'
+import { useHeaderNewTransaction } from '@components/NewTransactionButton'
 import TransactionCard, { useAccountBadges } from '@components/TransactionCard'
 import { UNCATEGORIZED_ID, isUncountedCategory } from '@utils/category'
 import FilterSheet, { DEFAULT_FILTERS, countActiveFilters } from '@components/FilterSheet'
@@ -14,7 +16,8 @@ import { formatDayHeader, groupByDay } from '@utils/dates'
 import haptics from '@utils/haptics'
 import { useColors } from '@context/themeContext'
 import { ExpensiaContext } from '@context/expensiaContext'
-import { gutter, space } from '@theme/tokens'
+import { space } from '@theme/tokens'
+import { useWindowLayout } from '@hooks/useWindowLayout'
 
 const TYPES = ['all', 'i', 'e']
 
@@ -26,8 +29,11 @@ function positionOf(index, length) {
 }
 
 const TransactionsScreen = () => {
+  // Clear of a side tab bar; a centered column on a window wider than a phone
+  const sides = useWindowLayout().pad()
   const colors = useColors()
   const strings = useTranslation()
+  const newTransaction = useHeaderNewTransaction()
   const lang = useLanguage()
   const { user, togglePrivacy } = use(ExpensiaContext)
 
@@ -63,31 +69,48 @@ const TransactionsScreen = () => {
     return groupByDay(transactions)
   }, [transactions, filters.sortBy])
 
+  const searchRef = useRef(null)
+  const filterButton = (
+    <Stack.Toolbar.Button
+      icon={activeCount > 0 ? 'line.3.horizontal.decrease.circle.fill' : 'line.3.horizontal.decrease'}
+      selected={activeCount > 0}
+      accessibilityLabel={strings.transactionsScreen.filters}
+      onPress={() => {
+        haptics.light()
+        // The search keyboard would stay up over the sheet
+        searchRef.current?.blur()
+        setFilterVisible(true)
+      }}
+    >
+      {strings.transactionsScreen.filters}
+    </Stack.Toolbar.Button>
+  )
+
   // The list is the screen's root view so the native large title and search bar collapse with it
   // (wrapped in another View, the header never finds the scroll view and stays expanded on top).
   return (
     <>
-      <Stack.Screen.Title large>{strings.transactionsScreen.title}</Stack.Screen.Title>
-      <SettingsButton />
+      {/* On iPad the right side also holds the "+" and the tab bar sits in the middle of the bar:
+          an iPad mini only fits two buttons there, so the filter goes left, next to Settings, and
+          the right keeps the eye and the "+", as in Resumen and Cartera. On a phone it stays as is. */}
+      {Platform.isPad ? <SettingsButton>{filterButton}</SettingsButton> : <SettingsButton />}
       <Stack.SearchBar
+        ref={searchRef}
         placeholder={strings.transactionsScreen.searchPlaceHolder}
         onChangeText={(e) => setSearch(e.nativeEvent.text)}
         onCancelButtonPress={() => setSearch('')}
         hideWhenScrolling={false}
+        // On iPad, a field under the bar: as a button it took one of those two places on the right
+        placement={Platform.isPad ? 'stacked' : undefined}
+        // On iPad iOS hides the whole bar while searching (tabs, Settings, filter, eye and "+"), and it
+        // only came back after clearing the text: keep it
+        hideNavigationBar={Platform.isPad ? false : undefined}
         barTintColor={colors.surface}
         textColor={colors.label}
         tintColor={colors.tint}
       />
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button
-          icon={activeCount > 0 ? 'line.3.horizontal.decrease.circle.fill' : 'line.3.horizontal.decrease'}
-          selected={activeCount > 0}
-          accessibilityLabel={strings.transactionsScreen.filters}
-          onPress={() => {
-            haptics.light()
-            setFilterVisible(true)
-          }}
-        />
+        {Platform.isPad ? null : filterButton}
         {/* Hide-amounts eye, same as Summary and Wallet, at the far right, on its own glass rather than
             sharing the filter button's capsule */}
         <Stack.Toolbar.Button
@@ -98,7 +121,10 @@ const TransactionsScreen = () => {
             haptics.selection()
             togglePrivacy()
           }}
-        />
+        >
+          {strings.mainScreen.privacy}
+        </Stack.Toolbar.Button>
+        {newTransaction}
       </Stack.Toolbar>
 
       <SectionList
@@ -110,17 +136,21 @@ const TransactionsScreen = () => {
         keyboardDismissMode="on-drag"
         stickySectionHeadersEnabled={false}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingHorizontal: gutter, paddingBottom: space.xxxl * 2 }}
+        contentContainerStyle={{ ...sides, paddingBottom: space.xxxl * 2 }}
         ListHeaderComponent={
-          <SegmentedControl
-            values={[strings.transactionsScreen.selectTypeAll, strings.transactionsScreen.selectTypeIncome, strings.transactionsScreen.selectTypeExpenses]}
-            selectedIndex={TYPES.indexOf(filters.type)}
-            onChange={(e) => {
-              haptics.selection()
-              setFilters((f) => ({ ...f, type: TYPES[e.nativeEvent.selectedSegmentIndex] }))
-            }}
-            style={{ height: 34, marginTop: space.s, marginBottom: space.xs }}
-          />
+          <View style={{ gap: space.s }}>
+            {/* iOS's large title on a phone; on a wider window, drawn here over the centered list */}
+            <TabTitle>{strings.transactionsScreen.title}</TabTitle>
+            <SegmentedControl
+              values={[strings.transactionsScreen.selectTypeAll, strings.transactionsScreen.selectTypeIncome, strings.transactionsScreen.selectTypeExpenses]}
+              selectedIndex={TYPES.indexOf(filters.type)}
+              onChange={(e) => {
+                haptics.selection()
+                setFilters((f) => ({ ...f, type: TYPES[e.nativeEvent.selectedSegmentIndex] }))
+              }}
+              style={{ height: 34, marginTop: space.s, marginBottom: space.xs }}
+            />
+          </View>
         }
         renderSectionHeader={({ section }) => {
           if (!section.date) return <View style={{ height: space.l }} />
