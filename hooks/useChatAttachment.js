@@ -32,9 +32,9 @@ async function imageAttachment(asset) {
 }
 
 /**
- * The attach button's three sources. Each resolves to an attachment, or null when the user backs
- * out or a problem was already explained in an alert. `t` is chatScreen.attach, `pdfText`
- * iaTransactionsScreen (its bankPdf* messages).
+ * The attach button's three sources, plus `clipboard` for an image pasted in the chat field. Each
+ * resolves to an attachment, or null when the user backs out or a problem was already explained in
+ * an alert. `t` is chatScreen.attach, `pdfText` iaTransactionsScreen (its bankPdf* messages).
  */
 export function useChatAttachment(t, pdfText) {
   const fail = (title, body, settings) => {
@@ -101,5 +101,9 @@ export function useChatAttachment(t, pdfText) {
     return { type: 'pdf', mime: 'application/pdf', data, bytes, name: file.name ?? 'statement.pdf', uri: file.uri }
   }
 
-  return { camera, photos, pdf }
+  // An image pasted in the chat field (long press > Pegar): modules/expensia-paste already saved it
+  // as a JPEG with its size in pixels, read inside iOS's own paste (no prompt)
+  const clipboard = (pasted) => fromImage(pasted)
+
+  return { camera, photos, pdf, clipboard }
 }

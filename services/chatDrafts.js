@@ -14,7 +14,9 @@ import { PLAN_FIELDS, planFieldsOf, samePlanField } from '@utils/chatPlan'
  * reviews several drafts at once (contrato-chat-imagenes-lotes-pdf.md); a purchase's draft may be
  * a meses (contrato-chat-msi.md, utils/chatPlan)
  */
-export const CHAT_FEATURES = ['drafts', 'transfers', 'adjustments', 'images', 'batch', 'pdf', 'installments']
+// image_account: when an image's account isn't clear the chat asks with buttons (attachmentRequest),
+// and the app sends the same image again with the account picked
+export const CHAT_FEATURES = ['drafts', 'transfers', 'adjustments', 'images', 'batch', 'pdf', 'installments', 'image_account']
 
 /** The kinds of draft this app can show; any other gets no card */
 export const DRAFT_KINDS = ['create', 'edit', 'transfer', 'adjust']
