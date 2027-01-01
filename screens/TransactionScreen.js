@@ -31,7 +31,7 @@ import { formatDayHeader } from '@utils/dates'
 import haptics from '@utils/haptics'
 import { ExpensiaContext, ID_ALREADY_SAVED, PENDING_ALREADY_SAVED } from '@context/expensiaContext'
 import { QK, useAccounts, useTransaction, useCustomCategories } from '@hooks/queries'
-import { pendingFormOpened } from '../services/applePayCapture'
+import { deletePendingPayment, pendingFormOpened } from '../services/applePayCapture'
 import { matchesId } from '../services/aiContext'
 import { endActivities } from '../modules/expensia-capture'
 import Category, { PICKABLE_CATEGORIES, UNCATEGORIZED_ICON, isAdjustmentCategory } from '@utils/category'
@@ -462,6 +462,24 @@ const TransactionScreen = () => {
     const onPressDelete = async () => {
         await removeTransaction(idTransactionClicked)
         haptics.warning()
+        leave()
+    }
+
+    // An inbox payment can be discarded from its form too (with only one, Summary opens it here and
+    // never shows the list's trash). Like the list, it asks on the button itself: the first tap turns
+    // it into a red Discard, the second takes it out of the inbox and ends its Live Activity. Nothing
+    // is saved, so no transaction is made and no balance moves. The X still keeps it pending.
+    const [confirmDiscard, setConfirmDiscard] = useState(false)
+    useEffect(() => {
+        if (!confirmDiscard) return
+        const timer = setTimeout(() => setConfirmDiscard(false), 4000)
+        return () => clearTimeout(timer)
+    }, [confirmDiscard])
+    const discardPending = async () => {
+        setConfirmDiscard(false)
+        haptics.warning()
+        await deletePendingPayment(pendingId).catch(() => {})
+        qc.invalidateQueries({ queryKey: QK.pendingPayments })
         leave()
     }
 
@@ -912,6 +930,41 @@ const TransactionScreen = () => {
                     <Icon name="trash" md="delete" size={15} color={colors.danger} />
                     <Text variant="callout" weight="medium" color="danger">{t.deleteBtn}</Text>
                 </HapticPressable>
+            ) : null}
+
+            {pendingId && !idTransactionClicked ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.m, alignSelf: 'flex-start' }}>
+                    {confirmDiscard ? (
+                        <>
+                            <HapticPressable
+                                haptic="none"
+                                pressScale={0.97}
+                                hitSlop={8}
+                                onPress={discardPending}
+                                accessibilityRole="button"
+                                accessibilityLabel={strings.applePay.discard}
+                                accessibilityHint={strings.applePay.discardDesc}
+                                style={{ flexDirection: 'row', alignItems: 'center', gap: space.s, backgroundColor: colors.danger, borderRadius: 999, paddingHorizontal: space.m, paddingVertical: space.s }}
+                            >
+                                <Icon name="trash" md="delete" size={15} color="#ffffff" />
+                                <Text variant="callout" weight="semibold" style={{ color: '#ffffff' }}>{strings.applePay.discard}</Text>
+                            </HapticPressable>
+                            <Text variant="footnote" color="secondaryLabel" style={{ flexShrink: 1 }}>{strings.applePay.discardDesc}</Text>
+                        </>
+                    ) : (
+                        <HapticPressable
+                            haptic="selection"
+                            pressScale={0.97}
+                            onPress={() => setConfirmDiscard(true)}
+                            accessibilityRole="button"
+                            accessibilityLabel={strings.applePay.discard}
+                            style={{ flexDirection: 'row', alignItems: 'center', gap: space.s, paddingVertical: space.s }}
+                        >
+                            <Icon name="trash" md="delete" size={15} color={colors.danger} />
+                            <Text variant="callout" weight="medium" color="danger">{strings.applePay.discard}</Text>
+                        </HapticPressable>
+                    )}
+                </View>
             ) : null}
 
             <ModalSelectCategory
