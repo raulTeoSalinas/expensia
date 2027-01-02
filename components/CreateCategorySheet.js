@@ -1,6 +1,6 @@
 import { use, useEffect, useState } from 'react'
 import { View } from 'react-native'
-import SegmentedControl from '@expo/ui/community/segmented-control'
+import SegmentedControl from '@components/ui/SegmentedControl'
 import { Button, ColorTile, FieldLabel, HapticPressable, MappedIcon, Sheet, TextField } from '@components/ui'
 import ColorSwatches from '@components/ColorSwatches'
 import { ExpensiaContext, generateId } from '@context/expensiaContext'

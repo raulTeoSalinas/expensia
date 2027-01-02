@@ -97,8 +97,16 @@ const TypeTransactionScreen = () => {
 
   return (
     <View style={{ flex: 1 }}>
-      <BlurView intensity={40} tint={colors.scheme === 'light' ? 'light' : 'dark'} style={{ position: 'absolute', inset: 0 }} />
-      <View style={{ position: 'absolute', inset: 0, backgroundColor: colors.scrim }} />
+      {/* Android's BlurView doesn't blur: the screen under it would show through, its bar's buttons
+          behind the title. The page's own color there. */}
+      {Platform.OS === 'android' ? (
+        <View style={{ position: 'absolute', inset: 0, backgroundColor: colors.background }} />
+      ) : (
+        <>
+          <BlurView intensity={40} tint={colors.scheme === 'light' ? 'light' : 'dark'} style={{ position: 'absolute', inset: 0 }} />
+          <View style={{ position: 'absolute', inset: 0, backgroundColor: colors.scrim }} />
+        </>
+      )}
 
       <View style={{ flex: 1, paddingTop: top + space.s, paddingBottom: insets.bottom + space.s, ...sides, gap: space.s }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 40, paddingBottom: space.s }}>

@@ -70,9 +70,9 @@ const CreateUserScreen = () => {
   const [keyboardUp, setKeyboardUp] = useState(false)
   const scrollRef = useRef(null)
   useEffect(() => {
-    const show = Keyboard.addListener('keyboardWillShow', () => setKeyboardUp(true))
+    const show = Keyboard.addListener(process.env.EXPO_OS === 'android' ? 'keyboardDidShow' : 'keyboardWillShow', () => setKeyboardUp(true))
     const shown = Keyboard.addListener('keyboardDidShow', () => scrollRef.current?.scrollToEnd({ animated: true }))
-    const hide = Keyboard.addListener('keyboardWillHide', () => setKeyboardUp(false))
+    const hide = Keyboard.addListener(process.env.EXPO_OS === 'android' ? 'keyboardDidHide' : 'keyboardWillHide', () => setKeyboardUp(false))
     return () => {
       show.remove()
       shown.remove()

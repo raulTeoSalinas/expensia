@@ -174,8 +174,9 @@ export function useDictation({ lang, getText, setText, t }) {
     setListening(true)
     haptics.light()
     // On the phone first; iOS says so if it has no model for this language, and then Apple's
-    // service is used (the 'error' and 'end' listeners above)
-    listen(Speech.supportsOnDeviceRecognition())
+    // service is used (the 'error' and 'end' listeners above). Android's recognizer picks on-device
+    // or online by itself; asking it for on-device fails where the language pack isn't installed.
+    listen(process.env.EXPO_OS === 'android' ? false : Speech.supportsOnDeviceRecognition())
     timer.current = setTimeout(() => stop(), MAX_MS)
   }
 

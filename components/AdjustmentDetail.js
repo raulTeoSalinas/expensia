@@ -12,6 +12,7 @@ import { accountColorMap, accountInk } from '@theme/colors'
 import { space } from '@theme/tokens'
 import { formatDayHeader } from '@utils/dates'
 import haptics from '@utils/haptics'
+import { useToolbarIcon } from '@utils/toolbarIcon'
 
 function Row({ label, children }) {
   const colors = useColors()
@@ -34,6 +35,7 @@ function Row({ label, children }) {
  * the date, and one button that deletes it, which puts the balance back the usual way.
  */
 export default function AdjustmentDetail({ tx, accounts, strings, lang }) {
+  const tbIcon = useToolbarIcon()
   const colors = useColors()
   const t = strings.transactionScreen.adjustment
   const { removeTransaction } = use(ExpensiaContext)
@@ -57,7 +59,7 @@ export default function AdjustmentDetail({ tx, accounts, strings, lang }) {
     <Screen contentStyle={{ gap: space.xxl, paddingTop: space.l }}>
       <Stack.Screen options={{ title: '' }} />
       <Stack.Toolbar placement="left">
-        <Stack.Toolbar.Button icon="xmark" accessibilityLabel="Close" onPress={() => { haptics.light(); router.back() }} />
+        <Stack.Toolbar.Button icon={tbIcon('xmark', 'close')} accessibilityLabel="Close" onPress={() => { haptics.light(); router.back() }} />
       </Stack.Toolbar>
 
       <View style={{ gap: space.m }}>

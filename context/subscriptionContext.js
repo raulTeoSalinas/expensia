@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import Toast from 'react-native-toast-message'
 import { useAuth } from './authContext'
 import { ExpensiaContext } from './expensiaContext'
-import { claimPurchase, onCreditsRemaining } from '../services/apiService'
+import { claimGooglePurchase, claimPurchase, onCreditsRemaining } from '../services/apiService'
 import { getPurchaseToken } from '../services/authService'
 import { hasCloudCopies, isSyncPaused, onSyncPausedChange, pauseSync, syncAll } from '../services/syncService'
 import { useNetworkStatus } from '../hooks/useNetworkStatus'
@@ -18,12 +18,14 @@ import {
   subscriptionKey,
   PLAN_CREDITS,
   PRODUCT_IDS,
+  PURCHASE_PENDING,
   STALE_TRANSACTION,
   endsAt,
   hasPro,
   isTransientError,
   TRANSACTION_OTHER_ACCOUNT,
   verifyAppleTransaction,
+  verifyGooglePurchase,
 } from '../services/subscriptionService'
 import * as store from '../services/store'
 import * as held from '../services/heldTransactions'
@@ -244,7 +246,7 @@ export function SubscriptionProvider({ children }) {
   // any other waits for a Restore the person asks for (`explicit`).
   const claimNow = async (purchase, id, explicit) => {
     if (!explicit) {
-      const token = String(purchase.appAccountToken ?? '').toLowerCase()
+      const token = store.accountTokenOf(purchase).toLowerCase()
       const mine = String((await getPurchaseToken().catch(() => '')) ?? '').toLowerCase()
       if (!token || token !== mine) return { later: true }
     }
@@ -256,7 +258,10 @@ export function SubscriptionProvider({ children }) {
     try {
       const jws = await store.signedTransactionOf(purchase)
       if (!jws) return { error: true }
-      const claim = (signedTransaction) => claimPurchase({ signedTransaction, name: nameRef.current, locale: langRef.current })
+      const claim = (signedTransaction) =>
+        store.usesGooglePlay()
+          ? claimGooglePurchase({ purchaseToken: signedTransaction, productId: purchase.productId, name: nameRef.current, locale: langRef.current })
+          : claimPurchase({ signedTransaction, name: nameRef.current, locale: langRef.current })
       let session
       try {
         session = await claim(jws)
@@ -281,6 +286,9 @@ export function SubscriptionProvider({ children }) {
       return outcome
     } catch (e) {
       if (e?.code === ACCOUNT_EXISTS) return { accountExists: true }
+      // Play: not paid yet, so no account was made. Left unacknowledged (Play delivers it again
+      // once it is paid, and the retries send it), and said as Ask to Buy is.
+      if (e?.code === PURCHASE_PENDING) return { deferred: true }
       if (e?.code === FAMILY_SHARED_NOT_SUPPORTED) {
         await store.finish(purchase).catch(() => {})
         void held.release(id)
@@ -294,7 +302,7 @@ export function SubscriptionProvider({ children }) {
   }
 
   // Sends one transaction to the server and finishes it once the server has it.
-  // Resolves { ok, data } | { otherAccount } | { familyShared } | { later } | { error }.
+  // Resolves { ok, data } | { otherAccount } | { familyShared } | { deferred } | { later } | { error }.
   // `explicit`: a purchase or a Restore the person asked for, sent even when an earlier answer
   // says it would be refused again; otherwise (StoreKit's launch replay, a retry) it isn't.
   const deliverNow = useCallback(
@@ -317,7 +325,7 @@ export function SubscriptionProvider({ children }) {
           // Already refused (403) for this same account: the answer would be the same. Only a
           // purchase made for another account can be: one with no token (an offer code redeemed
           // in the App Store) or with this account's is always sent, the server takes it for this one
-          const token = String(purchase.appAccountToken ?? '').toLowerCase()
+          const token = store.accountTokenOf(purchase).toLowerCase()
           const foreign = UUID.test(token) && token !== String(account).toLowerCase()
           if (foreign && (await held.isHeldFor(id, account))) return { otherAccount: true }
           // Refused for good not long ago: not tried again by itself
@@ -325,9 +333,14 @@ export function SubscriptionProvider({ children }) {
         }
         const jws = await store.signedTransactionOf(purchase)
         if (!jws) return { error: true }
+        // StoreKit's JWS to /apple/verify, Play's purchase token to /google/verify
+        const verify = (proof) =>
+          store.usesGooglePlay()
+            ? verifyGooglePurchase({ purchaseToken: proof, productId: purchase.productId, locale: langRef.current })
+            : verifyAppleTransaction(proof, langRef.current)
         let data
         try {
-          data = await verifyAppleTransaction(jws, langRef.current)
+          data = await verify(jws)
         } catch (e) {
           // Signed too long ago for the server to link it: signed again once and sent again. If
           // the server still refuses it, it ends as any lasting refusal below (remembered, an
@@ -336,12 +349,19 @@ export function SubscriptionProvider({ children }) {
           resigned.current.add(id)
           const fresh = await freshlySigned(purchase)
           if (!fresh || userIdRef.current !== account) throw e
-          data = await verifyAppleTransaction(fresh, langRef.current)
+          data = await verify(fresh)
         }
         // The plan is this account's: written under its key, and only while it is still the one
         // signed in (another account may have signed in while the server answered)
         const current = userIdRef.current === account
         if (current) qc.setQueryData(subscriptionKey(account), data)
+        // Play: a purchase still waiting for its payment is answered with the plan as it is, without
+        // Pro, and nothing linked. Not acknowledged: it goes again when Play delivers it paid, or on
+        // the next retry (Google's notification links it on the server meanwhile).
+        if (store.usesGooglePlay() && !hasPro(data)) {
+          remember(id, account, { deferred: true, data })
+          return { deferred: true, data }
+        }
         await store.finish(purchase).catch((e) => console.log('finishTransaction failed:', e?.message))
         void held.release(id)
         // Sync may have paused for lack of a plan: go on now
@@ -394,8 +414,10 @@ export function SubscriptionProvider({ children }) {
       // account is known bring it twice. A {later} is only shared for a few seconds, and never
       // with a purchase or a Restore, which ask again.
       const done = finished.current.get(id)
-      const fresh = done && done.account === userIdRef.current && Date.now() - done.at < (done.outcome.later ? LATER_SHARED_MS : 60_000)
-      if (fresh && !(done.outcome.later && explicit)) {
+      // A {deferred} (a Play payment still pending) the same: it may be paid by the next delivery.
+      const brief = done?.outcome.later || done?.outcome.deferred
+      const fresh = done && done.account === userIdRef.current && Date.now() - done.at < (brief ? LATER_SHARED_MS : 60_000)
+      if (fresh && !(brief && explicit)) {
         return Promise.resolve({ ...done.outcome, repeat: true })
       }
       const running = inFlight.current.get(id)
@@ -503,7 +525,7 @@ export function SubscriptionProvider({ children }) {
     const active = await store.activeSubscriptions().catch(() => [])
     return active.some((p) => {
       if (store.isFamilyShared(p)) return false
-      const token = String(p.appAccountToken ?? '').toLowerCase()
+      const token = store.accountTokenOf(p).toLowerCase()
       return UUID.test(token) && token !== account
     })
   }, [])
@@ -517,9 +539,8 @@ export function SubscriptionProvider({ children }) {
     const account = String(userIdRef.current ?? '').toLowerCase()
     if (!account || !store.storeAvailable()) return setDeviceWillRenew(null)
     const active = await store.activeSubscriptions().catch(() => [])
-    const mine = active.find((p) => String(p.appAccountToken ?? '').toLowerCase() === account)
-    const flag = mine?.renewalInfoIOS?.willAutoRenew
-    setDeviceWillRenew(typeof flag === 'boolean' ? flag : null)
+    const mine = active.find((p) => store.accountTokenOf(p).toLowerCase() === account)
+    setDeviceWillRenew(store.willAutoRenew(mine))
   }, [])
   useEffect(() => {
     void readRenewal()
@@ -589,7 +610,7 @@ export function SubscriptionProvider({ children }) {
     [deliver, qc, appleIdTaken]
   )
 
-  /** "Restore purchases": resolves { ok } | { none } | { otherAccount } | { familyShared } | { later } | { error } | { cancelled } */
+  /** "Restore purchases": resolves { ok } | { none } | { otherAccount } | { familyShared } | { deferred } | { later } | { error } | { cancelled } */
   const restore = useCallback(async () => {
     // Without an account it goes to claim: the purchase brings back its invisible account
     if (!userIdRef.current && !guestBuyerRef.current) return { error: true }

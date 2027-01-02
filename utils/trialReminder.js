@@ -1,5 +1,6 @@
 import * as Notifications from 'expo-notifications'
 import { es, en } from './languages'
+import { reminderChannel } from './reminders'
 import { formatPlanDate } from './plan'
 
 // The notice that a free trial is about to turn into a charge: a local notification 5 days before
@@ -42,7 +43,7 @@ export async function syncTrialReminder(subscription, lang) {
   await Notifications.scheduleNotificationAsync({
     identifier: ID,
     content: { title: t.title, body: t.body(formatPlanDate(subscription.expiresAt, lang)), sound: 'default' },
-    trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: when },
+    trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: when, ...reminderChannel },
   })
   return true
 }

@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import { View } from 'react-native'
-import { Stack } from 'expo-router'
+import BarTitle from '@components/BarTitle'
 import { useQuery } from '@tanstack/react-query'
 import Text from '@components/Text'
 import ModalDate from '@components/ModalDate'
@@ -144,7 +144,7 @@ export default function ExportScreen() {
         </View>
       }
     >
-      <Stack.Screen.Title>{t.title}</Stack.Screen.Title>
+      <BarTitle>{t.title}</BarTitle>
 
       <Panel label={t.period} gap={space.m}>
         <ChipGroup>

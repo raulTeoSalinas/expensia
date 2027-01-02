@@ -23,6 +23,11 @@ export const FAMILY_SHARED_NOT_SUPPORTED = 'FAMILY_SHARED_NOT_SUPPORTED'
 export const STALE_TRANSACTION = 'STALE_TRANSACTION'
 // claim (pay first, account later): the purchase belongs to a full account, which has to sign in
 export const ACCOUNT_EXISTS = 'ACCOUNT_EXISTS'
+// Google Play: /google/claim (409) with a purchase still waiting for its payment (a pending payment
+// method, such as cash at a store): nothing is created. /google/verify answers such a purchase with
+// 200 and the plan without Pro instead. Either way it is Apple's Ask to Buy: left unacknowledged,
+// the person is told the payment is pending, and it goes again when Play says it changed.
+export const PURCHASE_PENDING = 'PURCHASE_PENDING'
 // An invisible account (a purchase without an account) asked for what needs a saved one: chat,
 // sync, the MCP. 403, never a 402: the app asks to create the account, not to buy.
 export const ACCOUNT_REQUIRED = 'ACCOUNT_REQUIRED'
@@ -151,6 +156,19 @@ export async function verifyAppleTransaction(signedTransaction, locale) {
     method: 'POST',
     // `locale`: the language of the server's emails about the plan (the reminder before a charge)
     body: JSON.stringify({ signedTransaction, ...(locale ? { locale } : {}) }),
+  })
+  if (res.errorType) throw requestError(res)
+  return res.data
+}
+
+/**
+ * The same for a Google Play purchase: the server asks Play for the purchase token and answers as
+ * /apple/verify does (the plan, or the same error codes).
+ */
+export async function verifyGooglePurchase({ purchaseToken, productId, locale }) {
+  const res = await callAPI('/api/subscriptions/google/verify', {
+    method: 'POST',
+    body: JSON.stringify({ purchaseToken, productId, ...(locale ? { locale } : {}) }),
   })
   if (res.errorType) throw requestError(res)
   return res.data

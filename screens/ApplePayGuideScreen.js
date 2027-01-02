@@ -1,7 +1,7 @@
 import { Fragment, useState } from 'react'
 import { Modal, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { Image } from 'expo-image'
-import { Stack } from 'expo-router'
+import BarTitle from '@components/BarTitle'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { StatusBar } from 'expo-status-bar'
 import Text from '@components/Text'
@@ -260,7 +260,7 @@ const ApplePayGuideScreen = () => {
 
   return (
     <Screen contentStyle={{ gap: space.l }}>
-      <Stack.Screen.Title>{t.guideTitle}</Stack.Screen.Title>
+      <BarTitle>{t.guideTitle}</BarTitle>
 
       <ApplePayGuide lang={lang} />
 

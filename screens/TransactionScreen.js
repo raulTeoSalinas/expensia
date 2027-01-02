@@ -57,6 +57,7 @@ import {
     planSummary, storedInstallmentAmount,
 } from '@utils/installments'
 import { font, space } from '@theme/tokens'
+import { useToolbarIcon } from '@utils/toolbarIcon'
 
 // Editorial spec sheet: each field is a numbered small-caps label over a large value, set
 // between hairlines instead of boxed into cards.
@@ -156,6 +157,7 @@ const LAST_ACCOUNT_KEYS = {
 }
 
 const TransactionScreen = () => {
+    const tbIcon = useToolbarIcon()
     const colors = useColors()
     const params = useLocalSearchParams()
     const route = { params }
@@ -194,7 +196,9 @@ const TransactionScreen = () => {
     }
     useEffect(() => {
         const show = Keyboard.addListener('keyboardDidShow', (e) => {
-            box.current.keyboard = e.endCoordinates.height
+            // Android: Screen already ends the scroll view at the keyboard and the system brings
+            // the field into sight, so the keyboard covers none of what box.view measures
+            box.current.keyboard = process.env.EXPO_OS === 'android' ? 0 : e.endCoordinates.height
             liftNote()
         })
         // Without the keyboard's room a short form can't stay scrolled that far: back to its end
@@ -747,11 +751,11 @@ const TransactionScreen = () => {
         >
             <Stack.Screen options={{ title: '' }} />
             <Stack.Toolbar placement="left">
-                <Stack.Toolbar.Button icon="xmark" accessibilityLabel="Close" onPress={() => { haptics.light(); leave() }} />
+                <Stack.Toolbar.Button icon={tbIcon('xmark', 'close')} accessibilityLabel="Close" onPress={() => { haptics.light(); leave() }} />
             </Stack.Toolbar>
             <Stack.Toolbar placement="right">
                 <Stack.Toolbar.Button
-                    icon="checkmark"
+                    icon={tbIcon('checkmark', 'check')}
                     variant="prominent"
                     tintColor={isIncome ? colors.incomeStrong : colors.expenseStrong}
                     disabled={isSaving}

@@ -3,6 +3,7 @@ import { AccessibilityInfo, View } from 'react-native'
 import { BlurView } from 'expo-blur'
 import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect'
 import { useColors } from '@context/themeContext'
+import { flattenOver } from '@theme/colors'
 import { radius as radii } from '@theme/tokens'
 
 export const canUseGlass = (() => {
@@ -63,6 +64,20 @@ export default function Glass({
       >
         {children}
       </GlassView>
+    )
+  }
+
+  // Android's BlurView has no blur unless it is given a target to sample: it would only be the
+  // translucent tint, and a sheet's text would mix with the screen under it. A solid look-alike
+  // of the same tint instead.
+  if (process.env.EXPO_OS === 'android') {
+    return (
+      <View
+        style={[shape, { backgroundColor: flattenOver(tint ?? colors.surface, colors.surfaceSolid), borderWidth: 1, borderColor: colors.border }, style]}
+        {...rest}
+      >
+        {children}
+      </View>
     )
   }
 

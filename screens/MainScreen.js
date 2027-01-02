@@ -34,6 +34,7 @@ import { accountColorMap, accountEdge, accountInk, colors } from '@theme/colors'
 import AccountTile from '@components/AccountTile'
 import { useColors } from '@context/themeContext'
 import { space } from '@theme/tokens'
+import { useToolbarIcon } from '@utils/toolbarIcon'
 
 // Home shows the accounts that matter most; the rest expand in place (choice is remembered)
 const TOP_ACCOUNTS = 4
@@ -264,6 +265,7 @@ function MonthTotals({ summary, previous, prevName, strings }) {
 }
 
 const MainScreen = () => {
+  const tbIcon = useToolbarIcon()
   const scrollRef = useRef(null)
   const headerHeight = useHeaderHeight()
   const { user, togglePrivacy } = use(ExpensiaContext)
@@ -346,6 +348,8 @@ const MainScreen = () => {
         options={{
           headerLargeTitleEnabled: false,
           title: '',
+          // Android starts a bar's title at the left; iOS already centers it
+          headerTitleAlign: 'center',
           headerTitle: () => (
             <HapticPressable
               haptic="light"
@@ -363,7 +367,7 @@ const MainScreen = () => {
       <SettingsButton />
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button
-          icon={user?.isPrivacyEnabled ? 'eye.slash' : 'eye'}
+          icon={user?.isPrivacyEnabled ? tbIcon('eye.slash', 'visibility_off') : tbIcon('eye', 'visibility')}
           accessibilityLabel={strings.mainScreen.privacy}
           onPress={() => {
             haptics.selection()

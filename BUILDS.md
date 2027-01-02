@@ -101,6 +101,11 @@ eas build --profile production --platform android
 
 Descarga el `.aab` y súbelo manualmente a Google Play Console.
 
+Variables de Android (en `eas.json` o en las variables de EAS del entorno). Sin ellas la app funciona y esconde lo que depende de ellas:
+
+- `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`: el cliente **Web** de OAuth del proyecto de Google Cloud (`….apps.googleusercontent.com`). Con él aparece "Continuar con Google" en Android. Google además pide un cliente **Android** en el mismo proyecto con el paquete `com.raulsalinas.expensia` y el SHA-1 del certificado de firma (el de EAS y el de Play App Signing), y la API debe incluir el cliente Web en `GOOGLE_CLIENT_IDS`.
+- `EXPO_PUBLIC_GOOGLE_PLAY_BILLING=1`: enciende la venta de Expensia Pro con Google Play. Solo cuando la API ya tenga `/api/subscriptions/google/verify` y `/claim`; mientras tanto el paywall de Android dice que la suscripción aún no está disponible. En Play Console: `expensia_pro_monthly` y `expensia_pro_annual`, cada una con un plan base de renovación automática y una oferta de prueba gratis.
+
 ### Updates (OTA)
 
 `eas update` debe llevar `--environment production`; sin él, el bundle sale sin `EXPO_PUBLIC_SENTRY_DSN` y con Sentry apagado.

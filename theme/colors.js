@@ -82,6 +82,9 @@ const dark = {
   tintFill: palette.lime,
   tintGlow: 'rgba(198, 244, 50, 0.28)',
   tintWash: 'rgba(198, 244, 50, 0.08)',
+  // Android's floating tab bar (components/tabs): the selected tab's pill, and the bar's shadow
+  tabPill: 'rgba(198, 244, 50, 0.13)',
+  barShadow: 'rgba(0, 0, 0, 0.4)',
   accent: palette.teal,
   income: palette.lime,
   incomeFill: palette.lime,
@@ -190,6 +193,8 @@ const light = {
   tint: '#5a7d00',
   tintGlow: 'rgba(140, 190, 0, 0.3)',
   tintWash: 'rgba(130, 180, 0, 0.12)',
+  tabPill: 'rgba(90, 125, 0, 0.11)',
+  barShadow: 'rgba(6, 27, 32, 0.15)',
   accent: '#1d8a84',
   income: '#4d7a00',
   incomeStrong: '#3d6300',

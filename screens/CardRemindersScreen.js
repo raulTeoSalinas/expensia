@@ -1,7 +1,8 @@
 import { use, useCallback, useEffect, useState } from 'react'
 import { Linking, View } from 'react-native'
-import DateTimePicker from '@expo/ui/community/datetime-picker'
-import { Stack, useFocusEffect, useLocalSearchParams } from 'expo-router'
+import TimeWheel from '@components/ui/TimeWheel'
+import { useFocusEffect, useLocalSearchParams } from 'expo-router'
+import BarTitle from '@components/BarTitle'
 import Text from '@components/Text'
 import { Button, Icon, ListRow, Panel, Screen, Separator, Sheet, Toggle } from '@components/ui'
 import CutoffSheet from '@components/installments/CutoffSheet'
@@ -59,7 +60,7 @@ export default function CardRemindersScreen() {
     notificationsBlocked().then(setBlocked).catch(() => {})
   }, []))
 
-  if (!card || !settings) return <Screen><Stack.Screen.Title>{card ? t.remindersTitle(card.name) : ''}</Stack.Screen.Title></Screen>
+  if (!card || !settings) return <Screen><BarTitle>{card ? t.remindersTitle(card.name) : ''}</BarTitle></Screen>
 
   const locale = language === 'en' ? 'en-US' : 'es-MX'
   const timeText = atTime(settings).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' })
@@ -93,7 +94,7 @@ export default function CardRemindersScreen() {
 
   return (
     <Screen>
-      <Stack.Screen.Title>{t.remindersTitle(card.name)}</Stack.Screen.Title>
+      <BarTitle>{t.remindersTitle(card.name)}</BarTitle>
 
       {blocked && anyOn ? (
         <Panel padding={space.l} gap={space.s}>
@@ -204,19 +205,14 @@ export default function CardRemindersScreen() {
           />
         }
       >
-        <DateTimePicker
+        <TimeWheel
           value={draftTime}
-          mode="time"
-          display="spinner"
-          themeVariant={colors.scheme}
-          accentColor={colors.tint}
           locale={locale}
-          onValueChange={(_, date) => {
+          onChange={(date) => {
             haptics.selection()
             setDraftTime(date)
           }}
           accessibilityLabel={t.time}
-          style={{ alignSelf: 'stretch', height: 216 }}
         />
       </Sheet>
     </Screen>

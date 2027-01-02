@@ -148,6 +148,10 @@ function RootStack() {
     setTimeout(() => router.push(href), 400)
   }, [proOffer, applePayOffer, proOfferNext, !!user])
 
+  // Form sheets show iOS's own sheet material through a transparent screen; Android's sheet has
+  // none, so it gets the app's background
+  const sheetContent = { backgroundColor: process.env.EXPO_OS === 'android' ? colors.background : 'transparent' }
+
   // Wait for the stored session too, so the tab set (Chat only when logged in) is stable on first render
   if (!ready) return null
 
@@ -175,7 +179,7 @@ function RootStack() {
             sheetAllowedDetents: [0.65, 1],
             sheetGrabberVisible: true,
             sheetCornerRadius: 32,
-            contentStyle: { backgroundColor: 'transparent' },
+            contentStyle: sheetContent,
           }}
         />
         {/* Opened from the gear at the top left of every tab; its own stack so My Categories pushes inside the sheet */}
@@ -192,7 +196,7 @@ function RootStack() {
             sheetAllowedDetents: 'fitToContents',
             sheetGrabberVisible: true,
             sheetCornerRadius: 32,
-            contentStyle: { backgroundColor: 'transparent' },
+            contentStyle: sheetContent,
           }}
         />
         {/* Pay first, account later: what needs a saved account, asked without one (screens/AccountRequiredScreen) */}
@@ -203,7 +207,7 @@ function RootStack() {
             sheetAllowedDetents: 'fitToContents',
             sheetGrabberVisible: true,
             sheetCornerRadius: 32,
-            contentStyle: { backgroundColor: 'transparent' },
+            contentStyle: sheetContent,
           }}
         />
         {/* The weekly invitation to Pro, for active people without it (hooks/useProNudges) */}
@@ -214,7 +218,7 @@ function RootStack() {
             sheetAllowedDetents: 'fitToContents',
             sheetGrabberVisible: true,
             sheetCornerRadius: 32,
-            contentStyle: { backgroundColor: 'transparent' },
+            contentStyle: sheetContent,
           }}
         />
         {/* "Ya eres Pro", right after buying */}

@@ -1,15 +1,16 @@
 import { use, useCallback, useEffect, useRef, useState } from 'react'
-import { FlatList, Keyboard, KeyboardAvoidingView, Text as RNText, TextInput, View } from 'react-native'
+import { Dimensions, FlatList, Keyboard, KeyboardAvoidingView, Text as RNText, TextInput, View } from 'react-native'
 import { Image } from 'expo-image'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import Animated, { Easing, FadeIn, FadeInDown, FadeOut, LinearTransition } from 'react-native-reanimated'
 import { router, Stack, useFocusEffect } from 'expo-router'
+import { useTabBarInset } from '@components/tabs/tabBarInset'
 import { useHeaderHeight } from 'expo-router/react-navigation'
 import * as Clipboard from 'expo-clipboard'
 import Text from '@components/Text'
 import SettingsButton from '@components/SettingsButton'
 import { useHeaderNewTransaction } from '@components/NewTransactionButton'
-import Wordmark from '@components/Wordmark'
+import Wordmark, { baselineWithWordmark } from '@components/Wordmark'
 import { Glass, HapticPressable, Icon, LiquidOrb, screenBackground } from '@components/ui'
 import { ExpensiaContext, ID_ALREADY_SAVED } from '@context/expensiaContext'
 import { useColors } from '@context/themeContext'
@@ -66,8 +67,10 @@ import { font, radius, space } from '@theme/tokens'
 import { showAlert } from '@utils/keyboard'
 import { formatLocalDate } from '@utils/dates'
 import { reportAiRequestFailed } from '../services/monitoring'
+import { useToolbarIcon } from '@utils/toolbarIcon'
 
 const MONO = process.env.EXPO_OS === 'ios' ? 'Menlo' : 'monospace'
+const ANDROID = process.env.EXPO_OS === 'android'
 // Ease-out entrances only: no spring overshoot anywhere in the chat.
 const rise = (delay = 0) => FadeInDown.delay(delay).duration(240).easing(Easing.out(Easing.cubic))
 
@@ -409,7 +412,10 @@ function EmptyState({ t, onPick }) {
       <View style={{ alignItems: 'center', gap: space.m }}>
         <LiquidOrb size={72} style={{ marginBottom: space.s }} />
         <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'center', gap: 6 }}>
-          <Text variant="title2">{t.emptyTitle.split(/Expens(IA|AI)/)[0].trim()}</Text>
+          {/* On Android "xpens" sat a few pixels under "Hola, soy": see baselineWithWordmark */}
+          <Text variant="title2" style={baselineWithWordmark(21, 21)}>
+            {t.emptyTitle.split(/Expens(IA|AI)/)[0].trim()}
+          </Text>
           <Wordmark ai size={21} role="text" />
         </View>
         <Text variant="subhead" color="secondaryLabel" style={{ textAlign: 'center', paddingHorizontal: space.l }}>{t.emptySubtitle}</Text>
@@ -444,6 +450,7 @@ const CHAT_INPUT_ID = 'chat-input'
 const ACCOUNT_REQUESTS = { statement_account: ['pdf'], image_account: ['image'] }
 
 const ChatScreen = () => {
+  const tbIcon = useToolbarIcon()
   const colors = useColors()
   const { user, addTransaction, editTransaction, addTransfer, setCardDays } = use(ExpensiaContext)
   const { data: accounts = [] } = useAccounts()
@@ -461,6 +468,10 @@ const ChatScreen = () => {
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState(null)
   const [keyboardVisible, setKeyboardVisible] = useState(false)
+  // Android's floating tab bar covers the bottom of the chat (0 on iOS)
+  const tabInset = useTabBarInset()
+  // The screen's height, for the canvas behind Android's header (below)
+  const [screenHeight, setScreenHeight] = useState(Dimensions.get('window').height)
   // The draft whose Confirmar is saving, so a second tap does nothing
   const [busyDraft, setBusyDraft] = useState(null)
   // A draft a meses whose card has no cutoff day on this phone: the sheet asks for it before saving
@@ -561,11 +572,11 @@ const ChatScreen = () => {
   }
 
   useEffect(() => {
-    const show = Keyboard.addListener('keyboardWillShow', () => {
+    const show = Keyboard.addListener(process.env.EXPO_OS === 'android' ? 'keyboardDidShow' : 'keyboardWillShow', () => {
       setKeyboardVisible(true)
       atEnd.current = true
     })
-    const hide = Keyboard.addListener('keyboardWillHide', () => setKeyboardVisible(false))
+    const hide = Keyboard.addListener(process.env.EXPO_OS === 'android' ? 'keyboardDidHide' : 'keyboardWillHide', () => setKeyboardVisible(false))
     return () => {
       show.remove()
       hide.remove()
@@ -1174,13 +1185,31 @@ const ChatScreen = () => {
   const canSend = (!!inputText.trim() || !!attachment) && !isLoading && !attaching
 
   return (
-    <View style={[{ flex: 1 }, screenBackground()]}>
+    <View style={[{ flex: 1 }, screenBackground()]} onLayout={ANDROID ? (e) => setScreenHeight(e.nativeEvent.layout.height) : undefined}>
       {/* The empty state already shows the logo and the wordmark; the header only carries it once a chat starts. */}
-      <Stack.Screen options={{ title: '', headerTitle: messages.length > 0 ? () => <Wordmark ai size={17} /> : '' }} />
+      {/* headerTitleAlign: Android starts a bar's title at the left; iOS already centers it */}
+      <Stack.Screen
+        options={{
+          title: '',
+          headerTitleAlign: 'center',
+          headerTitle: messages.length > 0 ? () => <Wordmark ai size={17} /> : '',
+          // Android's bar is solid (theme/navigation), in the plain page color: against the chat's
+          // lit canvas that left a straight edge. Here it's the canvas itself, the screen's own slice
+          // of it, so the two meet without a seam and messages still pass out of sight beneath it.
+          ...(ANDROID && {
+            headerStyle: { backgroundColor: 'transparent' },
+            headerBackground: () => (
+              <View style={{ flex: 1, overflow: 'hidden' }}>
+                <View style={[{ position: 'absolute', top: 0, left: 0, right: 0, height: screenHeight }, screenBackground()]} />
+              </View>
+            ),
+          }),
+        }}
+      />
       <SettingsButton />
       {messages.length > 0 || newTransaction ? (
         <Stack.Toolbar placement="right">
-          {messages.length > 0 ? <Stack.Toolbar.Button icon="square.and.pencil" accessibilityLabel={t.newChatBtn} onPress={startNewChat}>{t.newChatBtn}</Stack.Toolbar.Button> : null}
+          {messages.length > 0 ? <Stack.Toolbar.Button icon={tbIcon('square.and.pencil', 'edit_square')} accessibilityLabel={t.newChatBtn} onPress={startNewChat}>{t.newChatBtn}</Stack.Toolbar.Button> : null}
           {newTransaction}
         </Stack.Toolbar>
       ) : null}
@@ -1224,8 +1253,9 @@ const ChatScreen = () => {
         />
 
         {/* Composer: the native SafeAreaView pads by this view's safe area, which includes the tab bar.
-            While the keyboard is up the tab bar is hidden behind it, so drop that padding. */}
-        <SafeAreaView edges={keyboardVisible ? [] : ['bottom']} style={{ ...sides, paddingBottom: space.s }}>
+            While the keyboard is up the tab bar is hidden behind it, so drop that padding. Android's
+            floating bar isn't in the safe area: there the composer clears it by its inset instead. */}
+        <SafeAreaView edges={keyboardVisible || tabInset ? [] : ['bottom']} style={{ ...sides, paddingBottom: space.s + tabInset }}>
           {/* The credits left; not while a message is on its way or being typed */}
           <CreditMeter hidden={isLoading || keyboardVisible} compact style={{ paddingHorizontal: space.s, marginBottom: space.m }} />
           {error ? (

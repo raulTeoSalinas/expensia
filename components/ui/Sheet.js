@@ -1,5 +1,5 @@
 import { createContext, forwardRef, use, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { BackHandler, Platform, StyleSheet, View } from 'react-native'
 import { afterKeyboardCloses, useKeyboardComing } from '@utils/keyboard'
 import {
   BottomSheetBackdrop,
@@ -20,6 +20,11 @@ import { useWindowLayout } from '@hooks/useWindowLayout'
 
 function SheetBackground({ style }) {
   const colors = useColors()
+  // Android has no glass: the app's own background, as in the form sheets, so the white tiles and
+  // rows inside still stand out from the sheet
+  if (process.env.EXPO_OS === 'android') {
+    return <View pointerEvents="none" style={[style, { borderRadius: radius.xxl + 6, backgroundColor: colors.background }]} />
+  }
   return (
     <View pointerEvents="none" style={[style, { borderRadius: radius.xxl + 6 }]}>
       <Glass radius={radius.xxl + 6} style={StyleSheet.absoluteFill} tint={colors.sheetTint} />
@@ -102,6 +107,16 @@ const Sheet = forwardRef(function Sheet(
     [edges.paddingLeft, edges.paddingRight]
   )
 
+  // Android's back button closes the open sheet, not the screen under it
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !visible) return undefined
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      sheetRef.current?.dismiss()
+      return true
+    })
+    return () => sub.remove()
+  }, [visible])
+
   const store = useRef(null)
   if (!store.current) store.current = createHeaderStore({ title, leading, header, onClose })
   useLayoutEffect(() => {
@@ -174,8 +189,14 @@ const Sheet = forwardRef(function Sheet(
               overflow: 'hidden',
             }}
           >
-            <BlurView intensity={40} tint={colors.scheme} style={StyleSheet.absoluteFill} />
-            <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.sheetTint }]} />
+            {process.env.EXPO_OS === 'android' ? (
+              <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.background }]} />
+            ) : (
+              <>
+                <BlurView intensity={40} tint={colors.scheme} style={StyleSheet.absoluteFill} />
+                <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.sheetTint }]} />
+              </>
+            )}
             <KeyboardDoneColumn value={doneColumn}>{footer}</KeyboardDoneColumn>
           </View>
         </BottomSheetFooter>

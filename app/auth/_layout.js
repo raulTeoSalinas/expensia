@@ -18,7 +18,10 @@ export default function AuthStack() {
     <AuthFlowContext value={close}>
       {/* Apple and Google, shared by the steps: a link started on sign-up goes on at sign-in */}
       <ProviderSignIn>
-        <Stack screenOptions={{ ...largeHeaderOptions(), title: '', headerLargeTitleEnabled: false }} />
+        <Stack screenOptions={{ ...largeHeaderOptions(), title: '', headerLargeTitleEnabled: false }}>
+          {/* Android would inherit the back arrow from the stack under this modal, next to its own close button */}
+          {process.env.EXPO_OS === 'android' ? <Stack.Screen name="index" options={{ headerBackVisible: false }} /> : null}
+        </Stack>
       </ProviderSignIn>
     </AuthFlowContext>
   )

@@ -16,6 +16,7 @@ import { space } from '@theme/tokens'
 import { formatDayHeader } from '@utils/dates'
 import haptics from '@utils/haptics'
 import { findTransferPartner } from '@utils/transfers'
+import { useToolbarIcon } from '@utils/toolbarIcon'
 
 function Row({ label, children }) {
   const colors = useColors()
@@ -50,6 +51,7 @@ function AccountValue({ account, color }) {
  * pair isn't here) shows only its own account, and the confirmation says only this half goes.
  */
 export default function TransferDetail({ tx, accounts, strings, lang }) {
+  const tbIcon = useToolbarIcon()
   const colors = useColors()
   const t = strings.payments
   const { removeTransfer, updateTransferDate } = use(ExpensiaContext)
@@ -97,7 +99,7 @@ export default function TransferDetail({ tx, accounts, strings, lang }) {
     <Screen contentStyle={{ gap: space.xxl, paddingTop: space.l }}>
       <Stack.Screen options={{ title: '' }} />
       <Stack.Toolbar placement="left">
-        <Stack.Toolbar.Button icon="xmark" accessibilityLabel="Close" onPress={() => { haptics.light(); router.back() }} />
+        <Stack.Toolbar.Button icon={tbIcon('xmark', 'close')} accessibilityLabel="Close" onPress={() => { haptics.light(); router.back() }} />
       </Stack.Toolbar>
 
       <View style={{ gap: space.m }}>

@@ -16,6 +16,7 @@ import { useColors } from '@context/themeContext'
 import useProOffer from '@hooks/useProOffer'
 import { useLanguage, useTranslation } from '@hooks/useTranslation'
 import { hasPro, planState, PRODUCTS, showCredits } from '../services/subscriptionService'
+import { managesSource } from '../services/store'
 import { formatPlanDate, legalUrl, planLabel, showStoreOutcome } from '@utils/plan'
 import { priceLike, priceWithCurrency, shortPrice, spokenPrice, yearlySaving } from '@utils/storePrice'
 import { TRIAL_REMINDER_DAYS } from '@utils/trialReminder'
@@ -265,7 +266,8 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
   // (canGoBack() can't tell: on a sheet's first render the stack doesn't list it yet.)
   const navigation = useNavigation()
   const route = useRoute()
-  const [sheet] = useState(() => asSheet && navigation.getState()?.routes?.[0]?.key !== route.key)
+  // Android has no page sheet: a modal there is always the full page
+  const [sheet] = useState(() => process.env.EXPO_OS !== 'android' && asSheet && navigation.getState()?.routes?.[0]?.key !== route.key)
   const compact = useWindowDimensions().height < COMPACT_HEIGHT
   // As a page sheet it starts lower still, so it tightens one step more
   const tight = compact && sheet
@@ -435,7 +437,7 @@ export default function PaywallScreen({ source = 'settings', onClose, onPurchase
 
   const footer = active ? (
     <>
-      {subscription?.source === 'app_store' && canManage ? (
+      {managesSource(subscription?.source) && canManage ? (
         // The way back for a plan that won't renew, as much as for a payment to fix
         <Button title={t.manage} variant={billing || endsAt ? 'primary' : 'glass'} onPress={() => manage().catch(() => {})} />
       ) : null}
