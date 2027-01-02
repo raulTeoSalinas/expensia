@@ -1,6 +1,7 @@
 import { use, useState } from 'react'
 import { View } from 'react-native'
 import { Stack } from 'expo-router'
+import BarTitle from '@components/BarTitle'
 import Text from '@components/Text'
 import ModalDelete from '@components/ModalDelete'
 import CreateCategorySheet from '@components/CreateCategorySheet'
@@ -12,8 +13,10 @@ import { useCustomCategories } from '@hooks/queries'
 import haptics from '@utils/haptics'
 import { categoryColor, categoryInk } from '@theme/colors'
 import { space } from '@theme/tokens'
+import { useToolbarIcon } from '@utils/toolbarIcon'
 
 const CustomCategoriesScreen = () => {
+  const tbIcon = useToolbarIcon()
   const colors = useColors()
   const { deleteCustomCategory } = use(ExpensiaContext)
   const strings = useTranslation()
@@ -60,10 +63,10 @@ const CustomCategoriesScreen = () => {
 
   return (
     <Screen>
-      <Stack.Screen.Title>{strings.settingsScreen.customCategories}</Stack.Screen.Title>
+      <BarTitle>{strings.settingsScreen.customCategories}</BarTitle>
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button
-          icon="plus"
+          icon={tbIcon('plus', 'add')}
           variant="prominent"
           tintColor={colors.tintFill}
           onPress={() => {

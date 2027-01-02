@@ -15,8 +15,22 @@ const STORAGE_KEY = 'reminderTime'
 
 export const DEFAULT_REMINDER = { hour: 21, minute: 0 }
 
+// Android files every notification under a channel the user can silence in the system settings.
+// One for Expensia's reminders (the daily one, card dates, the trial's end), made at startup:
+// Android 13+ only asks for the permission once the app has a channel.
+export const REMINDER_CHANNEL = 'reminders'
+/** The trigger's channel on Android (spread into a trigger); nothing elsewhere */
+export const reminderChannel = process.env.EXPO_OS === 'android' ? { channelId: REMINDER_CHANNEL } : null
+
 /** Show reminders as a banner even while the app is open. Call once at startup. */
 export function configureNotifications() {
+  if (process.env.EXPO_OS === 'android') {
+    const spanish = !String(Intl.DateTimeFormat().resolvedOptions().locale).startsWith('en')
+    Notifications.setNotificationChannelAsync(REMINDER_CHANNEL, {
+      name: spanish ? 'Recordatorios' : 'Reminders',
+      importance: Notifications.AndroidImportance.HIGH,
+    }).catch(() => {})
+  }
   Notifications.setNotificationHandler({
     handleNotification: async () => ({
       shouldShowBanner: true,
@@ -46,7 +60,7 @@ async function scheduleWeek({ hour, minute }, language) {
     await Notifications.scheduleNotificationAsync({
       identifier: reminderId(weekday),
       content: { title, body, sound: 'default' },
-      trigger: { type: Notifications.SchedulableTriggerInputTypes.WEEKLY, weekday, hour, minute },
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.WEEKLY, weekday, hour, minute, ...reminderChannel },
     })
   }
   await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({ hour, minute }))

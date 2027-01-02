@@ -1,4 +1,5 @@
 import { Stack } from 'expo-router'
+import BarTitle from '@components/BarTitle'
 import Text from '@components/Text'
 import { useWindowLayout } from '@hooks/useWindowLayout'
 
@@ -14,7 +15,7 @@ export default function TabTitle({ children }) {
     <>
       {/* Both ways explicit, so turning or resizing the window switches back and forth cleanly */}
       <Stack.Screen options={{ headerLargeTitleEnabled: compact }} />
-      <Stack.Screen.Title large={compact}>{compact ? children : ''}</Stack.Screen.Title>
+      <BarTitle large={compact}>{compact ? children : ''}</BarTitle>
       {compact ? null : (
         <Text variant="largeTitle" accessibilityRole="header" style={{ fontSize: 34, letterSpacing: -0.4 }}>
           {children}

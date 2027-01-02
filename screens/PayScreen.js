@@ -18,6 +18,7 @@ import getCurrentDate from '@utils/getCurrentDay'
 import haptics from '@utils/haptics'
 import { showAlert } from '@utils/keyboard'
 import { useCardInstallments } from '@components/installments/CardInstallments'
+import { useToolbarIcon } from '@utils/toolbarIcon'
 
 // The source account of the last payment or transfer, offered first the next time
 const LAST_FROM_KEY = 'expensia_last_account_payment'
@@ -93,6 +94,7 @@ function DateRow({ label, value, onPress }) {
  * rows' descriptions. Neither half counts as income or expense.
  */
 export default function PayScreen() {
+  const tbIcon = useToolbarIcon()
   const colors = useColors()
   const strings = useTranslation()
   const lang = useLanguage()
@@ -224,7 +226,7 @@ export default function PayScreen() {
     <Screen contentStyle={{ gap: space.xl, paddingTop: space.l }}>
       <Stack.Screen options={{ title: '' }} />
       <Stack.Toolbar placement="left">
-        <Stack.Toolbar.Button icon="xmark" accessibilityLabel="Close" onPress={() => { haptics.light(); router.back() }} />
+        <Stack.Toolbar.Button icon={tbIcon('xmark', 'close')} accessibilityLabel="Close" onPress={() => { haptics.light(); router.back() }} />
       </Stack.Toolbar>
 
       <Text variant="title1" weight="bold" numberOfLines={2}>{title}</Text>

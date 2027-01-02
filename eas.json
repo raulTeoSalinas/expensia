@@ -28,7 +28,12 @@
         "EXPO_PUBLIC_MCP": "1"
       },
       "android": {
-        "credentialsSource": "remote"
+        "credentialsSource": "remote",
+        "autoIncrement": true,
+        "env": {
+          "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "9747848181-jeidv3klu97a5ps5n81rh8fndn8di0b2.apps.googleusercontent.com",
+          "EXPO_PUBLIC_GOOGLE_PLAY_BILLING": "1"
+        }
       },
       "ios": {
         "credentialsSource": "remote",

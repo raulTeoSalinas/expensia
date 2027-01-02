@@ -18,6 +18,9 @@ export const largeHeaderOptions = () => ({
   headerLargeTitleStyle: { color: colors.label, ...font('600') },
   headerBackButtonDisplayMode: 'minimal',
   contentStyle: { backgroundColor: colors.background },
+  // iOS blurs what scrolls under its transparent bar; Android has no such edge effect, so its bar
+  // gets the page's own color and the content passes under it instead of through its buttons
+  ...(process.env.EXPO_OS === 'android' && { headerStyle: { backgroundColor: colors.background } }),
 })
 
 /** Inline-title header for pushed / modal screens. */

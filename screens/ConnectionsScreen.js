@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, View } from 'react-native'
 import { router, Stack, useLocalSearchParams } from 'expo-router'
+import BarTitle from '@components/BarTitle'
 import { useQueryClient } from '@tanstack/react-query'
 import Text from '@components/Text'
 import { Button, HapticPressable, Icon, IconBadge, Panel, Screen, Separator, Sheet } from '@components/ui'
@@ -16,6 +17,7 @@ import { showAlert } from '@utils/keyboard'
 import { formatShortDate, handlePlanError, legalUrl } from '@utils/plan'
 import { radius, space } from '@theme/tokens'
 import { disconnect } from '../services/mcpConnections'
+import { useToolbarIcon } from '@utils/toolbarIcon'
 
 /** "hace 2 h", from an ISO date */
 function ago(iso, t) {
@@ -109,6 +111,7 @@ function EmptyConnections({ t }) {
  * Desconectar work; only "Cómo conectar" asks for Pro. Behind MCP_ENABLED.
  */
 export default function ConnectionsScreen() {
+  const tbIcon = useToolbarIcon()
   const colors = useColors()
   const t = useTranslation().connections
   const lang = useLanguage() === 'en' ? 'en' : 'es'
@@ -168,10 +171,10 @@ export default function ConnectionsScreen() {
 
   return (
     <Screen>
-      <Stack.Screen.Title>{t.title}</Stack.Screen.Title>
+      <BarTitle>{t.title}</BarTitle>
       {first ? (
         <Stack.Toolbar placement="right">
-          <Stack.Toolbar.Button icon="xmark" accessibilityLabel={t.close} onPress={() => router.back()} />
+          <Stack.Toolbar.Button icon={tbIcon('xmark', 'close')} accessibilityLabel={t.close} onPress={() => router.back()} />
         </Stack.Toolbar>
       ) : null}
 

@@ -9,10 +9,12 @@ import haptics from '@utils/haptics'
 import { space } from '@theme/tokens'
 import { OnboardingHeading } from '../CreateAccountsScreen'
 import { CodeField, FormLink, useAuthFinish, useAuthLanguage, useAuthStrings, useCloseAuth } from './flow'
+import { useToolbarIcon } from '@utils/toolbarIcon'
 
 const RESEND_COOLDOWN_S = 30
 
 const VerifyEmailScreen = () => {
+  const tbIcon = useToolbarIcon()
   const strings = useAuthStrings()
   const t = strings.authScreen
   const language = useAuthLanguage()
@@ -110,7 +112,7 @@ const VerifyEmailScreen = () => {
       {/* Signed in already (unverified): going back to the sign-in form would make no sense */}
       <Stack.Screen options={{ headerBackVisible: false, gestureEnabled: false }} />
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button icon="xmark" accessibilityLabel={strings.settingsScreen.cancelBtn} onPress={close} />
+        <Stack.Toolbar.Button icon={tbIcon('xmark', 'close')} accessibilityLabel={strings.settingsScreen.cancelBtn} onPress={close} />
       </Stack.Toolbar>
 
       <OnboardingHeading

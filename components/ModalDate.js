@@ -52,6 +52,7 @@ const ModalDate = ({ modalVisible, setModalVisible, selectedDate, setSelectedDat
         value={draft}
         mode="date"
         display="inline"
+        presentation="inline"
         themeVariant={colors.scheme}
         accentColor={colors.tint}
         locale={lang === 'en' ? 'en-US' : 'es-MX'}

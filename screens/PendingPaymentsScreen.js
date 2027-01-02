@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { View } from 'react-native'
 import { router, Stack, useLocalSearchParams } from 'expo-router'
+import BarTitle from '@components/BarTitle'
 import { useQueryClient } from '@tanstack/react-query'
 import Text from '@components/Text'
 import { HapticPressable, Icon, IconBadge, Money, Panel, Screen, Separator } from '@components/ui'
@@ -12,9 +13,11 @@ import { queryOneSQL } from '../services/db'
 import { deletePendingPayment, importCapturedPayments, isPendingFormOpen, linkCategory, openPendingPayment } from '../services/applePayCapture'
 import { formatDayHeader } from '@utils/dates'
 import { space } from '@theme/tokens'
+import { useToolbarIcon } from '@utils/toolbarIcon'
 
 /** The "por completar" inbox: Apple Pay payments that need an account or a category. */
 const PendingPaymentsScreen = () => {
+  const tbIcon = useToolbarIcon()
   const colors = useColors()
   const strings = useTranslation()
   const t = strings.applePay
@@ -86,9 +89,9 @@ const PendingPaymentsScreen = () => {
 
   return (
     <Screen contentStyle={{ gap: space.l }}>
-      <Stack.Screen.Title>{t.listTitle}</Stack.Screen.Title>
+      <BarTitle>{t.listTitle}</BarTitle>
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button icon="xmark" accessibilityLabel={strings.settingsScreen.cancelBtn} onPress={() => leave()} />
+        <Stack.Toolbar.Button icon={tbIcon('xmark', 'close')} accessibilityLabel={strings.settingsScreen.cancelBtn} onPress={() => leave()} />
       </Stack.Toolbar>
 
       <Text variant="subhead" color="secondaryLabel">

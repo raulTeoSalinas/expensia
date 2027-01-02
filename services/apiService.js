@@ -248,6 +248,9 @@ export const signInWithGoogle = ({ idToken, locale }) => authPost('/api/auth/goo
  */
 export const claimPurchase = ({ signedTransaction, name, locale }) =>
   authPost('/api/subscriptions/claim', { signedTransaction, ...(name ? { name: String(name).slice(0, 100) } : {}), ...(locale ? { locale } : {}) })
+/** The same for a Google Play purchase (its purchase token); answers as claimPurchase does. */
+export const claimGooglePurchase = ({ purchaseToken, productId, name, locale }) =>
+  authPost('/api/subscriptions/google/claim', { purchaseToken, productId, ...(name ? { name: String(name).slice(0, 100) } : {}), ...(locale ? { locale } : {}) })
 export const verifyEmail = (code) => authPost('/api/auth/verify-email', { code }, { withSession: true })
 export const resendVerification = (locale) => authPost('/api/auth/resend-verification', { locale }, { withSession: true })
 export const forgotPassword = (email, locale) => authPost('/api/auth/forgot-password', { email, locale })

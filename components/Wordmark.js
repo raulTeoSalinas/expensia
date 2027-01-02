@@ -10,6 +10,24 @@ import { useColors } from '@context/themeContext'
 const MARK = 0.62
 const BASELINE = 0.315
 const GAP = 0.03
+// The word's line height, in ems
+const WORDMARK_LINE = 1.25
+// How much lower Android draws the word in that line than iOS, in ems (measured on a 420 dpi screen).
+// The e and the tag's frame, placed by iOS, go down with it: the e passes the x-height's top and the
+// baseline by the same.
+const DROP = process.env.EXPO_OS === 'android' ? 0.05 : 0
+
+/**
+ * Android: the line height that puts text of `fontSize` on the baseline of a `size` wordmark when a
+ * row lines up their bottoms (alignItems 'flex-end'). Android trims a set line height off the bottom
+ * as well as the top (iOS only off the top), so the word, set at 1.25, sat lower than text on the
+ * font's own line. Poppins' line is 1.4 em with 0.35 em under the baseline: a line of L leaves
+ * 0.35 fs + (L - 1.4 fs) / 2 there, the wordmark 0.275 size. Undefined on iOS.
+ */
+export function baselineWithWordmark(size, fontSize) {
+  if (process.env.EXPO_OS !== 'android') return undefined
+  return { lineHeight: 0.55 * size + 0.7 * fontSize }
+}
 
 const logoMark = require('../assets/logo-mark.png')
 
@@ -25,7 +43,7 @@ export default function Wordmark({ size = 24, color: colorProp, ai = false, weig
   const lang = useLanguage()
   const tag = lang === 'en' ? 'AI' : 'IA'
   const mark = Math.round(size * MARK)
-  const text = { ...font(weight), fontSize: size, lineHeight: size * 1.25, letterSpacing: -0.03 * size, color }
+  const text = { ...font(weight), fontSize: size, lineHeight: size * WORDMARK_LINE, letterSpacing: -0.03 * size, color }
   return (
     <View
       style={[{ flexDirection: 'row', alignItems: 'flex-end' }, style]}
@@ -33,7 +51,7 @@ export default function Wordmark({ size = 24, color: colorProp, ai = false, weig
       accessibilityRole={role}
       accessibilityLabel={ai ? `Expens${tag}` : 'Expensia'}
     >
-      <MarkImage size={mark} style={{ marginBottom: size * BASELINE, marginRight: size * GAP }} />
+      <MarkImage size={mark} style={{ marginBottom: size * (BASELINE - DROP), marginRight: size * GAP }} />
       {ai ? (
         <>
           <Text style={text}>xpens</Text>
@@ -59,8 +77,8 @@ function AiTag({ tag, size, weight }) {
           position: 'absolute',
           left: 0,
           right: 0,
-          top: size * 0.11,
-          bottom: size * 0.18,
+          top: size * (0.11 + DROP),
+          bottom: size * (0.18 - DROP),
           borderWidth: border,
           borderColor: colors.tint,
           borderRadius: Math.max(3, size * 0.14),
@@ -70,7 +88,7 @@ function AiTag({ tag, size, weight }) {
           boxShadow: `0 ${border * 2}px 0 ${colors.bevelLip}`,
         }}
       />
-      <Text style={{ ...font(weight), fontSize: size, lineHeight: size * 1.25, letterSpacing: -0.02 * size, color: colors.tint }}>{tag}</Text>
+      <Text style={{ ...font(weight), fontSize: size, lineHeight: size * WORDMARK_LINE, letterSpacing: -0.02 * size, color: colors.tint }}>{tag}</Text>
     </View>
   )
 }

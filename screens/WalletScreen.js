@@ -19,6 +19,7 @@ import AccountTile from '@components/AccountTile'
 import { useColors } from '@context/themeContext'
 import { space } from '@theme/tokens'
 import { useWindowLayout } from '@hooks/useWindowLayout'
+import { useToolbarIcon } from '@utils/toolbarIcon'
 
 function AccountGroup({ title, accounts, colorOf, onEdit, onAdd, addLabel, onPay, payLabel, payA11y }) {
   const colors = useColors()
@@ -89,6 +90,7 @@ function AccountGroup({ title, accounts, colorOf, onEdit, onAdd, addLabel, onPay
 }
 
 const WalletScreen = () => {
+  const tbIcon = useToolbarIcon()
   const colors = useColors()
   const { user, togglePrivacy } = use(ExpensiaContext)
   const strings = useTranslation()
@@ -140,7 +142,7 @@ const WalletScreen = () => {
       {/* Same hide-amounts eye as Summary, since balances are what this page shows */}
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button
-          icon={user?.isPrivacyEnabled ? 'eye.slash' : 'eye'}
+          icon={user?.isPrivacyEnabled ? tbIcon('eye.slash', 'visibility_off') : tbIcon('eye', 'visibility')}
           accessibilityLabel={strings.mainScreen.privacy}
           onPress={() => {
             haptics.selection()

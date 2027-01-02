@@ -1,10 +1,11 @@
 import { use, useEffect, useState } from 'react'
 import { ActivityIndicator, Linking, View } from 'react-native'
-import DateTimePicker from '@expo/ui/community/datetime-picker'
+import TimeWheel from '@components/ui/TimeWheel'
 import { router, Stack } from 'expo-router'
+import BarTitle from '@components/BarTitle'
 import Constants from 'expo-constants'
 import Text from '@components/Text'
-import Wordmark from '@components/Wordmark'
+import Wordmark, { baselineWithWordmark } from '@components/Wordmark'
 import Flag from '@components/Flag'
 import { APPEARANCES, AppearanceBadge } from '@components/Appearance'
 import ChoiceSheet from '@components/ChoiceSheet'
@@ -29,10 +30,12 @@ import { space } from '@theme/tokens'
 import { showAlert } from '@utils/keyboard'
 import { captureSupported } from '../services/applePayCapture'
 import { hasPro, planState, showCredits } from '../services/subscriptionService'
+import { managesSource } from '../services/store'
 import { openProSheet, planLabel, showStoreOutcome } from '@utils/plan'
 import { LOCK_DELAYS, lockMethod, methodName, setLockDelay, setLockEnabled, useAppLock } from '../services/appLock'
 import { MCP_ENABLED } from '../constants/features'
 import { useOpenConnections } from '@hooks/useMcp'
+import { useToolbarIcon } from '@utils/toolbarIcon'
 
 function Badge({ icon, md, color }) {
   return (
@@ -60,6 +63,7 @@ function Group({ title, children }) {
 }
 
 const SettingsScreen = () => {
+  const tbIcon = useToolbarIcon()
   const colors = useColors()
   const { preference, setPreference } = useTheme()
   const { user, editUserLanguage, updateUserName, togglePrivacy, deleteUser } = use(ExpensiaContext)
@@ -357,10 +361,10 @@ const SettingsScreen = () => {
 
   return (
     <Screen>
-      <Stack.Screen.Title large>{t.title}</Stack.Screen.Title>
+      <BarTitle large>{t.title}</BarTitle>
       {/* Settings is a sheet over the tabs (opened from the gear at the top left) */}
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button icon="xmark" accessibilityLabel={t.cancelBtn} onPress={() => router.back()} />
+        <Stack.Toolbar.Button icon={tbIcon('xmark', 'close')} accessibilityLabel={t.cancelBtn} onPress={() => router.back()} />
       </Stack.Toolbar>
 
       {/* Signed in and verified there is nothing to open, so it is a plain card: a disabled
@@ -404,7 +408,7 @@ const SettingsScreen = () => {
             chevron
             onPress={() => router.push({ pathname: '/paywall', params: { source: 'settings' } })}
           />
-          {owns && canManage && plan.kind !== 'free' && subscription?.source === 'app_store' ? (
+          {owns && canManage && plan.kind !== 'free' && managesSource(subscription?.source) ? (
             <>
               <Separator inset={44} />
               <ListRow
@@ -666,7 +670,7 @@ const SettingsScreen = () => {
 
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'center', gap: 6 }}>
         <Wordmark size={15} color={colors.tertiaryLabel} role="text" />
-        <Text variant="footnote" color="tertiaryLabel" style={{ marginBottom: 2 }}>
+        <Text variant="footnote" color="tertiaryLabel" style={baselineWithWordmark(15, 12.5) ?? { marginBottom: 2 }}>
           · {t.version} {Constants.expoConfig?.version ?? ''}
         </Text>
       </View>
@@ -727,19 +731,14 @@ const SettingsScreen = () => {
         <Text variant="subhead" color="secondaryLabel" style={{ textAlign: 'center' }}>
           {t.reminderHint}
         </Text>
-        <DateTimePicker
+        <TimeWheel
           value={draftTime}
-          mode="time"
-          display="spinner"
-          themeVariant={colors.scheme}
-          accentColor={colors.tint}
           locale={locale}
-          onValueChange={(_, date) => {
+          onChange={(date) => {
             haptics.selection()
             setDraftTime(date)
           }}
           accessibilityLabel={t.reminder}
-          style={{ alignSelf: 'stretch', height: 216 }}
         />
         {reminderTime ? (
           <HapticPressable

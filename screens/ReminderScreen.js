@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { View } from 'react-native'
 import { Image } from 'expo-image'
-import DateTimePicker from '@expo/ui/community/datetime-picker'
+import TimeWheel from '@components/ui/TimeWheel'
 import { useLocalSearchParams } from 'expo-router'
 import Text from '@components/Text'
 import { Button, Screen } from '@components/ui'
@@ -98,19 +98,14 @@ const ReminderScreen = () => {
       {/* Today's text: each weekday has its own */}
       <NotificationPreview {...todaysReminderText(language)} time={timeLabel} />
 
-      <DateTimePicker
+      <TimeWheel
         value={time}
-        mode="time"
-        display="spinner"
-        themeVariant={colors.scheme}
-        accentColor={colors.tint}
         locale={locale}
-        onValueChange={(_, date) => {
+        onChange={(date) => {
           haptics.selection()
           setTime(date)
         }}
         accessibilityLabel={t.timeLabel}
-        style={{ alignSelf: 'stretch', height: 216 }}
       />
     </Screen>
   )

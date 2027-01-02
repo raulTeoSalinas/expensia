@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { View } from 'react-native'
-import SegmentedControl from '@expo/ui/community/segmented-control'
+import SegmentedControl from '@components/ui/SegmentedControl'
 import Text from '@components/Text'
 import { Button, Chip, ChipGroup, FieldLabel, GlassIconButton, HapticPressable, Icon, Sheet } from '@components/ui'
 import { useColors } from '@context/themeContext'

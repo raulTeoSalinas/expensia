@@ -8,8 +8,10 @@ import { space } from '@theme/tokens'
 import { OnboardingHeading } from '../CreateAccountsScreen'
 import { AuthField, FieldStack, FormLink, useAuthStrings, useCloseAuth } from './flow'
 import { ProviderButtons, useProviderSignIn } from './providers'
+import { useToolbarIcon } from '@utils/toolbarIcon'
 
 const SignInScreen = () => {
+  const tbIcon = useToolbarIcon()
   const strings = useAuthStrings()
   const t = strings.authScreen
   const close = useCloseAuth()
@@ -62,7 +64,7 @@ const SignInScreen = () => {
       }
     >
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button icon="xmark" accessibilityLabel={strings.settingsScreen.cancelBtn} onPress={close} />
+        <Stack.Toolbar.Button icon={tbIcon('xmark', 'close')} accessibilityLabel={strings.settingsScreen.cancelBtn} onPress={close} />
       </Stack.Toolbar>
 
       <OnboardingHeading step={t.signInStep} title={t.signInTitle} accent={t.signInAccent} subtitle={t.intro} />

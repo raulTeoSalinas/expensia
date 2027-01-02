@@ -1,7 +1,8 @@
 import { use, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Platform, SectionList, View } from 'react-native'
+import { HeaderHeightContext } from 'expo-router/react-navigation'
 import { Stack, useLocalSearchParams } from 'expo-router'
-import SegmentedControl from '@expo/ui/community/segmented-control'
+import SegmentedControl from '@components/ui/SegmentedControl'
 import Text from '@components/Text'
 import SettingsButton from '@components/SettingsButton'
 import TabTitle from '@components/TabTitle'
@@ -18,6 +19,8 @@ import { useColors } from '@context/themeContext'
 import { ExpensiaContext } from '@context/expensiaContext'
 import { space } from '@theme/tokens'
 import { useWindowLayout } from '@hooks/useWindowLayout'
+import { useToolbarIcon } from '@utils/toolbarIcon'
+import { useTabBarInset, useTabScrollToTop } from '@components/tabs/tabBarInset'
 
 const TYPES = ['all', 'i', 'e']
 
@@ -29,8 +32,15 @@ function positionOf(index, length) {
 }
 
 const TransactionsScreen = () => {
+  const tbIcon = useToolbarIcon()
+  // Android: no automatic inset under the transparent header, so its height is padding
+  const headerPad = Platform.OS === 'android' ? { paddingTop: use(HeaderHeightContext) ?? 0 } : null
   // Clear of a side tab bar; a centered column on a window wider than a phone
   const sides = useWindowLayout().pad()
+  // Android's floating tab bar covers the list's end (0 on iOS); tapping the tab again scrolls up
+  const tabInset = useTabBarInset()
+  const listRef = useRef(null)
+  useTabScrollToTop(listRef)
   const colors = useColors()
   const strings = useTranslation()
   const newTransaction = useHeaderNewTransaction()
@@ -72,7 +82,7 @@ const TransactionsScreen = () => {
   const searchRef = useRef(null)
   const filterButton = (
     <Stack.Toolbar.Button
-      icon={activeCount > 0 ? 'line.3.horizontal.decrease.circle.fill' : 'line.3.horizontal.decrease'}
+      icon={activeCount > 0 ? tbIcon('line.3.horizontal.decrease.circle.fill', 'filter_alt') : tbIcon('line.3.horizontal.decrease', 'filter_list')}
       selected={activeCount > 0}
       accessibilityLabel={strings.transactionsScreen.filters}
       onPress={() => {
@@ -99,6 +109,8 @@ const TransactionsScreen = () => {
         placeholder={strings.transactionsScreen.searchPlaceHolder}
         onChangeText={(e) => setSearch(e.nativeEvent.text)}
         onCancelButtonPress={() => setSearch('')}
+        // Android's back arrow closes the search (it has no Cancel button)
+        onClose={() => setSearch('')}
         hideWhenScrolling={false}
         // On iPad, a field under the bar: as a button it took one of those two places on the right
         placement={Platform.isPad ? 'stacked' : undefined}
@@ -108,6 +120,10 @@ const TransactionsScreen = () => {
         barTintColor={colors.surface}
         textColor={colors.label}
         tintColor={colors.tint}
+        // Android: the search icon and the hint otherwise take Android's own theme, which lags behind
+        // a change of the app's appearance (a black magnifier on the dark bar)
+        headerIconColor={colors.label}
+        hintTextColor={colors.tertiaryLabel}
       />
       <Stack.Toolbar placement="right">
         {Platform.isPad ? null : filterButton}
@@ -115,7 +131,7 @@ const TransactionsScreen = () => {
             sharing the filter button's capsule */}
         <Stack.Toolbar.Button
           separateBackground
-          icon={user?.isPrivacyEnabled ? 'eye.slash' : 'eye'}
+          icon={user?.isPrivacyEnabled ? tbIcon('eye.slash', 'visibility_off') : tbIcon('eye', 'visibility')}
           accessibilityLabel={strings.mainScreen.privacy}
           onPress={() => {
             haptics.selection()
@@ -128,6 +144,7 @@ const TransactionsScreen = () => {
       </Stack.Toolbar>
 
       <SectionList
+        ref={listRef}
         style={[{ flex: 1 }, screenBackground()]}
         sections={sections}
         extraData={colors.scheme}
@@ -136,7 +153,7 @@ const TransactionsScreen = () => {
         keyboardDismissMode="on-drag"
         stickySectionHeadersEnabled={false}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ ...sides, paddingBottom: space.xxxl * 2 }}
+        contentContainerStyle={{ ...sides, paddingBottom: tabInset ? tabInset + space.xl : space.xxxl * 2, ...headerPad }}
         ListHeaderComponent={
           <View style={{ gap: space.s }}>
             {/* iOS's large title on a phone; on a wider window, drawn here over the centered list */}

@@ -1,5 +1,6 @@
 import { use, useEffect, useRef, useState } from 'react'
-import { ScrollView, TextInput, View } from 'react-native'
+import { Platform, ScrollView, TextInput, View } from 'react-native'
+import { HeaderHeightContext } from 'expo-router/react-navigation'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Animated, { Easing, FadeInDown, FadeOut, LinearTransition } from 'react-native-reanimated'
 import { router, Stack, useLocalSearchParams } from 'expo-router'
@@ -42,6 +43,7 @@ import { accountColorMap, accountInk, categoryColor, categoryInk, inkOn } from '
 import { useColors } from '@context/themeContext'
 import { font, radius, space } from '@theme/tokens'
 import { useWindowLayout } from '@hooks/useWindowLayout'
+import { useToolbarIcon } from '@utils/toolbarIcon'
 
 const NO_DRAFTS = []
 // The account picker's target when it moves the whole batch (otherwise a row's localKey)
@@ -134,6 +136,9 @@ async function offerStatementAdjustment(statement, statementAccount, draftIds, a
 // checks duplicates again against it, on this phone only (the server's flag was for the first
 // account), and compares the statement with its balance.
 const BatchReviewScreen = () => {
+  const tbIcon = useToolbarIcon()
+  // Android: no automatic inset under the transparent header, so its height is padding
+  const headerPad = Platform.OS === 'android' ? use(HeaderHeightContext) ?? 0 : 0
   // Clear of a side tab bar; a centered column on a window wider than a phone, measured on the
   // screen itself so a sheet on an iPad goes by its own width
   const layout = useWindowLayout()
@@ -442,7 +447,7 @@ const BatchReviewScreen = () => {
     <View style={[{ flex: 1 }, screenBackground()]}>
       <Stack.Screen options={{ title: strings.title }} />
       <Stack.Toolbar placement="left">
-        <Stack.Toolbar.Button icon="chevron.left" accessibilityLabel="Back" onPress={() => router.back()} />
+        <Stack.Toolbar.Button icon={tbIcon('chevron.left', 'arrow_back')} accessibilityLabel="Back" onPress={() => router.back()} />
       </Stack.Toolbar>
 
       <ScrollView
@@ -452,7 +457,7 @@ const BatchReviewScreen = () => {
         keyboardDismissMode="interactive"
         automaticallyAdjustKeyboardInsets
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ ...sides, paddingTop: space.m, paddingBottom: 120, gap: space.m }}
+        contentContainerStyle={{ ...sides, paddingTop: space.m + headerPad, paddingBottom: 120, gap: space.m }}
       >
         {/* Summary */}
         <View style={{ alignItems: 'center', gap: 4, paddingBottom: space.s }}>

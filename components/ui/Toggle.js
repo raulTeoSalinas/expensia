@@ -18,7 +18,19 @@ export default function Toggle({ value, onValueChange, disabled, accessibilityLa
   }
 
   if (process.env.EXPO_OS !== 'ios') {
-    return <Switch value={value} onValueChange={change} disabled={disabled} trackColor={{ true: colors.tintFill }} accessibilityLabel={accessibilityLabel} />
+    // The thumb takes the lime's own ink when on, as every lime fill does (Android would paint it in
+    // its theme's accent, a teal that clashes with the lime track). Off, the track is a faint label
+    // tint: Android's own is near white and vanishes on a light card
+    return (
+      <Switch
+        value={value}
+        onValueChange={change}
+        disabled={disabled}
+        trackColor={{ true: colors.tintFill, false: colors.quaternaryLabel }}
+        thumbColor={value ? colors.onTint : undefined}
+        accessibilityLabel={accessibilityLabel}
+      />
+    )
   }
 
   return (

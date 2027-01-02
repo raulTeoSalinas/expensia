@@ -1,5 +1,7 @@
-// app.json holds the config; this only adds what depends on the environment.
-module.exports = ({ config }) => withSentry(withGoogleSignIn(config))
+// app.json holds the config; this adds what depends on the environment, and Android's manifest permissions.
+const withAndroidPermissions = require('./plugins/withAndroidPermissions')
+
+module.exports = ({ config }) => withSentry(withGoogleSignIn(withAndroidPermissions(config)))
 
 // Google Sign-In needs the iOS client's reversed id registered as a URL scheme, and its config
 // plugin refuses to run without one, so it is added once EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID is set.

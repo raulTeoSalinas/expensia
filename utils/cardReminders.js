@@ -4,6 +4,7 @@ import { whileSystemUI } from '../services/appLock'
 import { formatLocalDate } from './dates'
 import { isDueAlert, normalizeCardReminder, reminderDates } from './cardDates'
 import { es, en } from './languages'
+import { reminderChannel } from './reminders'
 
 // A credit card's reminders: one for its due date (on the day, or 1, 3 or 5 days before) and one
 // when its statement closes.
@@ -127,7 +128,7 @@ async function syncNow(cards, language) {
     await Notifications.scheduleNotificationAsync({
       identifier: `${ID_PREFIX}${card.id}-${r.kind}-${r.date}`,
       content: { title: r.title, body: r.body, sound: 'default', data: { cardId: String(card.id) } },
-      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: new Date(y, m - 1, d, r.hour, r.minute) },
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: new Date(y, m - 1, d, r.hour, r.minute), ...reminderChannel },
     })
   }
 }

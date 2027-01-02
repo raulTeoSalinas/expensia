@@ -7,6 +7,7 @@ import { space } from '@theme/tokens'
 import { OnboardingHeading } from '../CreateAccountsScreen'
 import { FormLink, useAuthStrings, useCloseAuth } from './flow'
 import { ProviderButtons, useProviderSignIn } from './providers'
+import { useToolbarIcon } from '@utils/toolbarIcon'
 
 /**
  * Pay first, account later: "Guarda tu cuenta", for Pro bought without an account. Right after
@@ -17,6 +18,7 @@ import { ProviderButtons, useProviderSignIn } from './providers'
  * one (apiService.guestAuthorization). The data on this iPhone goes up with the first sync.
  */
 export default function SaveAccountScreen() {
+  const tbIcon = useToolbarIcon()
   const strings = useAuthStrings()
   const t = strings.guest
   const colors = useColors()
@@ -38,7 +40,7 @@ export default function SaveAccountScreen() {
       }
     >
       <Stack.Toolbar placement="right">
-        <Stack.Toolbar.Button icon="xmark" accessibilityLabel={strings.settingsScreen.cancelBtn} onPress={close} />
+        <Stack.Toolbar.Button icon={tbIcon('xmark', 'close')} accessibilityLabel={strings.settingsScreen.cancelBtn} onPress={close} />
       </Stack.Toolbar>
 
       <OnboardingHeading step={from === 'purchase' ? t.saveStep : t.saveStepLater} title={t.saveTitle} accent={t.saveAccent} subtitle={compact ? undefined : t.saveBody} />

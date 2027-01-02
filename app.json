@@ -37,7 +37,20 @@
           "initialOrientation": "PORTRAIT"
         }
       ],
-      "expo-font",
+      [
+        "expo-font",
+        {
+          "android": {
+            "fonts": [
+              "./assets/fonts/Poppins-Light.ttf",
+              "./assets/fonts/Poppins-Regular.ttf",
+              "./assets/fonts/Poppins-Medium.ttf",
+              "./assets/fonts/Poppins-SemiBold.ttf",
+              "./assets/fonts/Poppins-Bold.ttf"
+            ]
+          }
+        }
+      ],
       "expo-asset",
       "expo-sqlite",
       "expo-secure-store",
@@ -85,6 +98,7 @@
       [
         "expo-notifications",
         {
+          "icon": "./assets/notification-icon.png",
           "color": "#c6f432"
         }
       ],
